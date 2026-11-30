@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup><Resource Include="Assets\logo.png" /><Resource Include="Assets\app.ico" />
     <ProjectReference Include="..\MiIALocal.Core\MiIALocal.Core.csproj" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <Content Include="..\..\licenses\**\*" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

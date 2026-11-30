@@ -10,7 +10,7 @@ El modo visual no utiliza OpenCode ni el Qwen 27B de programación. Descarga com
 - Wan 2.2 TI2V-5B y VAE anteriores (retirados del perfil activo): Wan AI, Apache 2.0. https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B
 - Codificador UMT5 XXL: Google, Apache 2.0; conversión FP8 para ComfyUI. https://huggingface.co/google/umt5-xxl y https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged
 - ComfyUI 0.42.1: GPL-3.0. El motor se descarga como paquete oficial separado, no se incorpora al ejecutable de Forja. Código fuente correspondiente: https://github.com/Comfy-Org/ComfyUI/tree/v0.42.1 y https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.42.1
-- SharpCompress 0.50.7: copyright Adam Hathcock, MIT. Fuente exacta: https://github.com/adamhathcock/sharpcompress/tree/b4af8afe6683d019d504954a3b4e4f18b06e2cd6
+- SharpCompress 0.50.12: copyright Adam Hathcock, MIT. Fuente exacta: https://github.com/adamhathcock/sharpcompress/tree/6dc071ecdd5ad2ae9a5c562e64260a3d590ce66f
 
 Python, PyTorch/CUDA, NumPy, Pillow, PyAV/FFmpeg y demás dependencias del portable conservan sus licencias y avisos en el paquete oficial. No se descargan ni usan componentes de Comfy Cloud para este modo. Exportación GIF con Pillow y MP4 con PyAV del motor; no se instala un FFmpeg externo.
 

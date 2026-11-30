@@ -6,11 +6,12 @@ $version = [regex]::Match([IO.File]::ReadAllText((Join-Path $projectRoot 'src\Mi
 if ($version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') { throw 'La version del producto no es valida.' }
 $dotnetExe = Join-Path $projectRoot '.tools\dotnet\dotnet.exe'
 if (!(Test-Path -LiteralPath $dotnetExe)) {
-    throw 'Falta el SDK local .NET 10.0.402. Ejecutá primero scripts\Preparar-Desarrollo.ps1.'
+    throw 'Falta el SDK local de .NET. Ejecutá primero scripts\Preparar-Desarrollo.ps1.'
 }
 $env:DOTNET_CLI_HOME = Join-Path $projectRoot '.tools\dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $projectRoot '.tools\nuget'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 & $dotnetExe build (Join-Path $projectRoot 'MiIALocal.slnx') -c Release --nologo
 if ($LASTEXITCODE -ne 0) { throw 'La compilación falló.' }
 & $dotnetExe run --project (Join-Path $projectRoot 'tests\MiIALocal.Tests') -c Release --no-build
