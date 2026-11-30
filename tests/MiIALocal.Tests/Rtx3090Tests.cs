@@ -19,7 +19,9 @@ static class Rtx3090Tests
             var assets = ReleaseProfile.ComponentsFor(settings);
             assert(assets.Contains(ReleaseProfile.Engine3090) && !assets.Contains(ReleaseProfile.Engine) && !assets.Contains(ReleaseProfile.NativeEngine), "Se descargará un motor RTX 50.");
             var paths = new AppPaths(Path.Combine(root, "rtx3090"));
-            assert(paths.KvMemEngineExe(settings).Contains("rtx30-sm86") && paths.KvMemEngineExe(settings).Contains(ReleaseProfile.Engine3090.Id), "Ruta del motor incompatible.");
+            var packageRoot = Path.Combine(paths.Runtime, ReleaseProfile.Engine3090.Id, "kvmem-v0.19.1-windows-x64-nvidia-30-unified");
+            assert(paths.KvMemEngineExe(settings) == Path.Combine(packageRoot, "workers", "ninfer", "ninfer-kvmem-server.exe")
+                && paths.KvMemCudaDirectory(settings) == Path.Combine(packageRoot, "runtime", "cuda"), "Rutas del motor RTX 3090 incompatibles.");
             var arguments = RuntimeSupervisor.EngineArguments(paths.ActiveModelPath(settings), gpu.Index, 1234, "key", settings.ContextTokens, settings.Tuning);
             string value(string flag) => arguments[Array.IndexOf(arguments, flag) + 1];
             assert(value("--device") == "2" && value("--max-context") == "131072" && value("--kvmem-budget") == "98304" && value("--kvmem-gen-reserve") == "16384" && value("--kvmem-host-mib") == "8192", "El motor no recibirá el perfil 3090.");

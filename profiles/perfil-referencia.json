@@ -5,7 +5,7 @@
   "gpu": "NVIDIA GeForce RTX 5080",
   "vramGiB": 16,
   "ramInstalledGiB": 32,
-  "engine": "NInfer-KVMem-0.18.0-sm120a",
+  "engine": "NInfer-KVMem-0.19.1-sm120a",
   "agent": "OpenCode-1.19.3",
   "model": "swift15_iq3s_mtp.ninfer",
   "modelSha256": "0e1771e4df425a7e05b0ffce8662cb500dc2546f3759767fe6ac2699d64c0816",

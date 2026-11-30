@@ -12,7 +12,7 @@ La versión 0.4.22 de desarrollo ofrece dos modos independientes: Programación 
 
 | Ajuste inicial | RTX 5080 | RTX 5070 Ti | RTX 3090 |
 | --- | --- | --- | --- |
-| Motor | NInfer nativo sm120a | NInfer nativo sm120a | KVMem 0.18.0 sm86 |
+| Motor | NInfer nativo sm120a | NInfer nativo sm120a | KVMem 0.19.1 sm86 |
 | Modelo | Qwen de Todd · 16,5 GB | Qwen de Todd · 16,5 GB | Qwen Swift IQ3_S · 12,8 GB |
 | Contexto lógico | 65.536 | 65.536 | 131.072 |
 | Historial / KV en GPU | KV completo | KV completo | 98.304 seleccionados + 16.384 de reserva |

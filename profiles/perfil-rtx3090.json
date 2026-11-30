@@ -3,7 +3,7 @@
   "gpu": "NVIDIA GeForce RTX 3090",
   "vramGiB": 24,
   "ramInstalledGiB": 32,
-  "engine": "KVMem 0.18.0",
+  "engine": "KVMem 0.19.1",
   "architecture": "sm86",
   "model": "swift15_iq3s_mtp.ninfer",
   "contextTokens": 131072,

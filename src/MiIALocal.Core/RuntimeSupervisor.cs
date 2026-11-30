@@ -51,7 +51,10 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 var engineArguments = ninfer5080
                     ? Ninfer5080Arguments(modelPath, ModelPort, modelKey, settings.ContextTokens, settings.NinferVision, gpu.Index, Ninfer5080Profile.For(gpu).PrefillChunk, settings.NativeTuning)
                     : EngineArguments(modelPath, gpu.Index, ModelPort, modelKey, settings.ContextTokens, settings.Tuning);
-                model = OwnedProcess.Start(engineExe, engineArguments, Path.GetDirectoryName(engineExe)!, NewLog("modelo"));
+                var modelLog = NewLog("modelo");
+                model = ninfer5080
+                    ? OwnedProcess.Start(engineExe, engineArguments, Path.GetDirectoryName(engineExe)!, modelLog)
+                    : StartKvMem(paths, settings, engineArguments, modelLog);
                 await model.WaitForReadyAsync(client, new($"http://127.0.0.1:{ModelPort}/health"), "Bearer " + modelKey, TimeSpan.FromMinutes(4), ct);
                 loadedProfile = profileKey;
             }
@@ -103,6 +106,15 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     public bool ProcessesHealthy => State == RuntimeState.Ready && model is { HasExited: false } && agent is { HasExited: false };
     public static int FreePort() { using var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); return ((IPEndPoint)listener.LocalEndpoint).Port; }
     private string NewLog(string name) => Path.Combine(paths.Logs, name + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+    public static OwnedProcess StartKvMem(AppPaths paths, AppSettings settings, IEnumerable<string> arguments, string logBase)
+    {
+        var executable = paths.KvMemEngineExe(settings);
+        var environment = new Dictionary<string, string>
+        {
+            ["PATH"] = paths.KvMemCudaDirectory(settings) + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")
+        };
+        return OwnedProcess.Start(executable, arguments, Path.GetDirectoryName(executable)!, logBase, environment);
+    }
     public static string[] EngineArguments(string modelPath, int device, int port, string key, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null)
     {
         tuning ??= new(); tuning.Validate(contextTokens);

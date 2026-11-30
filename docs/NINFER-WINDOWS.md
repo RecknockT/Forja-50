@@ -43,6 +43,12 @@ El prefill de 896 toma una referencia práctica de los ejemplos de 5080/Windows 
 
 ## Descarga y actualización
 
+### Revisión del 30 de noviembre de 2026
+
+El port Windows fijado por Forja sigue en `aee9106`. Es la última revisión de la rama predeterminada del port y la única con un paquete nativo publicado por Forja. El proyecto de Todd tiene cambios posteriores. Para incorporarlos hay que portarlos a Windows, compilar para `sm_120a` y comprobar la inferencia con el modelo y los perfiles actuales. [Port Windows](https://github.com/YukinoKaorisuna/ninfer-5070ti/commit/aee91065f4d3635a07d681800f87829e18f0e227) · [Paquete de Forja](https://github.com/RecknockT/Forja-50/releases/tag/ninfer-native-aee9106) · [Proyecto de Todd](https://github.com/toddballinger/ninfer-5080)
+
+Forja integra los paquetes unificados KVMem 0.19.1 para RTX 30 (`sm_86`) y RTX 50 (`sm_120a`). Inicia el worker NInfer desde su nueva carpeta y añade `runtime/cuda` al `PATH` de ese proceso. La validación publicada para RTX 30 cubre el binario, las dependencias y el arranque con `--help`. En RTX 50, el proveedor documenta inferencia breve en una 5060 Ti con otro modelo. Sigue pendiente ejecutar Swift 1.5 IQ3_S con MTP y los perfiles de Forja, incluido 128K en la RTX 3090. [KVMem 0.19.1](https://github.com/kvmem/kvmem/releases/tag/v0.19.1) · [Distribución unificada](https://github.com/kvmem/kvmem/blob/9b6bf8b95cf4229ce3cdee43ca344bd6ed460d45/docs/unified-console.md)
+
 El modelo y el motor se descargan después de instalar. El descargador usa dieciséis trabajadores y fragmentos persistentes de 64 MiB: una conexión rápida sigue trabajando aunque otra vaya más lenta. Puede retomar tanto el prefijo `.part` de versiones anteriores como fragmentos incompletos y fuera de orden. El archivo final se habilita únicamente después de comprobar tamaño y SHA-256.
 
 Ante 30 segundos sin respuesta o datos se realizan hasta tres reintentos con espera progresiva. Si el servidor ignora Range se vuelve a una conexión. Las pruebas de red acotadas sirven para comprobar conectividad y paralelismo, no garantizan la velocidad de la descarga completa.

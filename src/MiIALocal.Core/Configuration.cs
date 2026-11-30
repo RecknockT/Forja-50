@@ -17,8 +17,14 @@ public static class ReleaseProfile
     public static readonly DownloadAsset Model = new("model", "Modelo Qwen (12,8 GB)", "https://huggingface.co/fyb1214/Swift-1.5-Qwen3.8-27B-GSQ-RCO-NInfer/resolve/7da3e38b9ee7a6c8888cf2112d3c5a48a952a2a8/swift15_iq3s_mtp.ninfer", "0e1771e4df425a7e05b0ffce8662cb500dc2546f3759767fe6ac2699d64c0816", "swift15_iq3s_mtp.ninfer", 12790639360);
     // Artefacto oficial del proyecto ninfer-5080 (Todd Ballinger) en Hugging Face, fijado a una revisión inmutable.
     public static readonly DownloadAsset NinferModel = new("ninfer5080-model", "Modelo Qwen3.8-27B · NInfer-5080 (16,5 GB)", "https://huggingface.co/ninfer-5080/Qwen3.8-27B-RTX5080/resolve/e23a3301eed611ac3196e3389c3d572bc5ddeb9a/qwen3_8_27b.ninfer", "c4a7e9ab593a7f42d58208fa0065d67a82d61921107686cc9f6ed1ec6b050e21", "qwen3_8_27b.ninfer", 16461267456);
-    public static readonly DownloadAsset Engine = new("ninfer", "Motor NInfer / KVMem", "https://github.com/kvmem/kvmem/releases/download/v0.18.0/kvmem-v0.18.0-ninfer-windows-rtx50-sm120a.zip", "f893dc9053cb27ef8cdbc32687c6bb29346d5829d5eb2272a58ddef7b6dbdf7d", "kvmem-0.18.0-rtx50.zip", 900767487);
-    public static readonly DownloadAsset Engine3090 = new("ninfer-rtx30", "Motor NInfer / KVMem · RTX 3090", "https://github.com/kvmem/kvmem/releases/download/v0.18.0/kvmem-v0.18.0-ninfer-windows-rtx30-sm86.zip", "1f4bab96cde5f5a80eb7d46f074cca5f8a9294121ed53570b0c422a05eb6e301", "kvmem-0.18.0-rtx30.zip", 1018841562);
+    public const string KvMemVersion = "0.19.1";
+    public static readonly DownloadAsset Engine = KvMemAsset("ninfer", "Motor NInfer / KVMem", "50", "822b18bd904e3b04a015c56cc0ca4aaef04499e3e801548dd9cd9e2656528854", 1069379363);
+    public static readonly DownloadAsset Engine3090 = KvMemAsset("ninfer-rtx30", "Motor NInfer / KVMem · RTX 3090", "30", "9dbfdcf1e893cd60ba05a7f8b5a60522a472c1a2a5772bcbcfcf6a2650c0ea9c", 1169737483);
+    private static DownloadAsset KvMemAsset(string id, string name, string gpuFamily, string sha256, long bytes)
+    {
+        var file = $"kvmem-v{KvMemVersion}-windows-x64-nvidia-{gpuFamily}-unified.zip";
+        return new(id, name, $"https://github.com/kvmem/kvmem/releases/download/v{KvMemVersion}/{file}", sha256, file, bytes);
+    }
     public static readonly DownloadAsset NativeEngine = new("ninfer5080", "Motor NInfer nativo Windows", "https://github.com/RecknockT/Forja-50/releases/download/ninfer-native-aee9106/ninfer-native-windows-sm120a-aee9106.zip", "db7b60c45f880dfdfed92a964270759b02ffb3b9e94817127593d49d1ff80524", "ninfer-native-windows-sm120a-aee9106.zip", 243616338);
     public static readonly DownloadAsset Agent = new("opencode", "Agente OpenCode", "https://github.com/anomalyco/opencode/releases/download/v1.19.3/opencode-windows-x64.zip", "e4ce9117f55fc068414513789f8c7d1049f855d7518bb4e350b9170a3a20d8c3", "opencode-1.19.3.zip", 62204138);
     public static readonly DownloadAsset Git = new("git", "Git portable", "https://github.com/git-for-windows/git/releases/download/v2.53.0.windows.3/MinGit-2.53.0.3-64-bit.zip", "0d7c85a26e45668b35d0d0aeb763289376cfc039e55e0938a617ed0dfa32e433", "mingit-2.53.0.3.zip", 41300221);
@@ -83,9 +89,11 @@ public sealed class AppPaths
     public string SettingsFile => Path.Combine(Root, "settings.json");
     public string? SettingsRecoveryMessage { get; private set; }
     public string AgentConfig => Path.Combine(Root, "opencode.json");
-    public string EngineExe => Path.Combine(Runtime, "ninfer", "kvmem-v0.18.0-ninfer-windows-rtx50-sm120a", "workers", "ninfer", "ninfer-kvmem-server.exe");
-    public string KvMemEngineExe(AppSettings settings) => ReleaseProfile.KvMemEngineFor(settings) == ReleaseProfile.Engine3090
-        ? Path.Combine(Runtime, ReleaseProfile.Engine3090.Id, "kvmem-v0.18.0-ninfer-windows-rtx30-sm86", "workers", "ninfer", "ninfer-kvmem-server.exe") : EngineExe;
+    private string KvMemRoot(DownloadAsset asset) => Path.Combine(Runtime, asset.Id, Path.GetFileNameWithoutExtension(asset.FileName));
+    private string KvMemWorker(DownloadAsset asset) => Path.Combine(KvMemRoot(asset), "workers", "ninfer", "ninfer-kvmem-server.exe");
+    public string EngineExe => KvMemWorker(ReleaseProfile.Engine);
+    public string KvMemEngineExe(AppSettings settings) => KvMemWorker(ReleaseProfile.KvMemEngineFor(settings));
+    public string KvMemCudaDirectory(AppSettings settings) => Path.Combine(KvMemRoot(ReleaseProfile.KvMemEngineFor(settings)), "runtime", "cuda");
     public string AgentExe => Path.Combine(Runtime, "opencode", "opencode.exe");
     public string GitExe => Path.Combine(Runtime, "git", "cmd", "git.exe");
     public string GitHubCredentialExe => Path.Combine(Runtime, ReleaseProfile.GitHubCredentialManager.Id, "git-credential-manager.exe");

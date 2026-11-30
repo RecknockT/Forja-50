@@ -25,8 +25,7 @@ internal static class ContextProbe
             var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var port = RuntimeSupervisor.FreePort();
             var clock = Stopwatch.StartNew();
-            var enginePath = paths.KvMemEngineExe(settings);
-            await using var engine = OwnedProcess.Start(enginePath, RuntimeSupervisor.EngineArguments(paths.ModelPath(settings), gpu.Index, port, key, 65536, GpuProfiles.For(gpu).CreateTuning(65536)), Path.GetDirectoryName(enginePath)!, Path.Combine(paths.Logs, "context64-model"));
+            await using var engine = RuntimeSupervisor.StartKvMem(paths, settings, RuntimeSupervisor.EngineArguments(paths.ModelPath(settings), gpu.Index, port, key, 65536, GpuProfiles.For(gpu).CreateTuning(65536)), Path.Combine(paths.Logs, "context64-model"));
             await engine.WaitForReadyAsync(client, new($"http://127.0.0.1:{port}/health"), "Bearer " + key, TimeSpan.FromMinutes(4), default);
             var loadSeconds = clock.Elapsed.TotalSeconds;
             Console.WriteLine($"PASS motor 64K listo en {loadSeconds:0.0}s");
