@@ -8,8 +8,11 @@ public static class InklingProfile
     public const string ModelName = "Inkling 2 Mini · GSQ-RCO IQ3_S";
     public const string RuntimeVersion = "b12855";
     public const int Context = 65536;
+    public const int ExperimentalContext = 131072;
     // The RTX 5080 test added up to 13,990 MiB with this 64K Q8/Q8 profile.
     public const int MinimumFreeMiB = 14250;
+    // The 128K run added about 15,200 MiB and recovered both keys on the RTX 5080.
+    public const int ExperimentalMinimumFreeMiB = 15250;
     public const int ThinkingTokens = 2048;
     public const int DraftTokens = 3;
     public const string KvType = "q8_0";
@@ -30,13 +33,28 @@ public static class InklingProfile
         "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba", CudaArchive, 426314199);
     public static readonly string[] CudaLibraries = ["cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll"];
 
-    public static string[] Arguments(string modelPath, string draftPath, int device, int port, string key) =>
-    [
-        "-m", modelPath, "-md", draftPath, "--alias", ModelId,
-        "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key,
-        "--device", $"CUDA{device}", "--device-draft", $"CUDA{device}", "-ngl", "99", "-ngld", "99",
-        "-c", Context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-fa", "on", "-ctk", KvType, "-ctv", KvType,
-        "--jinja", "--reasoning-budget", ThinkingTokens.ToString(CultureInfo.InvariantCulture),
-        "--spec-type", "draft-dspark", "--spec-draft-n-max", DraftTokens.ToString(CultureInfo.InvariantCulture)
-    ];
+    public static int[] Contexts => [Context, ExperimentalContext];
+
+    public static void Validate(int context)
+    {
+        if (context is not (Context or ExperimentalContext))
+            throw new InvalidDataException("Inkling admite 64K o 128K experimental.");
+    }
+
+    public static int MinimumFreeFor(int context) =>
+        context == ExperimentalContext ? ExperimentalMinimumFreeMiB : MinimumFreeMiB;
+
+    public static string[] Arguments(string modelPath, string draftPath, int device, int port, string key, int context)
+    {
+        Validate(context);
+        return
+        [
+            "-m", modelPath, "-md", draftPath, "--alias", ModelId,
+            "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key,
+            "--device", $"CUDA{device}", "--device-draft", $"CUDA{device}", "-ngl", "99", "-ngld", "99",
+            "-c", context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-fa", "on", "-ctk", KvType, "-ctv", KvType,
+            "--jinja", "--reasoning-budget", ThinkingTokens.ToString(CultureInfo.InvariantCulture),
+            "--spec-type", "draft-dspark", "--spec-draft-n-max", DraftTokens.ToString(CultureInfo.InvariantCulture)
+        ];
+    }
 }

@@ -30,8 +30,7 @@ public static class GpuProfiles
     {
         if (Is3090(settings) && settings.EngineMode != EngineMode.KvMem)
             throw new InvalidDataException("La RTX 3090 requiere KVMem para RTX 30.");
-        if (settings.EngineMode == EngineMode.Inkling && settings.ContextTokens != InklingProfile.Context)
-            throw new InvalidDataException("Inkling usa el perfil de 64K.");
+        if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(settings.ContextTokens);
         if (settings.EngineMode == EngineMode.KvMem && !KvMemContexts(settings).Contains(settings.ContextTokens))
             throw new InvalidDataException("Ese contexto KVMem no está habilitado para esta placa. Restaurá el perfil recomendado.");
     }
@@ -60,7 +59,7 @@ public static class GpuProfiles
         settings.HardwareProfileId = preset.Id;
         return preset;
     }
-    public static int MinimumFreeMiB(AppSettings settings, GpuInfo gpu) => settings.EngineMode == EngineMode.Inkling ? InklingProfile.MinimumFreeMiB : settings.EngineMode == EngineMode.NInfer5080
+    public static int MinimumFreeMiB(AppSettings settings, GpuInfo gpu) => settings.EngineMode == EngineMode.Inkling ? InklingProfile.MinimumFreeFor(settings.ContextTokens) : settings.EngineMode == EngineMode.NInfer5080
         ? (settings.ContextTokens == 131072 ? 15500 : Ninfer5080Profile.For(gpu).MinimumFreeMiB)
         : gpu.IsRtx3090 && settings.ContextTokens == 131072 ? 20000 : gpu.IsRtx3090 && settings.ContextTokens == 65536 ? 17000 : 13000;
 }

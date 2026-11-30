@@ -396,6 +396,15 @@ await Test("Inkling: perfil automático RTX 50, migración y selección explíci
     var settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5070Ti);
     Assert(settings.EngineMode == EngineMode.Inkling && settings.ContextTokens == InklingProfile.Context, "La 5070 Ti debe iniciar con Inkling a 64K.");
+    Assert(GpuProfiles.MinimumFreeMiB(settings, rtx5070Ti) == 14250, "Cambió el mínimo de Inkling a 64K.");
+    settings.ContextTokens = InklingProfile.ExperimentalContext;
+    paths.SaveSettings(settings);
+    settings = paths.LoadSettings();
+    GpuProfiles.Apply(settings, rtx5080);
+    GpuProfiles.ValidateBackend(settings);
+    Assert(settings.ContextTokens == 131072 && GpuProfiles.MinimumFreeMiB(settings, rtx5080) == 15250, "128K debe conservarse y aplicar su mínimo propio.");
+    var inklingArgs = InklingProfile.Arguments("main.gguf", "draft.gguf", 0, 8080, "test", settings.ContextTokens);
+    Assert(inklingArgs[Array.IndexOf(inklingArgs, "-c") + 1] == "131072", "El contexto elegido debe llegar a llama.cpp.");
 
     AppPaths.AtomicWrite(paths.SettingsFile, """
         {"EngineMode":1,"UseRecommendedProfile":true,"ContextTokens":65536,"LicenseAccepted":true}

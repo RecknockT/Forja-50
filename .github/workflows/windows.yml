@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.25: El selector de contexto de Inkling agrega 128K experimental con un minimo de 15.250 MiB de VRAM libre al iniciar. 64K sigue siendo el valor inicial. Ambos contextos usan los mismos pesos, KV Q8/Q8 y DSpark. En la RTX 5080, la prueba de 128K proceso 125.792 tokens sin truncar y recupero ambas claves. El minimo libre observado fue 82 MiB. Validacion fisica de la RTX 5070 Ti pendiente.
+
             0.4.24: Inkling 64K requiere 14.250 MiB de VRAM libre para iniciar. Qwen nativo conserva sus minimos de 14.000 MiB a 64K y 15.500 MiB a 128K experimental. Forja muestra el minimo del perfil elegido cuando falta VRAM. El ajuste de Inkling se basa en mediciones en la RTX 5080. Validacion fisica de la RTX 5070 Ti pendiente.
 
             0.4.23: Inkling 2 Mini GSQ-RCO IQ3_S pasa a ser el perfil principal de programacion en RTX 5080 y RTX 5070 Ti. Usa llama.cpp b12855 con CUDA 13.5, contexto 64K, Flash Attention, KV Q8 para K y V y DSpark Q8_0 con tres borradores. Qwen nativo queda como opcion secundaria. La RTX 3090 sigue usando Qwen Swift con KVMem. Se verifico una respuesta de OpenCode con Inkling desde SSD en RTX 5080. Validacion fisica en RTX 5070 Ti pendiente. Incluye KVMem 0.19.1.

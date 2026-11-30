@@ -427,7 +427,8 @@ public partial class MainWindow : Window
         EngineTuning? recommended = null;
         try
         {
-            if (settings.EngineMode == EngineMode.NInfer5080) Ninfer5080Profile.Validate(requestedContext);
+            if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(requestedContext);
+            else if (settings.EngineMode == EngineMode.NInfer5080) Ninfer5080Profile.Validate(requestedContext);
             else
             {
                 if (hardware?.SelectedGpu is { } gpu)
@@ -450,15 +451,17 @@ public partial class MainWindow : Window
         paths.SaveSettings(settings);
         UpdateContextDetail();
         UpdateConfigurationSummary();
+        RefreshControls();
     }
     private int[] ContextOptions => settings.EngineMode switch
     {
-        EngineMode.Inkling => [InklingProfile.Context],
+        EngineMode.Inkling => InklingProfile.Contexts,
         EngineMode.NInfer5080 => Ninfer5080Profile.Contexts,
         _ => GpuProfiles.KvMemContexts(settings)
     };
     private string ContextLabel(EngineMode mode, int tokens) => tokens switch
     {
+        InklingProfile.ExperimentalContext when mode == EngineMode.Inkling => "128K · Inkling 2 Mini · experimental",
         131072 => mode == EngineMode.NInfer5080 ? "128K · NInfer-5080 · requiere la GPU casi libre" : "128K · RTX 3090 · inicial, validación física pendiente",
         65536 when mode == EngineMode.Inkling => "64K · Inkling 2 Mini",
         65536 => mode == EngineMode.NInfer5080 ? "64K · NInfer-5080 (recomendado)" : GpuProfiles.Is3090(settings) ? "64K · RTX 3090 · menor uso de memoria" : "64K · experimental, pruebas básicas en 5080",
@@ -497,7 +500,7 @@ public partial class MainWindow : Window
                 : ninfer
                 ? "Qwen3.8-27B pesa 16,5 GB. Descarga a máxima velocidad disponible con 16 conexiones, pausa, reanudación y verificación SHA-256."
                 : "El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla.";
-            ContextHint.Text = inkling ? "64K en GPU con Flash Attention, caché Q8 para K y V y tres borradores DSpark."
+            ContextHint.Text = inkling ? "64K recomendado. 128K experimental requiere la GPU casi libre. Ambos usan Flash Attention, caché Q8 para K y V y tres borradores DSpark."
                 : ninfer
                 ? "64K es el perfil inicial en ambas placas. 128K es experimental en Windows nativo y puede no entrar en la VRAM libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
@@ -516,7 +519,10 @@ public partial class MainWindow : Window
     {
         if (settings.EngineMode == EngineMode.Inkling)
         {
-            DetailLabel.Text = $"Inkling · 64K · {InklingProfile.MinimumFreeMiB:N0} MiB libres recomendados antes de iniciar.";
+            var minimumFree = InklingProfile.MinimumFreeFor(settings.ContextTokens);
+            DetailLabel.Text = settings.ContextTokens == InklingProfile.ExperimentalContext
+                ? $"Inkling · 128K experimental · {minimumFree:N0} MiB libres para iniciar. La prueba en RTX 5080 dejó muy poco margen. Validación en RTX 5070 Ti pendiente."
+                : $"Inkling · 64K · {minimumFree:N0} MiB libres para iniciar.";
             return;
         }
         var warning = settings.EngineMode == EngineMode.NInfer5080 ? Ninfer5080Profile.WarningFor(hardware?.SelectedGpu?.Name ?? "", settings.ContextTokens) : null;
@@ -529,11 +535,12 @@ public partial class MainWindow : Window
     {
         if (settings is null || paths is null || populatingMode) return;
         if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex != 0) { ApplyModeToUi(); return; }
+        var previousEngine = settings.EngineMode;
         settings.EngineMode = ModeChoice.SelectedIndex switch { 2 => EngineMode.Inkling, 1 => EngineMode.NInfer5080, _ => EngineMode.KvMem };
         settings.UseRecommendedEngine = settings.EngineMode == EngineMode.Inkling;
         settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
         if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
-        else if (settings.EngineMode == EngineMode.NInfer5080) { if (settings.ContextTokens is not (65536 or 131072)) settings.ContextTokens = Ninfer5080Profile.DefaultContext; }
+        else if (settings.EngineMode == EngineMode.NInfer5080) { if (previousEngine == EngineMode.Inkling || settings.ContextTokens is not (65536 or 131072)) settings.ContextTokens = Ninfer5080Profile.DefaultContext; }
         else if (!GpuProfiles.KvMemContexts(settings).Contains(settings.ContextTokens)) settings.ContextTokens = ReleaseProfile.Context;
         paths.SaveSettings(settings);
         ApplyModeToUi(); RefreshControls(); UpdateContextDetail();
@@ -599,9 +606,9 @@ public partial class MainWindow : Window
         if (settings.EngineMode == EngineMode.Inkling)
         {
             ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{InklingProfile.ModelName}\nllama.cpp {InklingProfile.RuntimeVersion} · CUDA 13.5\n"
-                + $"Contexto: {InklingProfile.Context:N0} tokens · 1 sesión\nFlash Attention · KV {InklingProfile.KvType} para K y V\n"
+                + $"Contexto: {settings.ContextTokens:N0} tokens{(settings.ContextTokens == InklingProfile.ExperimentalContext ? " · experimental" : "")} · 1 sesión\nFlash Attention · KV {InklingProfile.KvType} para K y V\n"
                 + $"DSpark Q8_0 · {InklingProfile.DraftTokens} borradores\nRazonamiento: {InklingProfile.ThinkingTokens:N0} tokens\n"
-                + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeMiB:N0} MiB\nOpenCode 1.19.3 · 127.0.0.1";
+                + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB\nOpenCode 1.19.3 · 127.0.0.1";
             return;
         }
         var t = settings.Tuning;

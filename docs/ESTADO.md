@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-30 de noviembre de 2026 · desarrollo 0.4.24.
+30 de noviembre de 2026 · desarrollo 0.4.25.
+
+## Inkling 128K experimental · 0.4.25
+
+El selector de contexto agrega 128K experimental con un mínimo de 15.250 MiB libres. 64K sigue siendo el valor inicial. En RTX 5080, Inkling procesó 125.792 tokens sin truncar y recuperó la clave inicial y final. El margen mínimo observado fue 82 MiB. La validación física en RTX 5070 Ti sigue pendiente.
 
 ## VRAM de arranque por perfil · 0.4.24
 

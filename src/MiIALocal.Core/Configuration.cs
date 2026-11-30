@@ -10,7 +10,7 @@ public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
 {
-    public const string Version = "0.4.24-dev";
+    public const string Version = "0.4.25-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -150,7 +150,10 @@ public sealed class AppPaths
                 if (settings.ContextTokens is not (65536 or 131072)) settings.ContextTokens = Ninfer5080Profile.DefaultContext;
                 settings.NativeTuning.Validate(settings.ContextTokens);
             }
-            else if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
+            else if (settings.EngineMode == EngineMode.Inkling)
+            {
+                if (!InklingProfile.Contexts.Contains(settings.ContextTokens)) settings.ContextTokens = InklingProfile.Context;
+            }
             else settings.Tuning.Validate(settings.ContextTokens);
             if (string.IsNullOrWhiteSpace(settings.ModelDirectory)) settings.ModelDirectory = "models";
             _ = ModelDirectoryPath(settings);

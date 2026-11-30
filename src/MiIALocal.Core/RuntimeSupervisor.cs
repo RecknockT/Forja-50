@@ -55,7 +55,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 var modelLog = NewLog("modelo");
                 model = settings.EngineMode switch
                 {
-                    EngineMode.Inkling => OwnedProcess.Start(engineExe, InklingProfile.Arguments(modelPath, draftPath, gpu.Index, ModelPort, modelKey),
+                    EngineMode.Inkling => OwnedProcess.Start(engineExe, InklingProfile.Arguments(modelPath, draftPath, gpu.Index, ModelPort, modelKey, settings.ContextTokens),
                         Path.GetDirectoryName(engineExe)!, modelLog, new Dictionary<string, string>
                         {
                             ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")
