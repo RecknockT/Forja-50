@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-30 de noviembre de 2026 · desarrollo 0.4.25.
+30 de noviembre de 2026 · desarrollo 0.4.26.
+
+## Menor consumo de Inkling 128K · 0.4.26
+
+Inkling 128K experimental usa caché KV con Q8 para K y Q4 para V. El mínimo de arranque baja a 15.150 MiB. En ambas pruebas en RTX 5080 recuperó las dos claves de un prompt de 125.792 tokens. El perfil predeterminado de 64K conserva Q8/Q8 y 14.250 MiB de mínimo.
 
 ## Inkling 128K experimental · 0.4.25
 

@@ -402,9 +402,14 @@ await Test("Inkling: perfil automático RTX 50, migración y selección explíci
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
     GpuProfiles.ValidateBackend(settings);
-    Assert(settings.ContextTokens == 131072 && GpuProfiles.MinimumFreeMiB(settings, rtx5080) == 15250, "128K debe conservarse y aplicar su mínimo propio.");
+    Assert(settings.ContextTokens == 131072 && GpuProfiles.MinimumFreeMiB(settings, rtx5080) == 15150, "128K debe conservarse y aplicar su mínimo propio.");
     var inklingArgs = InklingProfile.Arguments("main.gguf", "draft.gguf", 0, 8080, "test", settings.ContextTokens);
     Assert(inklingArgs[Array.IndexOf(inklingArgs, "-c") + 1] == "131072", "El contexto elegido debe llegar a llama.cpp.");
+    Assert(inklingArgs[Array.IndexOf(inklingArgs, "-ctk") + 1] == "q8_0"
+        && inklingArgs[Array.IndexOf(inklingArgs, "-ctv") + 1] == "q4_0", "128K debe aplicar Q8 para K y Q4 para V.");
+    var defaultInklingArgs = InklingProfile.Arguments("main.gguf", "draft.gguf", 0, 8080, "test", InklingProfile.Context);
+    Assert(defaultInklingArgs[Array.IndexOf(defaultInklingArgs, "-ctk") + 1] == "q8_0"
+        && defaultInklingArgs[Array.IndexOf(defaultInklingArgs, "-ctv") + 1] == "q8_0", "64K debe seguir usando Q8 para K y V.");
 
     AppPaths.AtomicWrite(paths.SettingsFile, """
         {"EngineMode":1,"UseRecommendedProfile":true,"ContextTokens":65536,"LicenseAccepted":true}

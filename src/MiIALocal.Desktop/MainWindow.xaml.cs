@@ -500,7 +500,7 @@ public partial class MainWindow : Window
                 : ninfer
                 ? "Qwen3.8-27B pesa 16,5 GB. Descarga a máxima velocidad disponible con 16 conexiones, pausa, reanudación y verificación SHA-256."
                 : "El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla.";
-            ContextHint.Text = inkling ? "64K recomendado. 128K experimental requiere la GPU casi libre. Ambos usan Flash Attention, caché Q8 para K y V y tres borradores DSpark."
+            ContextHint.Text = inkling ? "64K recomendado con caché Q8/Q8. 128K experimental usa Q8/Q4 y requiere la GPU casi libre. Ambos usan Flash Attention y tres borradores DSpark."
                 : ninfer
                 ? "64K es el perfil inicial en ambas placas. 128K es experimental en Windows nativo y puede no entrar en la VRAM libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
@@ -606,7 +606,8 @@ public partial class MainWindow : Window
         if (settings.EngineMode == EngineMode.Inkling)
         {
             ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{InklingProfile.ModelName}\nllama.cpp {InklingProfile.RuntimeVersion} · CUDA 13.5\n"
-                + $"Contexto: {settings.ContextTokens:N0} tokens{(settings.ContextTokens == InklingProfile.ExperimentalContext ? " · experimental" : "")} · 1 sesión\nFlash Attention · KV {InklingProfile.KvType} para K y V\n"
+                + $"Contexto: {settings.ContextTokens:N0} tokens{(settings.ContextTokens == InklingProfile.ExperimentalContext ? " · experimental" : "")} · 1 sesión\n"
+                + $"Flash Attention · KV {InklingProfile.KvType} para K y {InklingProfile.ValueCacheType(settings.ContextTokens)} para V\n"
                 + $"DSpark Q8_0 · {InklingProfile.DraftTokens} borradores\nRazonamiento: {InklingProfile.ThinkingTokens:N0} tokens\n"
                 + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB\nOpenCode 1.19.3 · 127.0.0.1";
             return;

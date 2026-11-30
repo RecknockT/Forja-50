@@ -11,11 +11,12 @@ public static class InklingProfile
     public const int ExperimentalContext = 131072;
     // The RTX 5080 test added up to 13,990 MiB with this 64K Q8/Q8 profile.
     public const int MinimumFreeMiB = 14250;
-    // The 128K run added about 15,200 MiB and recovered both keys on the RTX 5080.
-    public const int ExperimentalMinimumFreeMiB = 15250;
+    // Two 128K Q8/Q4 runs added up to 15,021 MiB and recovered both keys on the RTX 5080.
+    public const int ExperimentalMinimumFreeMiB = 15150;
     public const int ThinkingTokens = 2048;
     public const int DraftTokens = 3;
     public const string KvType = "q8_0";
+    public static string ValueCacheType(int context) => context == ExperimentalContext ? "q4_0" : KvType;
     public const string ModelPage = "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF";
 
     public static readonly DownloadAsset Model = new("inkling-model", ModelName,
@@ -52,7 +53,7 @@ public static class InklingProfile
             "-m", modelPath, "-md", draftPath, "--alias", ModelId,
             "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key,
             "--device", $"CUDA{device}", "--device-draft", $"CUDA{device}", "-ngl", "99", "-ngld", "99",
-            "-c", context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-fa", "on", "-ctk", KvType, "-ctv", KvType,
+            "-c", context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-fa", "on", "-ctk", KvType, "-ctv", ValueCacheType(context),
             "--jinja", "--reasoning-budget", ThinkingTokens.ToString(CultureInfo.InvariantCulture),
             "--spec-type", "draft-dspark", "--spec-draft-n-max", DraftTokens.ToString(CultureInfo.InvariantCulture)
         ];
