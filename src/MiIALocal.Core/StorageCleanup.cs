@@ -8,14 +8,14 @@ public sealed class StorageCleanup(AppPaths paths, AppSettings settings)
 {
     private static readonly StringComparison Comparison = StringComparison.OrdinalIgnoreCase;
     public static bool Within(string path, string parent) => path.Equals(parent, Comparison) || path.StartsWith(Path.TrimEndingDirectorySeparator(parent) + Path.DirectorySeparatorChar, Comparison);
-    private string[] Imported => new[] { settings.ImportedModel, settings.ImportedNinferModel, settings.NinferEnginePath, paths.VisualInputs, paths.VisualOutputs }
+    private string[] Imported => new[] { settings.ImportedModel, settings.ImportedNinferModel, settings.ImportedInklingModel, settings.NinferEnginePath, paths.VisualInputs, paths.VisualOutputs }
         .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => Path.GetFullPath(p, paths.Root)).ToArray();
 
     public StorageEntry[] Inspect(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var modelEntries = new List<StorageEntry>(); var partials = new List<string>();
-        var managedModels = new[] { ReleaseProfile.Model, ReleaseProfile.NinferModel }.Select(a => (Asset: a, Directory: paths.ModelDirectoryPath(settings), Category: StorageCategory.Models))
+        var managedModels = new[] { ReleaseProfile.Model, ReleaseProfile.NinferModel, InklingProfile.Model, InklingProfile.Draft }.Select(a => (Asset: a, Directory: paths.ModelDirectoryPath(settings), Category: StorageCategory.Models))
             .Concat(VisualCatalog.Images.Concat(VisualCatalog.Animations).Concat(VisualCatalog.GgufAnimations.Except(VisualCatalog.Animations)).Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.VisualModels)))
             .Concat(VisualCatalog.Legacy.Append(VisualCatalog.FluxVae).Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.Legacy)));
         foreach (var (asset, modelDirectory, category) in managedModels)

@@ -68,7 +68,7 @@ public partial class App : Application
         {
             var settings = data.LoadSettings();
             if (File.Exists(data.SettingsFile)) File.Copy(data.SettingsFile, data.SettingsFile + ".before-native-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".json", true);
-            settings.EngineMode = EngineMode.NInfer5080; settings.ContextTokens = 65536;
+            settings.EngineMode = EngineMode.NInfer5080; settings.ContextTokens = 65536; settings.UseRecommendedEngine = false;
             settings.NinferEnginePath = "";
             settings.NinferVision = false; settings.NativeTuning = new(); settings.LicenseAccepted = false;
             data.SaveSettings(settings);

@@ -327,7 +327,13 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         catch (InvalidDataException) { return false; }
         return File.Exists(paths.AgentExe) && File.Exists(paths.GitExe) && File.Exists(paths.NodeExe) && File.Exists(paths.ActiveModelPath(settings))
             && (GitHubConnection.SavedAccount(paths) is null || File.Exists(paths.GitHubCredentialExe))
-            && (settings.EngineMode == EngineMode.NInfer5080 ? paths.HasNinferEngine(settings) : File.Exists(paths.KvMemEngineExe(settings)));
+            && (settings.EngineMode switch
+            {
+                EngineMode.Inkling => File.Exists(paths.InklingEngineExe) && File.Exists(paths.InklingDraftPath(settings))
+                    && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file))),
+                EngineMode.NInfer5080 => paths.HasNinferEngine(settings),
+                _ => File.Exists(paths.KvMemEngineExe(settings))
+            });
     }
     public async Task PrepareAsync(AppSettings settings, IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
@@ -343,6 +349,8 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             if (!await VerifiedDownloader.MatchesAsync(paths.ActiveModelPath(settings), modelAsset, ct)) throw new InvalidDataException("El archivo elegido no es el modelo de esta versión o está incompleto.");
         }
         else await downloader.DownloadAsync(modelAsset, paths.ActiveModelPath(settings), progress, ct);
+        if (settings.EngineMode == EngineMode.Inkling)
+            await downloader.DownloadAsync(InklingProfile.Draft, paths.InklingDraftPath(settings), progress, ct);
         paths.SaveSettings(settings);
     }
     public Task PrepareGitHubAsync(IProgress<PreparationProgress>? progress, CancellationToken ct) => PrepareComponentsAsync([ReleaseProfile.Git, ReleaseProfile.GitHubCredentialManager], progress, ct);

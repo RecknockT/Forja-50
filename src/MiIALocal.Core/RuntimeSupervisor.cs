@@ -27,47 +27,58 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var preset = GpuProfiles.For(gpu);
             if (settings.HardwareProfileId != preset.Id) throw new InvalidOperationException("La placa cambió. Volvé a comprobar el equipo y preparar su motor antes de iniciar.");
             GpuProfiles.ValidateBackend(settings);
+            var inkling = settings.EngineMode == EngineMode.Inkling;
             var ninfer5080 = settings.EngineMode == EngineMode.NInfer5080;
             if (ninfer5080) settings.NativeTuning.Validate(settings.ContextTokens);
-            else { _ = ContextProfile.For(settings.ContextTokens); settings.Tuning.Validate(settings.ContextTokens); }
-            var engineExe = ninfer5080 ? paths.NinferEngineExe(settings) : paths.KvMemEngineExe(settings);
+            else if (!inkling) { _ = ContextProfile.For(settings.ContextTokens); settings.Tuning.Validate(settings.ContextTokens); }
+            var engineExe = inkling ? paths.InklingEngineExe : ninfer5080 ? paths.NinferEngineExe(settings) : paths.KvMemEngineExe(settings);
+            var draftPath = inkling ? paths.InklingDraftPath(settings) : "";
             var modelPath = paths.ActiveModelPath(settings);
             var modelAsset = ReleaseProfile.ModelFor(settings.EngineMode);
             var profileKey = string.Join(':', settings.EngineMode, settings.ContextTokens, gpu.Index, modelPath, engineExe,
-                ninfer5080 ? Ninfer5080Profile.Signature(settings.ContextTokens, settings.NinferVision) + System.Text.Json.JsonSerializer.Serialize(settings.NativeTuning) : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
+                inkling ? draftPath : ninfer5080 ? Ninfer5080Profile.Signature(settings.ContextTokens, settings.NinferVision) + System.Text.Json.JsonSerializer.Serialize(settings.NativeTuning) : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
             selectedProject = Path.GetFullPath(selectedProject);
             if (!Directory.Exists(selectedProject)) throw new DirectoryNotFoundException("Elegí una carpeta de proyecto válida.");
             if (State == RuntimeState.Ready && loadedProfile == profileKey && project == selectedProject && model is { HasExited: false } && agent is { HasExited: false }) return AgentConfiguration.ProjectUrl(AgentPort, project);
             if (!new Provisioner(paths, new VerifiedDownloader(client)).IsPrepared(settings)) throw new InvalidOperationException("Primero prepará la IA o importá tu modelo descargado.");
-            SetState(RuntimeState.Loading, "Preparando el proyecto y cargando Qwen en tu placa...");
+            SetState(RuntimeState.Loading, $"Preparando el proyecto y cargando {(inkling ? "Inkling" : "Qwen")} en tu placa...");
             if (agent is not null) { await agent.DisposeAsync(); agent = null; }
             if (model is not null && loadedProfile != profileKey) { await model.DisposeAsync(); model = null; }
             if (model is null || model.HasExited)
             {
                 if (model is not null) { await model.DisposeAsync(); model = null; }
                 if (!await VerifiedDownloader.MatchesAsync(modelPath, modelAsset, ct)) throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
+                if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
+                    throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
                 ModelPort = FreePort(); modelKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-                var engineArguments = ninfer5080
-                    ? Ninfer5080Arguments(modelPath, ModelPort, modelKey, settings.ContextTokens, settings.NinferVision, gpu.Index, Ninfer5080Profile.For(gpu).PrefillChunk, settings.NativeTuning)
-                    : EngineArguments(modelPath, gpu.Index, ModelPort, modelKey, settings.ContextTokens, settings.Tuning);
                 var modelLog = NewLog("modelo");
-                model = ninfer5080
-                    ? OwnedProcess.Start(engineExe, engineArguments, Path.GetDirectoryName(engineExe)!, modelLog)
-                    : StartKvMem(paths, settings, engineArguments, modelLog);
+                model = settings.EngineMode switch
+                {
+                    EngineMode.Inkling => OwnedProcess.Start(engineExe, InklingProfile.Arguments(modelPath, draftPath, gpu.Index, ModelPort, modelKey),
+                        Path.GetDirectoryName(engineExe)!, modelLog, new Dictionary<string, string>
+                        {
+                            ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")
+                        }),
+                    EngineMode.NInfer5080 => OwnedProcess.Start(engineExe,
+                        Ninfer5080Arguments(modelPath, ModelPort, modelKey, settings.ContextTokens, settings.NinferVision, gpu.Index, Ninfer5080Profile.For(gpu).PrefillChunk, settings.NativeTuning),
+                        Path.GetDirectoryName(engineExe)!, modelLog),
+                    _ => StartKvMem(paths, settings, EngineArguments(modelPath, gpu.Index, ModelPort, modelKey, settings.ContextTokens, settings.Tuning), modelLog)
+                };
                 await model.WaitForReadyAsync(client, new($"http://127.0.0.1:{ModelPort}/health"), "Bearer " + modelKey, TimeSpan.FromMinutes(4), ct);
                 loadedProfile = profileKey;
             }
             ct.ThrowIfCancellationRequested();
             AgentPort = FreePort(); AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var instruction = Path.Combine(paths.Root, "instrucciones.md"); AppPaths.AtomicWrite(instruction, AgentConfiguration.Instructions);
-            var agentTuning = ninfer5080 ? new EngineTuning { MaxOutput = settings.NativeTuning.MaxOutput, AgentTemperature = settings.NativeTuning.AgentTemperature } : settings.Tuning;
-            var agentModelName = ninfer5080 ? "Qwen3.8-27B · NInfer-5080" : "Qwen 27B · Forja 50";
+            var agentTuning = inkling ? new EngineTuning() : ninfer5080 ? new EngineTuning { MaxOutput = settings.NativeTuning.MaxOutput, AgentTemperature = settings.NativeTuning.AgentTemperature } : settings.Tuning;
+            var agentModelName = inkling ? InklingProfile.ModelName : ninfer5080 ? "Qwen3.8-27B · NInfer-5080" : "Qwen 27B · Forja 50";
+            var agentModelId = inkling ? InklingProfile.ModelId : "qwen-local";
             var environment = new Dictionary<string, string>
             {
                 ["XDG_DATA_HOME"] = Path.Combine(paths.Root, "agent-data"), ["XDG_STATE_HOME"] = Path.Combine(paths.Root, "agent-state"),
                 ["XDG_CACHE_HOME"] = Path.Combine(paths.Root, "agent-cache"), ["XDG_CONFIG_HOME"] = Path.Combine(paths.Root, "agent-config"),
-                ["OPENCODE_CONFIG_CONTENT"] = AgentConfiguration.Build(ModelPort, modelKey, instruction, settings.ContextTokens, agentTuning, agentModelName),
+                ["OPENCODE_CONFIG_CONTENT"] = AgentConfiguration.Build(ModelPort, modelKey, instruction, settings.ContextTokens, agentTuning, agentModelName, agentModelId),
                 ["OPENCODE_SERVER_PASSWORD"] = AgentPassword, ["OPENCODE_SERVER_USERNAME"] = "opencode",
                 ["OPENCODE_DISABLE_AUTOUPDATE"] = "true", ["OPENCODE_DISABLE_LSP_DOWNLOAD"] = "true", ["OPENCODE_DISABLE_DEFAULT_PLUGINS"] = "true",
                 ["OPENCODE_DISABLE_SHARE"] = "true", ["DO_NOT_TRACK"] = "1", ["OTEL_SDK_DISABLED"] = "true",

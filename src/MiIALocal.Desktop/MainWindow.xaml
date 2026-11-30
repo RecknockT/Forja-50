@@ -21,8 +21,9 @@
             <Border Background="#132E30" CornerRadius="9" Padding="18" Margin="0,24,0,22"><StackPanel><TextBlock Text="La IA se descarga después de instalar" FontWeight="SemiBold"/><TextBlock x:Name="DownloadNote" Text="El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla." Foreground="#A5C8C2" Margin="0,8,0,0"/></StackPanel></Border>
             <TextBlock Text="Modo del motor" FontWeight="SemiBold"/>
             <ComboBox x:Name="ModeChoice" SelectedIndex="0" SelectionChanged="ModeChoice_SelectionChanged" Padding="8" HorizontalAlignment="Left" MinWidth="420" Margin="0,8,0,6">
-              <ComboBoxItem Content="Compatibilidad KVMem · modelo Swift"/>
-              <ComboBoxItem Content="NInfer nativo Windows · modelo oficial de Todd"/>
+              <ComboBoxItem Content="Qwen Swift · KVMem · RTX 3090 y compatibilidad"/>
+              <ComboBoxItem Content="Qwen 27B · NInfer nativo · secundario RTX 50"/>
+              <ComboBoxItem Content="Inkling 2 Mini · principal RTX 50"/>
             </ComboBox>
             <TextBlock x:Name="ModeHint" Foreground="#9FB1BD" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
             <Button x:Name="NinferEngineButton" Content="Opcional: usar otro motor nativo" Click="ChooseNinferEngine_Click" Visibility="Collapsed" Margin="0,0,0,4"/>

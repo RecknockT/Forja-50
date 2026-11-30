@@ -4,7 +4,7 @@ Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio
 
 1. Instalá el Setup, o extraé el ZIP portable y ejecutá `app\Forja 50.exe`. No hace falta instalar CUDA ni compiladores.
 2. Revisá la placa detectada. El modo nativo selecciona 64K y prefill 896 en la 5080, o 512 en la 5070 Ti. La 3090 selecciona KVMem para RTX 30, contexto 128K y prefill 512; su prueba física sigue pendiente. La configuración activa aparece en el panel izquierdo.
-3. Elegí dónde guardar el modelo: Qwen de Todd (16,5 GB) en el modo nativo, o Swift (12,8 GB) en KVMem/3090. Reservá el espacio que indique el programa para preparar modelo, motor y herramientas.
+3. Elegí dónde guardar el modelo. En RTX 5070 Ti y RTX 5080, Inkling 2 Mini y su borrador DSpark ocupan 11,93 GB. Qwen nativo (16,5 GB) sigue disponible en el selector. En la RTX 3090, Qwen Swift (12,8 GB) usa KVMem. Reservá el espacio que indique Forja para el modelo, el motor y las herramientas.
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
 6. Elegí la carpeta de tu repositorio local con **Elegir proyecto**. No se copia tu repositorio.
@@ -31,7 +31,7 @@ Esto no cambia el autor/correo de los commits ni las claves SSH. Los repositorio
 
 ## Si venís de una versión anterior
 
-Las instalaciones anteriores conservan su selección KVMem/Swift. Elegí **NInfer nativo Windows · modelo oficial de Todd** para pasar al nuevo backend, revisá sus licencias y prepará la IA. Se preservan los archivos y la configuración anterior.
+En RTX 50, el perfil automático de Qwen nativo a 64K pasa a Inkling. Los perfiles personalizados y KVMem conservan su selección. Para cambiar de modelo, detené la IA, elegí el perfil, revisá sus licencias y pulsá **Preparar IA**. Forja conserva los archivos ya descargados.
 
 El modelo de Todd y Swift son archivos diferentes: un parcial de Swift no puede reutilizarse como parte del modelo de Todd. Forja conserva cada uno por separado. Los parciales del mismo modelo sí se pueden retomar desde versiones anteriores del descargador.
 

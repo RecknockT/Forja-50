@@ -250,13 +250,13 @@ public partial class MainWindow : Window
         {
             foreach (var (name, memory, prefill) in new[] { ("NVIDIA GeForce RTX 5080", 16303, 896), ("NVIDIA GeForce RTX 5070 Ti", 16303, 512), ("NVIDIA GeForce RTX 3090", 24576, 512) })
             {
-                settings.EngineMode = EngineMode.NInfer5080; settings.UseRecommendedProfile = true; settings.ContextTokens = 65536;
+                settings.EngineMode = EngineMode.NInfer5080; settings.UseRecommendedEngine = true; settings.UseRecommendedProfile = true; settings.ContextTokens = 65536;
                 hardware = new([new(0, name, memory, memory, "fixture")], 32);
                 ApplyHardwareProfile(); RefreshControls();
                 if (hardware.Problem is not null || !ConfigurationSummary.Text.Contains(hardware.SelectedGpu!.Profile)) throw new InvalidDataException("Falta el perfil detectado.");
                 if (name.EndsWith("3090"))
                 {
-                    if (ModeChoice.SelectedIndex != 0 || ((System.Windows.Controls.ComboBoxItem)ModeChoice.Items[1]).IsEnabled || settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3)
+                    if (ModeChoice.SelectedIndex != 0 || ModeChoice.Items.Cast<System.Windows.Controls.ComboBoxItem>().Skip(1).Any(item => item.IsEnabled) || settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3)
                         throw new InvalidDataException("La 3090 no eligió KVMem/128K o permite el motor RTX 50.");
                     ModeChoice.SelectedIndex = 1;
                     if (settings.EngineMode != EngineMode.KvMem || ModeChoice.SelectedIndex != 0) throw new InvalidDataException("Se aceptó un motor incompatible.");
@@ -271,7 +271,7 @@ public partial class MainWindow : Window
                     if (advanced.ContextTokens != 131072) throw new InvalidDataException("La configuración avanzada perdió 128K.");
                     advanced.Close();
                 }
-                else if (ModeChoice.SelectedIndex != 1 || settings.ContextTokens != 65536 || !ConfigurationSummary.Text.Contains($"Prefill: {prefill}")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
+                else if (ModeChoice.SelectedIndex != 2 || settings.ContextTokens != InklingProfile.Context || !ConfigurationSummary.Text.Contains("DSpark")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
             }
             AppPaths.AtomicWrite(report, "{\"status\":\"PASS\",\"profiles\":3,\"gpuStarted\":false}");
         }
@@ -331,10 +331,11 @@ public partial class MainWindow : Window
         PrepareButton.Content = preparationPaused || VerifiedDownloader.HasPartial(ReleaseProfile.ModelFor(settings.EngineMode), paths.ActiveModelPath(settings)) ? "Reanudar preparación" : "Preparar IA";
         ProjectButton.IsEnabled = available;
         ContextChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
-        AdvancedButton.IsEnabled = ContextChoice.IsEnabled;
+        AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode != EngineMode.Inkling;
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
         ModeChoice.IsEnabled = ContextChoice.IsEnabled;
         if (ModeChoice.Items[1] is System.Windows.Controls.ComboBoxItem nativeChoice) nativeChoice.IsEnabled = !GpuProfiles.Is3090(settings);
+        if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem inklingChoice) inklingChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
         NinferEngineButton.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
         ResetNinferEngineButton.IsEnabled = NinferEngineButton.IsEnabled;
@@ -450,10 +451,16 @@ public partial class MainWindow : Window
         UpdateContextDetail();
         UpdateConfigurationSummary();
     }
-    private int[] ContextOptions => settings.EngineMode == EngineMode.NInfer5080 ? Ninfer5080Profile.Contexts : GpuProfiles.KvMemContexts(settings);
+    private int[] ContextOptions => settings.EngineMode switch
+    {
+        EngineMode.Inkling => [InklingProfile.Context],
+        EngineMode.NInfer5080 => Ninfer5080Profile.Contexts,
+        _ => GpuProfiles.KvMemContexts(settings)
+    };
     private string ContextLabel(EngineMode mode, int tokens) => tokens switch
     {
         131072 => mode == EngineMode.NInfer5080 ? "128K · NInfer-5080 · requiere la GPU casi libre" : "128K · RTX 3090 · inicial, validación física pendiente",
+        65536 when mode == EngineMode.Inkling => "64K · Inkling 2 Mini",
         65536 => mode == EngineMode.NInfer5080 ? "64K · NInfer-5080 (recomendado)" : GpuProfiles.Is3090(settings) ? "64K · RTX 3090 · menor uso de memoria" : "64K · experimental, pruebas básicas en 5080",
         _ => "32K · perfil de referencia"
     };
@@ -472,27 +479,32 @@ public partial class MainWindow : Window
     }
     private void ApplyModeToUi()
     {
+        var inkling = settings.EngineMode == EngineMode.Inkling;
         var ninfer = settings.EngineMode == EngineMode.NInfer5080;
         var guard = populatingMode; populatingMode = true;
         try
         {
-            ModeChoice.SelectedIndex = ninfer ? 1 : 0;
+            ModeChoice.SelectedIndex = inkling ? 2 : ninfer ? 1 : 0;
             NinferVisionCheck.IsChecked = settings.NinferVision;
-            ModeHint.Text = ninfer
+            ModeHint.Text = inkling ? "Perfil principal de programación para RTX 5070 Ti y RTX 5080 de escritorio."
+                : ninfer
                 ? "Modelo oficial de Todd Ballinger con motor nativo de Windows. La configuración se adapta a tu placa; el motor se descarga al preparar la IA."
                 : GpuProfiles.Is3090(settings) ? "RTX 3090: motor KVMem para RTX 30 y Qwen Swift. Perfil inicial 128K para aprovechar los 24 GB; validación física pendiente." : $"KVMem {ReleaseProfile.KvMemVersion} con Qwen Swift, contexto 32K o 64K y caché KV en RAM. Validación física pendiente.";
             NinferEngineButton.Visibility = NinferEngineLabel.Visibility = NinferVisionCheck.Visibility = ninfer ? Visibility.Visible : Visibility.Collapsed;
             ResetNinferEngineButton.Visibility = ninfer && !string.IsNullOrWhiteSpace(settings.NinferEnginePath) ? Visibility.Visible : Visibility.Collapsed;
             NinferEngineLabel.Text = paths.HasNinferEngine(settings) ? "Motor: " + paths.NinferEngineExe(settings) : string.IsNullOrWhiteSpace(settings.NinferEnginePath) ? "Motor: se descargará y verificará al preparar la IA." : "Motor importado no encontrado. Elegí otro o restaurá el automático.";
-            DownloadNote.Text = ninfer
+            DownloadNote.Text = inkling ? "Inkling y su borrador DSpark ocupan juntos 11,93 GB. Podés elegir un SSD para guardarlos."
+                : ninfer
                 ? "Qwen3.8-27B pesa 16,5 GB. Descarga a máxima velocidad disponible con 16 conexiones, pausa, reanudación y verificación SHA-256."
                 : "El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla.";
-            ContextHint.Text = ninfer
+            ContextHint.Text = inkling ? "64K en GPU con Flash Attention, caché Q8 para K y V y tres borradores DSpark."
+                : ninfer
                 ? "64K es el perfil inicial en ambas placas. 128K es experimental en Windows nativo y puede no entrar en la VRAM libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
             ModelLocation.Text = string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings);
             ImportButton.Content = ninfer ? "Usar artefacto NInfer-5080 ya descargado" : "Usar modelo ya descargado";
-            ModeFootnote.Text = ninfer
+            ModeFootnote.Text = inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
+                : ninfer
                 ? "Port nativo de Windows basado en ninfer-5080 de Todd Ballinger. Modelo Apache-2.0. La prueba de inferencia de estos perfiles en Forja sigue pendiente."
                 : "La variante Swift tiene condiciones propias para uso comercial. Visión desactivada para reservar memoria al código. La 5070 Ti y la 3090 todavía requieren validación física en Forja.";
             PopulateContextChoices();
@@ -502,6 +514,11 @@ public partial class MainWindow : Window
     }
     private void UpdateContextDetail()
     {
+        if (settings.EngineMode == EngineMode.Inkling)
+        {
+            DetailLabel.Text = $"Inkling · 64K · {InklingProfile.MinimumFreeMiB:N0} MiB libres recomendados antes de iniciar.";
+            return;
+        }
         var warning = settings.EngineMode == EngineMode.NInfer5080 ? Ninfer5080Profile.WarningFor(hardware?.SelectedGpu?.Name ?? "", settings.ContextTokens) : null;
         DetailLabel.Text = warning ?? (settings.EngineMode == EngineMode.NInfer5080
             ? (settings.ContextTokens == 131072 ? "128K: experimental en Windows nativo; todavía no validamos el contexto completo." : "64K: contexto recomendado del modo NInfer-5080.")
@@ -511,13 +528,16 @@ public partial class MainWindow : Window
     private void ModeChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (settings is null || paths is null || populatingMode) return;
-        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex == 1) { ApplyModeToUi(); return; }
-        settings.EngineMode = ModeChoice.SelectedIndex == 1 ? EngineMode.NInfer5080 : EngineMode.KvMem; settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
-        if (settings.EngineMode == EngineMode.NInfer5080) { if (settings.ContextTokens is not (65536 or 131072)) settings.ContextTokens = Ninfer5080Profile.DefaultContext; }
+        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex != 0) { ApplyModeToUi(); return; }
+        settings.EngineMode = ModeChoice.SelectedIndex switch { 2 => EngineMode.Inkling, 1 => EngineMode.NInfer5080, _ => EngineMode.KvMem };
+        settings.UseRecommendedEngine = settings.EngineMode == EngineMode.Inkling;
+        settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
+        if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
+        else if (settings.EngineMode == EngineMode.NInfer5080) { if (settings.ContextTokens is not (65536 or 131072)) settings.ContextTokens = Ninfer5080Profile.DefaultContext; }
         else if (!GpuProfiles.KvMemContexts(settings).Contains(settings.ContextTokens)) settings.ContextTokens = ReleaseProfile.Context;
         paths.SaveSettings(settings);
         ApplyModeToUi(); RefreshControls(); UpdateContextDetail();
-        StatusLabel.Text = settings.EngineMode == EngineMode.NInfer5080 ? "Motor nativo seleccionado. Pulsá Preparar IA para descargar lo necesario." : "Modo Forja seleccionado. Prepará la IA para empezar.";
+        StatusLabel.Text = "Perfil seleccionado. Pulsá Preparar IA para descargar los componentes que falten.";
     }
     private void ChooseNinferEngine_Click(object sender, RoutedEventArgs e)
     {
@@ -551,6 +571,7 @@ public partial class MainWindow : Window
     private void Advanced_Click(object sender, RoutedEventArgs e)
     {
         if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)) return;
+        if (settings.EngineMode == EngineMode.Inkling) return;
         if (settings.EngineMode == EngineMode.NInfer5080)
         {
             var native = new NativeSettingsWindow(settings) { Owner = this };
@@ -575,6 +596,14 @@ public partial class MainWindow : Window
     {
         if (settings is null || ConfigurationSummary is null) return;
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
+        if (settings.EngineMode == EngineMode.Inkling)
+        {
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{InklingProfile.ModelName}\nllama.cpp {InklingProfile.RuntimeVersion} · CUDA 13.5\n"
+                + $"Contexto: {InklingProfile.Context:N0} tokens · 1 sesión\nFlash Attention · KV {InklingProfile.KvType} para K y V\n"
+                + $"DSpark Q8_0 · {InklingProfile.DraftTokens} borradores\nRazonamiento: {InklingProfile.ThinkingTokens:N0} tokens\n"
+                + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeMiB:N0} MiB\nOpenCode 1.19.3 · 127.0.0.1";
+            return;
+        }
         var t = settings.Tuning;
         if (settings.EngineMode == EngineMode.NInfer5080)
         {
@@ -683,19 +712,28 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog { Title = "Dónde querés guardar el modelo", Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
-        settings.ModelDirectory = dialog.FolderName; settings.ImportedModel = ""; paths.SaveSettings(settings); ModelLocation.Text = settings.ModelDirectory; RefreshControls();
+        settings.ModelDirectory = dialog.FolderName;
+        switch (settings.EngineMode)
+        {
+            case EngineMode.Inkling: settings.ImportedInklingModel = ""; break;
+            case EngineMode.NInfer5080: settings.ImportedNinferModel = ""; break;
+            default: settings.ImportedModel = ""; break;
+        }
+        paths.SaveSettings(settings); ModelLocation.Text = settings.ModelDirectory; RefreshControls();
     }
     private async void Import_Click(object sender, RoutedEventArgs e)
     {
+        var inkling = settings.EngineMode == EngineMode.Inkling;
         var ninfer = settings.EngineMode == EngineMode.NInfer5080;
         var asset = ReleaseProfile.ModelFor(settings.EngineMode);
-        var dialog = new OpenFileDialog { Title = ninfer ? "Seleccioná el artefacto qwen3_8_27b.ninfer" : "Seleccioná el modelo Qwen de esta versión", Filter = "Modelo NInfer (*.ninfer)|*.ninfer" };
+        var dialog = new OpenFileDialog { Title = "Seleccioná " + asset.FileName, Filter = inkling ? "Modelo GGUF (*.gguf)|*.gguf" : "Modelo NInfer (*.ninfer)|*.ninfer" };
         if (dialog.ShowDialog(this) != true) return;
         await RunOperationAsync(async ct =>
         {
             StatusLabel.Text = "Verificando el modelo elegido...";
             if (!await VerifiedDownloader.MatchesAsync(dialog.FileName, asset, ct)) throw new InvalidDataException(ninfer ? "Ese archivo no es el artefacto oficial qwen3_8_27b.ninfer (SHA-256 c4a7e9…b050e21)." : "Ese archivo no coincide con el modelo de esta versión.");
-            if (ninfer) settings.ImportedNinferModel = dialog.FileName; else settings.ImportedModel = dialog.FileName;
+            if (inkling) settings.ImportedInklingModel = dialog.FileName;
+            else if (ninfer) settings.ImportedNinferModel = dialog.FileName; else settings.ImportedModel = dialog.FileName;
             paths.SaveSettings(settings); ModelLocation.Text = dialog.FileName;
             StatusLabel.Text = "Modelo verificado. Preparar IA descargará solo los componentes que falten.";
         });
@@ -708,7 +746,9 @@ public partial class MainWindow : Window
         try { await RunOperationAsync(async ct =>
         {
             hardware = await HardwareDetector.DetectAsync(ct); if (hardware.Problem is { } problem) throw new InvalidOperationException(problem);
+            var selectedEngine = settings.EngineMode;
             ApplyHardwareProfile();
+            if (settings.EngineMode != selectedEngine) throw new InvalidOperationException("Cambió el perfil de la placa. Revisá las licencias del perfil seleccionado y volvé a preparar la IA.");
             PreparationStorage.Check(paths, settings);
             settings.LicenseAccepted = true; paths.SaveSettings(settings);
             var progress = new Progress<PreparationProgress>(p =>
@@ -739,7 +779,7 @@ public partial class MainWindow : Window
         var gpu = hardware.SelectedGpu!;
         GpuProfiles.ValidateBackend(settings);
         var minimumFree = GpuProfiles.MinimumFreeMiB(settings, gpu);
-        if (runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode == EngineMode.NInfer5080
+        if (runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode != EngineMode.KvMem
             ? $"Este perfil necesita al menos unos {minimumFree:N0} MiB libres antes de iniciar. Cerrá otras aplicaciones que usen la GPU y reintentá; no se cerrará ningún programa ajeno."
             : $"Este perfil pide al menos {minimumFree:N0} MiB libres para intentar el inicio. Cerrá otras aplicaciones que usen la GPU o elegí un perfil de menor contexto; no se cerrará ningún programa ajeno.");
         var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
@@ -821,7 +861,12 @@ public partial class MainWindow : Window
         if (pendingInstaller is not null && !closing) Close();
     }
     private void Versions_Click(object sender, RoutedEventArgs e) => OpenExternal(AppUpdates.ReleasesUrl);
-    private void Licenses_Click(object sender, RoutedEventArgs e) => OpenExternal(settings.EngineMode == EngineMode.NInfer5080 ? "https://huggingface.co/ninfer-5080/Qwen3.8-27B-RTX5080" : "https://huggingface.co/fyb1214/Swift-1.5-Qwen3.8-27B-GSQ-RCO-NInfer/tree/7da3e38b9ee7a6c8888cf2112d3c5a48a952a2a8");
+    private void Licenses_Click(object sender, RoutedEventArgs e) => OpenExternal(settings.EngineMode switch
+    {
+        EngineMode.Inkling => InklingProfile.ModelPage,
+        EngineMode.NInfer5080 => "https://huggingface.co/ninfer-5080/Qwen3.8-27B-RTX5080",
+        _ => "https://huggingface.co/fyb1214/Swift-1.5-Qwen3.8-27B-GSQ-RCO-NInfer/tree/7da3e38b9ee7a6c8888cf2112d3c5a48a952a2a8"
+    });
     private static void OpenExternal(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     private void LogError(Exception error)
     {

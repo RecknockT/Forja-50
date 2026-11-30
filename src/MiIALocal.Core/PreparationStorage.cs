@@ -8,7 +8,15 @@ public static class PreparationStorage
         {
             [Path.GetPathRoot(paths.Root)!] = 4_000_000_000
         };
-        if (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)))
+        if (settings.EngineMode == EngineMode.Inkling)
+        {
+            var drive = Path.GetPathRoot(paths.ModelDirectoryPath(settings))!;
+            var remaining = InklingProfile.Draft.Bytes!.Value - VerifiedDownloader.PersistedBytes(InklingProfile.Draft, paths.InklingDraftPath(settings));
+            if (string.IsNullOrWhiteSpace(settings.ImportedInklingModel))
+                remaining += InklingProfile.Model.Bytes!.Value - VerifiedDownloader.PersistedBytes(InklingProfile.Model, paths.ActiveModelPath(settings));
+            result[drive] = result.GetValueOrDefault(drive) + remaining + 1_000_000_000;
+        }
+        else if (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)))
         {
             var drive = Path.GetPathRoot(paths.ModelDirectoryPath(settings))!;
             if (settings.EngineMode == EngineMode.NInfer5080)

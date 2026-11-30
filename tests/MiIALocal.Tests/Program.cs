@@ -388,6 +388,37 @@ if (OperatingSystem.IsWindows())
         Assert((await File.ReadAllTextAsync(Path.Combine(root, "early.out.log"))).Contains("Revisión correcta"), "Se dañaron los caracteres.");
     });
 }
+await Test("Inkling: perfil automático RTX 50, migración y selección explícita", () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "inkling-profile"));
+    var rtx5080 = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16303, 15000, "fixture");
+    var rtx5070Ti = rtx5080 with { Name = "NVIDIA GeForce RTX 5070 Ti" };
+    var settings = paths.LoadSettings();
+    GpuProfiles.Apply(settings, rtx5070Ti);
+    Assert(settings.EngineMode == EngineMode.Inkling && settings.ContextTokens == InklingProfile.Context, "La 5070 Ti debe iniciar con Inkling a 64K.");
+
+    AppPaths.AtomicWrite(paths.SettingsFile, """
+        {"EngineMode":1,"UseRecommendedProfile":true,"ContextTokens":65536,"LicenseAccepted":true}
+        """);
+    settings = paths.LoadSettings();
+    GpuProfiles.Apply(settings, rtx5080);
+    Assert(settings.EngineMode == EngineMode.Inkling && !settings.LicenseAccepted, "El perfil automático anterior debe migrar y pedir aceptación de Inkling.");
+
+    settings.EngineMode = EngineMode.NInfer5080;
+    settings.UseRecommendedEngine = false;
+    paths.SaveSettings(settings);
+    settings = paths.LoadSettings();
+    GpuProfiles.Apply(settings, rtx5080);
+    Assert(settings.EngineMode == EngineMode.NInfer5080, "Elegir Qwen debe persistir al volver a detectar la placa.");
+
+    AppPaths.AtomicWrite(paths.SettingsFile, """
+        {"EngineMode":1,"UseRecommendedProfile":true,"ContextTokens":65536,"ImportedNinferModel":"custom.ninfer"}
+        """);
+    settings = paths.LoadSettings();
+    GpuProfiles.Apply(settings, rtx5080);
+    Assert(settings.EngineMode == EngineMode.NInfer5080 && settings.ImportedNinferModel == "custom.ninfer", "Una instalación con modelo importado debe conservar Qwen.");
+    return Task.CompletedTask;
+});
 await Test("NInfer-5080: artefacto oficial fijado y componentes por modo", () =>
 {
     var asset = ReleaseProfile.NinferModel;

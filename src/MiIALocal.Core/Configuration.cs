@@ -5,7 +5,7 @@ namespace MiIALocal.Core;
 public sealed record DownloadAsset(string Id, string Name, string Url, string Sha256, string FileName, long? Bytes = null);
 
 /// <summary>Motor con el que se atiende la inferencia. Cada modo usa su propio binario, modelo y argumentos.</summary>
-public enum EngineMode { KvMem, NInfer5080 }
+public enum EngineMode { KvMem, NInfer5080, Inkling }
 public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
@@ -31,14 +31,24 @@ public static class ReleaseProfile
     public static readonly DownloadAsset GitHubCredentialManager = new("github-gcm", "Inicio de sesión de GitHub", "https://github.com/git-ecosystem/git-credential-manager/releases/download/v3.0.1/gcm-win-x64-3.0.1.zip", "bc51abd9e613a856f909b5ea9244b5a265a4fc8a85383e2982d76034d80cfe3f", "gcm-win-x64-3.0.1.zip", 20608990);
     public static readonly DownloadAsset Node = new("node", "Node y npm portables", "https://nodejs.org/dist/v24.19.0/node-v24.19.0-win-x64.zip", "57f71ab3652e797d84acddc79c81cc9ff1c6ddb2a1974cdb83f00fee9bff4c73", "node-24.19.0.zip");
     public static readonly DownloadAsset[] Components = [Engine, Agent, Git, Node];
-    public static DownloadAsset[] ComponentsFor(EngineMode mode) => mode == EngineMode.NInfer5080 ? [NativeEngine, Agent, Git, Node] : Components;
+    public static DownloadAsset[] ComponentsFor(EngineMode mode) => mode switch
+    {
+        EngineMode.Inkling => [InklingProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
+        EngineMode.NInfer5080 => [NativeEngine, Agent, Git, Node],
+        _ => Components
+    };
     public static DownloadAsset KvMemEngineFor(AppSettings settings) => settings.HardwareProfileId == GpuProfiles.Rtx3090Id ? Engine3090 : Engine;
     public static DownloadAsset[] ComponentsFor(AppSettings settings)
     {
         GpuProfiles.ValidateBackend(settings);
-        return settings.EngineMode == EngineMode.NInfer5080 ? ComponentsFor(settings.EngineMode) : [KvMemEngineFor(settings), Agent, Git, Node];
+        return settings.EngineMode == EngineMode.KvMem ? [KvMemEngineFor(settings), Agent, Git, Node] : ComponentsFor(settings.EngineMode);
     }
-    public static DownloadAsset ModelFor(EngineMode mode) => mode == EngineMode.NInfer5080 ? NinferModel : Model;
+    public static DownloadAsset ModelFor(EngineMode mode) => mode switch
+    {
+        EngineMode.Inkling => InklingProfile.Model,
+        EngineMode.NInfer5080 => NinferModel,
+        _ => Model
+    };
 }
 
 public sealed class AppSettings
@@ -53,7 +63,9 @@ public sealed class AppSettings
     public string ModelDirectory { get; set; } = "models";
     public string ImportedModel { get; set; } = "";
     public bool LicenseAccepted { get; set; }
-    public EngineMode EngineMode { get; set; } = EngineMode.NInfer5080;
+    public EngineMode EngineMode { get; set; } = EngineMode.Inkling;
+    public bool UseRecommendedEngine { get; set; } = true;
+    public string ImportedInklingModel { get; set; } = "";
     public NativeEngineTuning NativeTuning { get; set; } = new();
     public string NinferEnginePath { get; set; } = "";
     public string ImportedNinferModel { get; set; } = "";
@@ -127,12 +139,18 @@ public sealed class AppPaths
             if (!Enum.IsDefined(settings.Mode)) settings.Mode = AppMode.Programming;
             settings.Visual.Normalize();
             settings.NativeTuning ??= new();
+            if (!document.RootElement.EnumerateObject().Any(p => p.Name.Equals(nameof(AppSettings.UseRecommendedEngine), StringComparison.OrdinalIgnoreCase)))
+                settings.UseRecommendedEngine = settings.EngineMode == EngineMode.NInfer5080 && settings.UseRecommendedProfile
+                    && settings.ContextTokens == Ninfer5080Profile.DefaultContext && !settings.NinferVision
+                    && string.IsNullOrWhiteSpace(settings.NinferEnginePath) && string.IsNullOrWhiteSpace(settings.ImportedNinferModel)
+                    && JsonSerializer.Serialize(settings.NativeTuning) == JsonSerializer.Serialize(new NativeEngineTuning());
             if (!Enum.IsDefined(settings.EngineMode)) throw new InvalidDataException("Motor desconocido.");
             if (settings.EngineMode == EngineMode.NInfer5080)
             {
                 if (settings.ContextTokens is not (65536 or 131072)) settings.ContextTokens = Ninfer5080Profile.DefaultContext;
                 settings.NativeTuning.Validate(settings.ContextTokens);
             }
+            else if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
             else settings.Tuning.Validate(settings.ContextTokens);
             if (string.IsNullOrWhiteSpace(settings.ModelDirectory)) settings.ModelDirectory = "models";
             _ = ModelDirectoryPath(settings);
@@ -151,8 +169,21 @@ public sealed class AppPaths
     public string ModelPath(AppSettings settings) => string.IsNullOrWhiteSpace(settings.ImportedModel) ? Path.Combine(ModelDirectoryPath(settings), ReleaseProfile.Model.FileName) : Path.GetFullPath(settings.ImportedModel, Root);
     // El modo nativo mantiene su modelo y motor separados del backend anterior.
     public string NinferModelPath(AppSettings settings) => string.IsNullOrWhiteSpace(settings.ImportedNinferModel) ? Path.Combine(ModelDirectoryPath(settings), ReleaseProfile.NinferModel.FileName) : Path.GetFullPath(settings.ImportedNinferModel, Root);
-    public string ActiveModelPath(AppSettings settings) => settings.EngineMode == EngineMode.NInfer5080 ? NinferModelPath(settings) : ModelPath(settings);
-    public string ImportedModelPath(AppSettings settings) => settings.EngineMode == EngineMode.NInfer5080 ? settings.ImportedNinferModel : settings.ImportedModel;
+    public string ActiveModelPath(AppSettings settings) => settings.EngineMode switch
+    {
+        EngineMode.Inkling => string.IsNullOrWhiteSpace(settings.ImportedInklingModel) ? Path.Combine(ModelDirectoryPath(settings), InklingProfile.Model.FileName) : Path.GetFullPath(settings.ImportedInklingModel, Root),
+        EngineMode.NInfer5080 => NinferModelPath(settings),
+        _ => ModelPath(settings)
+    };
+    public string ImportedModelPath(AppSettings settings) => settings.EngineMode switch
+    {
+        EngineMode.Inkling => settings.ImportedInklingModel,
+        EngineMode.NInfer5080 => settings.ImportedNinferModel,
+        _ => settings.ImportedModel
+    };
+    public string InklingDraftPath(AppSettings settings) => Path.Combine(ModelDirectoryPath(settings), InklingProfile.Draft.FileName);
+    public string InklingEngineExe => Path.Combine(Runtime, InklingProfile.Engine.Id, "llama-server.exe");
+    public string InklingCudaDirectory => Path.Combine(Runtime, InklingProfile.Cuda.Id);
     public string NinferEngineExe(AppSettings settings) => string.IsNullOrWhiteSpace(settings.NinferEnginePath) ? Path.Combine(Runtime, "ninfer5080", "ninfer-serve.exe") : Path.GetFullPath(settings.NinferEnginePath, Root);
     public bool HasNinferEngine(AppSettings settings) => File.Exists(NinferEngineExe(settings));
     public static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
