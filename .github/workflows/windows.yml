@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.23: Inkling 2 Mini GSQ-RCO IQ3_S pasa a ser el perfil principal de programacion en RTX 5080 y RTX 5070 Ti. Usa llama.cpp b12855 con CUDA 13.5, contexto 64K, Flash Attention, KV Q8 para K y V y DSpark Q8_0 con tres borradores. Qwen nativo queda como opcion secundaria. La RTX 3090 sigue usando Qwen Swift con KVMem. Se verifico una respuesta de OpenCode con Inkling desde SSD en RTX 5080. Validacion fisica en RTX 5070 Ti pendiente. Incluye KVMem 0.19.1.
+
             0.4.22: Gemma planifica la consulta de referencia desde el pedido completo y ordena candidatas de Wikipedia por titulo/dimensiones antes de la revision del usuario. Personaje y estilo se conservan por separado. No requiere otro modelo; pruebas de integracion sin inferencia fisica.
 
             0.4.21: corrige franjas laterales en animacion eliminando relleno de bordes replicados. Formato automatico segun referencia, resolucion visible y opcion Mas detalle experimental. Pruebas de ajuste real en CPU; sin medicion nueva de inferencia/VRAM.
@@ -149,9 +151,9 @@ jobs:
 
             MODO VISUAL EXPERIMENTAL: comprobados protocolo simulado, referencia, persistencia, autenticacion, GIF sintetico, extraccion 7z y ventanas. Pruebas puntuales de imagen, animacion y VRAM completadas en RTX 5080; pendientes la validacion fisica en 5070 Ti/3090, instalacion limpia y uso prolongado.
 
-            Incluye Setup y ZIP portable, tema oscuro, configuracion avanzada, perfiles automaticos para cada placa y actualizador. Motor NInfer nativo Windows basado en el fork de Todd Ballinger; modelo oficial Qwen3.8-27B de 16,5 GB descargado desde el programa. No incluye pesos en el instalador.
+            Incluye Setup y ZIP portable, tema oscuro, configuracion avanzada, perfiles automaticos para cada placa y actualizador. Los pesos se descargan desde Forja.
 
-            Descarga continua a maxima velocidad disponible: 16 conexiones, fragmentos persistentes, pausa y reanudacion, reintentos, velocidad reciente y tiempo estimado. Contexto inicial 64K; prefill 896 en 5080 y 512 en 5070 Ti. La compilacion comprueba el cierre inicial, solicitudes repetidas y cancelacion de operaciones al cerrar.
+            Descarga continua a maxima velocidad disponible: 16 conexiones, fragmentos persistentes, pausa y reanudacion, reintentos, velocidad reciente y tiempo estimado. La compilacion comprueba el cierre inicial, solicitudes repetidas y cancelacion de operaciones al cerrar.
 
             La RTX 3090 selecciona automaticamente KVMem sm86 con Swift: 128K logicos, 96K de historial seleccionado en GPU, 16K de reserva y hasta 8 GiB de cache en RAM; prefill 512. Alternativas 64K/32K. El motor sm120a se deshabilita en esta placa. Perfil pendiente de prueba fisica, sin garantia de consumo/rendimiento.
 

@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-26 de octubre de 2026 · desarrollo 0.4.22.
+30 de noviembre de 2026 · desarrollo 0.4.23.
+
+## Inkling 2 Mini en RTX 50 · 0.4.23
+
+Inkling 2 Mini GSQ-RCO IQ3_S es el perfil inicial de programación en RTX 5080 y RTX 5070 Ti. Usa llama.cpp b12855 con CUDA 13.5, contexto 64K, Flash Attention, KV Q8 para K y V, y DSpark Q8_0 con tres borradores. Qwen nativo sigue disponible como opción secundaria y la RTX 3090 usa KVMem. Se verificó el arranque y una respuesta de OpenCode con los pesos en SSD en la RTX 5080. La validación física de la RTX 5070 Ti sigue pendiente.
 
 ## Gemma planifica las referencias · 0.4.22
 
