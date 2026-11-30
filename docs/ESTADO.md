@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-30 de noviembre de 2026 · desarrollo 0.4.23.
+30 de noviembre de 2026 · desarrollo 0.4.24.
+
+## VRAM de arranque por perfil · 0.4.24
+
+Inkling 64K baja a 14.250 MiB libres para iniciar. En la prueba de la RTX 5080 agregó hasta 13.990 MiB. Qwen nativo conserva sus mínimos de 14.000 MiB a 64K y 15.500 MiB a 128K experimental. Forja indica el mínimo del perfil elegido cuando falta VRAM.
 
 ## Inkling 2 Mini en RTX 50 · 0.4.23
 

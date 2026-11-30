@@ -4,7 +4,7 @@
 
 Aplicación de Windows 11 para trabajar con archivos, terminal y Git usando IA local. RTX 5070 Ti y RTX 5080 de escritorio (16 GB), o RTX 3090 (24 GB), con 32 GB de RAM.
 
-La versión 0.4.23 de desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Git. El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full para crear y editar, Gemma 4 12B INT8 como asistente opcional y Wan 2.2 A14B opcional (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.
+La versión 0.4.24 de desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Git. El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full para crear y editar, Gemma 4 12B INT8 como asistente opcional y Wan 2.2 A14B opcional (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.
 
 **Administrar almacenamiento** permite eliminar modelos, componentes, caché, conversaciones y ajustes, mostrando rutas y espacio y pidiendo confirmación. El desinstalador ofrece la misma limpieza opcional; conservar datos es la opción inicial. Los archivos importados, los proyectos y los repositorios Git quedan protegidos. Ver [limpieza y desinstalación](docs/PRIMEROS-PASOS.md#administrar-almacenamiento-y-desinstalar).
 
@@ -20,7 +20,7 @@ La versión 0.4.23 de desarrollo ofrece Programación con Inkling o Qwen, OpenCo
 | Decodificación especulativa | DSpark Q8_0 · 3 borradores | DSpark Q8_0 · 3 borradores | MTP · 3 borradores |
 | Validación física del perfil | RTX 5080 | Pendiente | Pendiente |
 
-Inkling y el borrador DSpark ocupan juntos 11,93 GB. El perfil solicita 14.500 MiB de VRAM libre antes de arrancar. Qwen 27B con NInfer nativo queda como opción secundaria para RTX 50, con 128K experimental. Qwen Swift con KVMem sigue disponible como opción de compatibilidad. Los perfiles automáticos de Qwen nativo a 64K migran a Inkling. Las selecciones personalizadas y los archivos descargados se conservan.
+Inkling y el borrador DSpark ocupan juntos 11,93 GB. El perfil solicita 14.250 MiB de VRAM libre antes de arrancar. Qwen 27B con NInfer nativo queda como opción secundaria para RTX 50 y solicita 14.000 MiB libres a 64K o 15.500 MiB a 128K experimental. Qwen Swift con KVMem sigue disponible como opción de compatibilidad. Los perfiles automáticos de Qwen nativo a 64K migran a Inkling. Las selecciones personalizadas y los archivos descargados se conservan.
 
 En la 3090 se selecciona KVMem automáticamente y se deshabilita el motor exclusivo de RTX 50. Sus 128K emplean recuperación de historial; no equivalen a atender todos los tokens a la vez en GPU. Hay alternativas de 64K y 32K, con presupuestos menores. Ver [perfil y límites de la 3090](docs/RTX3090.md).
 

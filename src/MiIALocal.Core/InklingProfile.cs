@@ -8,7 +8,8 @@ public static class InklingProfile
     public const string ModelName = "Inkling 2 Mini · GSQ-RCO IQ3_S";
     public const string RuntimeVersion = "b12855";
     public const int Context = 65536;
-    public const int MinimumFreeMiB = 14500;
+    // The RTX 5080 test added up to 13,990 MiB with this 64K Q8/Q8 profile.
+    public const int MinimumFreeMiB = 14250;
     public const int ThinkingTokens = 2048;
     public const int DraftTokens = 3;
     public const string KvType = "q8_0";
