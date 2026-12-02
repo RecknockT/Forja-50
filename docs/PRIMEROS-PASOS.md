@@ -33,7 +33,7 @@ Esto no cambia el autor/correo de los commits ni las claves SSH. Los repositorio
 
 En RTX 50, el perfil automático de Qwen nativo a 64K pasa a Inkling. Los perfiles personalizados y KVMem conservan su selección. Para cambiar de modelo, detené la IA, elegí el perfil, revisá sus licencias y pulsá **Preparar IA**. Forja conserva los archivos ya descargados.
 
-Para probar un contexto mayor con Inkling, detené la IA y elegí **128K · Inkling 2 Mini · experimental** en el selector de contexto. Requiere 15.150 MiB de VRAM libre al iniciar, usa caché Q8 para K y Q4 para V, y comparte los archivos de 64K. Las dos pruebas en RTX 5080 procesaron 125.792 tokens y dejaron entre 215 y 223 MiB libres en el punto más exigente. La validación física en RTX 5070 Ti sigue pendiente.
+Para probar un contexto mayor con Inkling, detené la IA y elegí **96K · Inkling 2 Mini · experimental** en el selector de contexto. Son 98.304 tokens. Conserva el mínimo de 15.150 MiB libres y la caché Q8 para K y Q4 para V. Comparte los archivos de 64K. Si tenías Inkling en 128K, se migra a 96K al cargar los ajustes. La validación física en RTX 5070 Ti sigue pendiente.
 
 El modelo de Todd y Swift son archivos diferentes: un parcial de Swift no puede reutilizarse como parte del modelo de Todd. Forja conserva cada uno por separado. Los parciales del mismo modelo sí se pueden retomar desde versiones anteriores del descargador.
 

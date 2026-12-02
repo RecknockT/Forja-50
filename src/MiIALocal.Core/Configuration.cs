@@ -10,7 +10,7 @@ public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
 {
-    public const string Version = "0.4.26-dev";
+    public const string Version = "0.4.27-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -152,6 +152,8 @@ public sealed class AppPaths
             }
             else if (settings.EngineMode == EngineMode.Inkling)
             {
+                if (settings.ContextTokens == InklingProfile.PreviousExperimentalContext)
+                    settings.ContextTokens = InklingProfile.ExperimentalContext;
                 if (!InklingProfile.Contexts.Contains(settings.ContextTokens)) settings.ContextTokens = InklingProfile.Context;
             }
             else settings.Tuning.Validate(settings.ContextTokens);

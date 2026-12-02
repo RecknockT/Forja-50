@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.27: Inkling reduce el maximo experimental a 96K (98.304 tokens) y migra las selecciones guardadas de 128K. El perfil experimental conserva la cache Q8/Q4 y el minimo de 15.150 MiB libres. 64K sigue siendo el valor inicial.
+
             0.4.26: Inkling 128K experimental usa cache KV Q8/Q4 y requiere 15.150 MiB de VRAM libre al iniciar. En las dos pruebas en RTX 5080 proceso 125.792 tokens y recupero ambas claves. 64K conserva KV Q8/Q8 y un minimo de 14.250 MiB. Validacion fisica de la RTX 5070 Ti pendiente.
 
             0.4.25: El selector de contexto de Inkling agrega 128K experimental con un minimo de 15.250 MiB de VRAM libre al iniciar. 64K sigue siendo el valor inicial. Ambos contextos usan los mismos pesos, KV Q8/Q8 y DSpark. En la RTX 5080, la prueba de 128K proceso 125.792 tokens sin truncar y recupero ambas claves. El minimo libre observado fue 82 MiB. Validacion fisica de la RTX 5070 Ti pendiente.

@@ -397,16 +397,18 @@ await Test("Inkling: perfil automático RTX 50, migración y selección explíci
     GpuProfiles.Apply(settings, rtx5070Ti);
     Assert(settings.EngineMode == EngineMode.Inkling && settings.ContextTokens == InklingProfile.Context, "La 5070 Ti debe iniciar con Inkling a 64K.");
     Assert(GpuProfiles.MinimumFreeMiB(settings, rtx5070Ti) == 14250, "Cambió el mínimo de Inkling a 64K.");
-    settings.ContextTokens = InklingProfile.ExperimentalContext;
+    settings.ContextTokens = 131072;
     paths.SaveSettings(settings);
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
     GpuProfiles.ValidateBackend(settings);
-    Assert(settings.ContextTokens == 131072 && GpuProfiles.MinimumFreeMiB(settings, rtx5080) == 15150, "128K debe conservarse y aplicar su mínimo propio.");
+    Assert(settings.ContextTokens == 98304 && GpuProfiles.MinimumFreeMiB(settings, rtx5080) == 15150, "Inkling debe migrar de 128K a 96K y aplicar el mínimo experimental.");
+    paths.SaveSettings(settings);
+    Assert(paths.LoadSettings().ContextTokens == 98304, "96K debe persistir al volver a cargar los ajustes.");
     var inklingArgs = InklingProfile.Arguments("main.gguf", "draft.gguf", 0, 8080, "test", settings.ContextTokens);
-    Assert(inklingArgs[Array.IndexOf(inklingArgs, "-c") + 1] == "131072", "El contexto elegido debe llegar a llama.cpp.");
+    Assert(inklingArgs[Array.IndexOf(inklingArgs, "-c") + 1] == "98304", "El contexto elegido debe llegar a llama.cpp.");
     Assert(inklingArgs[Array.IndexOf(inklingArgs, "-ctk") + 1] == "q8_0"
-        && inklingArgs[Array.IndexOf(inklingArgs, "-ctv") + 1] == "q4_0", "128K debe aplicar Q8 para K y Q4 para V.");
+        && inklingArgs[Array.IndexOf(inklingArgs, "-ctv") + 1] == "q4_0", "96K debe aplicar Q8 para K y Q4 para V.");
     var defaultInklingArgs = InklingProfile.Arguments("main.gguf", "draft.gguf", 0, 8080, "test", InklingProfile.Context);
     Assert(defaultInklingArgs[Array.IndexOf(defaultInklingArgs, "-ctk") + 1] == "q8_0"
         && defaultInklingArgs[Array.IndexOf(defaultInklingArgs, "-ctv") + 1] == "q8_0", "64K debe seguir usando Q8 para K y V.");

@@ -461,7 +461,7 @@ public partial class MainWindow : Window
     };
     private string ContextLabel(EngineMode mode, int tokens) => tokens switch
     {
-        InklingProfile.ExperimentalContext when mode == EngineMode.Inkling => "128K · Inkling 2 Mini · experimental",
+        InklingProfile.ExperimentalContext when mode == EngineMode.Inkling => "96K · Inkling 2 Mini · experimental",
         131072 => mode == EngineMode.NInfer5080 ? "128K · NInfer-5080 · requiere la GPU casi libre" : "128K · RTX 3090 · inicial, validación física pendiente",
         65536 when mode == EngineMode.Inkling => "64K · Inkling 2 Mini",
         65536 => mode == EngineMode.NInfer5080 ? "64K · NInfer-5080 (recomendado)" : GpuProfiles.Is3090(settings) ? "64K · RTX 3090 · menor uso de memoria" : "64K · experimental, pruebas básicas en 5080",
@@ -500,7 +500,7 @@ public partial class MainWindow : Window
                 : ninfer
                 ? "Qwen3.8-27B pesa 16,5 GB. Descarga a máxima velocidad disponible con 16 conexiones, pausa, reanudación y verificación SHA-256."
                 : "El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla.";
-            ContextHint.Text = inkling ? "64K recomendado con caché Q8/Q8. 128K experimental usa Q8/Q4 y requiere la GPU casi libre. Ambos usan Flash Attention y tres borradores DSpark."
+            ContextHint.Text = inkling ? "64K recomendado con caché Q8/Q8. 96K experimental usa Q8/Q4 y requiere la GPU casi libre. Ambos usan Flash Attention y tres borradores DSpark."
                 : ninfer
                 ? "64K es el perfil inicial en ambas placas. 128K es experimental en Windows nativo y puede no entrar en la VRAM libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
@@ -521,7 +521,7 @@ public partial class MainWindow : Window
         {
             var minimumFree = InklingProfile.MinimumFreeFor(settings.ContextTokens);
             DetailLabel.Text = settings.ContextTokens == InklingProfile.ExperimentalContext
-                ? $"Inkling · 128K experimental · {minimumFree:N0} MiB libres para iniciar. La prueba en RTX 5080 dejó muy poco margen. Validación en RTX 5070 Ti pendiente."
+                ? $"Inkling · 96K experimental · {minimumFree:N0} MiB libres para iniciar. Validación en RTX 5070 Ti pendiente."
                 : $"Inkling · 64K · {minimumFree:N0} MiB libres para iniciar.";
             return;
         }

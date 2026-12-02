@@ -8,10 +8,11 @@ public static class InklingProfile
     public const string ModelName = "Inkling 2 Mini · GSQ-RCO IQ3_S";
     public const string RuntimeVersion = "b12855";
     public const int Context = 65536;
-    public const int ExperimentalContext = 131072;
+    public const int ExperimentalContext = 98304;
+    public const int PreviousExperimentalContext = 131072;
     // The RTX 5080 test added up to 13,990 MiB with this 64K Q8/Q8 profile.
     public const int MinimumFreeMiB = 14250;
-    // Two 128K Q8/Q4 runs added up to 15,021 MiB and recovered both keys on the RTX 5080.
+    // Keep the previously tested Q8/Q4 startup threshold until 96K is measured directly.
     public const int ExperimentalMinimumFreeMiB = 15150;
     public const int ThinkingTokens = 2048;
     public const int DraftTokens = 3;
@@ -39,7 +40,7 @@ public static class InklingProfile
     public static void Validate(int context)
     {
         if (context is not (Context or ExperimentalContext))
-            throw new InvalidDataException("Inkling admite 64K o 128K experimental.");
+            throw new InvalidDataException("Inkling admite 64K o 96K experimental.");
     }
 
     public static int MinimumFreeFor(int context) =>

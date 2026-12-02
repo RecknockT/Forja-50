@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-30 de noviembre de 2026 · desarrollo 0.4.26.
+2 de diciembre de 2026 · desarrollo 0.4.27.
+
+## Inkling 96K experimental · 0.4.27
+
+El máximo de Inkling baja a 96K (98.304 tokens). Las selecciones guardadas de 128K migran a 96K. El perfil experimental conserva Q8/Q4 y 15.150 MiB libres como mínimo de arranque. 64K sigue siendo el valor predeterminado.
 
 ## Menor consumo de Inkling 128K · 0.4.26
 
