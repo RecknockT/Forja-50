@@ -9,7 +9,7 @@ public static class InklingProfile
     public const string RuntimeVersion = "b12855";
     public const int Context = 65536;
     public const int ExperimentalContext = 98304;
-    public const int PreviousExperimentalContext = 131072;
+    public const int MaxExperimentalContext = 131072;
     // The RTX 5080 test added up to 13,990 MiB with this 64K Q8/Q8 profile.
     public const int MinimumFreeMiB = 14250;
     // Keep the previously tested Q8/Q4 startup threshold until 96K is measured directly.
@@ -17,7 +17,7 @@ public static class InklingProfile
     public const int ThinkingTokens = 2048;
     public const int DraftTokens = 3;
     public const string KvType = "q8_0";
-    public static string ValueCacheType(int context) => context == ExperimentalContext ? "q4_0" : KvType;
+    public static string ValueCacheType(int context) => context == Context ? KvType : "q4_0";
     public const string ModelPage = "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF";
 
     public static readonly DownloadAsset Model = new("inkling-model", ModelName,
@@ -35,16 +35,16 @@ public static class InklingProfile
         "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba", CudaArchive, 426314199);
     public static readonly string[] CudaLibraries = ["cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll"];
 
-    public static int[] Contexts => [Context, ExperimentalContext];
+    public static int[] Contexts => [Context, ExperimentalContext, MaxExperimentalContext];
 
     public static void Validate(int context)
     {
-        if (context is not (Context or ExperimentalContext))
-            throw new InvalidDataException("Inkling admite 64K o 96K experimental.");
+        if (context is not (Context or ExperimentalContext or MaxExperimentalContext))
+            throw new InvalidDataException("Inkling admite 64K, 96K experimental o 128K experimental.");
     }
 
     public static int MinimumFreeFor(int context) =>
-        context == ExperimentalContext ? ExperimentalMinimumFreeMiB : MinimumFreeMiB;
+        context == Context ? MinimumFreeMiB : ExperimentalMinimumFreeMiB;
 
     public static string[] Arguments(string modelPath, string draftPath, int device, int port, string key, int context)
     {

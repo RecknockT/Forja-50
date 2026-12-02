@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-2 de diciembre de 2026 · desarrollo 0.4.27.
+2 de diciembre de 2026 · desarrollo 0.4.28.
+
+## Tres contextos de Inkling · 0.4.28
+
+El selector ofrece 64K como valor predeterminado, junto con 96K y 128K experimentales. Los dos contextos experimentales usan Q8/Q4 y requieren 15.150 MiB libres al iniciar.
 
 ## Inkling 96K experimental · 0.4.27
 
