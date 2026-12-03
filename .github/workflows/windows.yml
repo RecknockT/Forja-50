@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.29: Inkling 96K experimental baja su minimo de arranque a 14.750 MiB libres. Es un umbral provisional basado en el menor tamano de la cache KV. A 128K se mantienen 15.150 MiB y a 64K, 14.250 MiB.
+
             0.4.28: Inkling ofrece tres contextos: 64K predeterminado, 96K experimental y 128K experimental. Los contextos experimentales usan cache Q8/Q4 y requieren 15.150 MiB libres.
 
             0.4.27: Inkling reduce el maximo experimental a 96K (98.304 tokens) y migra las selecciones guardadas de 128K. El perfil experimental conserva la cache Q8/Q4 y el minimo de 15.150 MiB libres. 64K sigue siendo el valor inicial.

@@ -12,8 +12,9 @@ public static class InklingProfile
     public const int MaxExperimentalContext = 131072;
     // The RTX 5080 test added up to 13,990 MiB with this 64K Q8/Q8 profile.
     public const int MinimumFreeMiB = 14250;
-    // Keep the previously tested Q8/Q4 startup threshold until 96K is measured directly.
-    public const int ExperimentalMinimumFreeMiB = 15150;
+    // Provisional 96K threshold based on the smaller Q8/Q4 cache.
+    public const int ExperimentalMinimumFreeMiB = 14750;
+    public const int MaxExperimentalMinimumFreeMiB = 15150;
     public const int ThinkingTokens = 2048;
     public const int DraftTokens = 3;
     public const string KvType = "q8_0";
@@ -44,7 +45,13 @@ public static class InklingProfile
     }
 
     public static int MinimumFreeFor(int context) =>
-        context == Context ? MinimumFreeMiB : ExperimentalMinimumFreeMiB;
+        context switch
+        {
+            Context => MinimumFreeMiB,
+            ExperimentalContext => ExperimentalMinimumFreeMiB,
+            MaxExperimentalContext => MaxExperimentalMinimumFreeMiB,
+            _ => throw new InvalidDataException("Contexto de Inkling no admitido.")
+        };
 
     public static string[] Arguments(string modelPath, string draftPath, int device, int port, string key, int context)
     {

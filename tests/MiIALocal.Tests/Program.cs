@@ -398,14 +398,14 @@ await Test("Inkling: perfil automático RTX 50, migración y selección explíci
     Assert(settings.EngineMode == EngineMode.Inkling && settings.ContextTokens == InklingProfile.Context, "La 5070 Ti debe iniciar con Inkling a 64K.");
     Assert(GpuProfiles.MinimumFreeMiB(settings, rtx5070Ti) == 14250, "Cambió el mínimo de Inkling a 64K.");
     Assert(InklingProfile.Contexts.SequenceEqual(new[] { 65536, 98304, 131072 }), "El selector de Inkling debe ofrecer tres contextos.");
-    foreach (var context in new[] { 98304, 131072 })
+    foreach (var (context, minimumFree) in new[] { (98304, 14750), (131072, 15150) })
     {
         settings.ContextTokens = context;
         paths.SaveSettings(settings);
         settings = paths.LoadSettings();
         GpuProfiles.Apply(settings, rtx5080);
         GpuProfiles.ValidateBackend(settings);
-        Assert(settings.ContextTokens == context && GpuProfiles.MinimumFreeMiB(settings, rtx5080) == 15150, "El contexto experimental debe persistir y aplicar su mínimo.");
+        Assert(settings.ContextTokens == context && GpuProfiles.MinimumFreeMiB(settings, rtx5080) == minimumFree, "Cada contexto experimental debe persistir y aplicar su propio mínimo.");
         var inklingArgs = InklingProfile.Arguments("main.gguf", "draft.gguf", 0, 8080, "test", settings.ContextTokens);
         Assert(inklingArgs[Array.IndexOf(inklingArgs, "-c") + 1] == context.ToString(System.Globalization.CultureInfo.InvariantCulture), "El contexto elegido debe llegar a llama.cpp.");
         Assert(inklingArgs[Array.IndexOf(inklingArgs, "-ctk") + 1] == "q8_0"

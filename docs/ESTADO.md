@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-2 de diciembre de 2026 · desarrollo 0.4.28.
+2 de diciembre de 2026 · desarrollo 0.4.29.
+
+## Mínimo de VRAM para Inkling 96K · 0.4.29
+
+Inkling 96K experimental pide 14.750 MiB libres al iniciar. El umbral es provisional hasta medir este perfil con Q8/Q4 en la RTX 5080. Los mínimos de 64K y 128K siguen en 14.250 y 15.150 MiB, respectivamente.
 
 ## Tres contextos de Inkling · 0.4.28
 
