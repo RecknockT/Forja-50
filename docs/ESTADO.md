@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-11 de diciembre de 2026 · desarrollo 0.4.32.
+11 de diciembre de 2026 · desarrollo 0.4.33.
+
+## Preparación y visibilidad de Qwen4 · 0.4.33
+
+Preparar IA ofrece descargar Qwen4 para Plan. OpenCode muestra el nombre de Qwen4 al elegir Plan y conserva el selector del modelo de Inkling en Build. Si falta VRAM para Qwen4, Forja informa el espacio libre y OpenCode recupera el pedido.
 
 ## Carga bajo demanda · 0.4.32
 

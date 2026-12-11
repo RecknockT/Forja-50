@@ -37,7 +37,9 @@ Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.30
 
 ### Plan y Build en OpenCode
 
-En una RTX 50, pulsá **Abrir OpenCode** para abrir el chat sin cargar un modelo. Elegí **Plan** en el selector de agentes. Al enviar el pedido, Forja carga Qwen4. La primera vez ofrece descargarlo (32 GB en la ubicación del modelo) junto con su motor portable. Qwen4 inspecciona el proyecto en solo lectura a 96K. Para adjuntar contexto al pedido de planificación, indicá los archivos por su ruta dentro del proyecto.
+En una RTX 50, podés marcar **Descargar también Qwen4 para Plan (32 GB)** antes de pulsar **Preparar IA**. Si lo dejás pendiente, Forja ofrece descargarlo junto con su motor portable al enviar el primer pedido en Plan.
+
+Pulsá **Abrir OpenCode** para abrir el chat sin cargar un modelo. Elegí **Plan** en el selector de agentes y verás **Qwen4 · planificación** junto al selector. Al enviar el pedido, Qwen4 inspecciona el proyecto en solo lectura a 96K. Para adjuntar contexto al pedido, indicá los archivos por su ruta dentro del proyecto.
 
 Si el chat ya tiene historial, Qwen4 recibe los mensajes recientes, extractos de comandos o errores y el último plan aprobado si existe. Podés editar el nuevo plan antes de elegir **Aprobar y ejecutar con Inkling**. Forja carga Inkling y envía el plan al mismo chat. Si descartás el plan, el chat sigue disponible con los modelos detenidos. Elegí **Build** y enviá un pedido para cargar Inkling directamente.
 

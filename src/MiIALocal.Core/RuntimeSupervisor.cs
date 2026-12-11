@@ -126,7 +126,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             project = selectedProject;
             agentProfile = profileKey;
             if (!planning) { settings.LastProject = project; paths.SaveSettings(settings); }
-            SetState(RuntimeState.Ready, deferModel ? "OpenCode listo. Elegí Plan o Build y enviá un pedido." : "IA lista. Podés trabajar con los archivos y Git de tu proyecto.");
+            SetState(RuntimeState.Ready, deferModel ? "OpenCode listo. Plan usa Qwen4 y Build usa Inkling." : "IA lista. Podés trabajar con los archivos y Git de tu proyecto.");
             return AgentConfiguration.ProjectUrl(AgentPort, project);
         }
         catch (Exception ex)

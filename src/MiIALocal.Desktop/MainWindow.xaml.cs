@@ -347,6 +347,12 @@ public partial class MainWindow : Window
         CancelButton.Content = preparing || visualPane.IsPreparing ? "Pausar" : "Cancelar";
         var visual = settings.Mode == AppMode.Visual;
         var bothStopped = runtime.State is RuntimeState.Stopped or RuntimeState.Error && !visualPane.IsActive;
+        var showQwenPreparation = UseOpenCodePlan && compatible && hardware!.SelectedGpu!.IsRtx3090 == false;
+        var qwenPrepared = showQwenPreparation && QwenPlannerProfile.IsPrepared(paths, settings);
+        PrepareQwenCheck.Visibility = showQwenPreparation && !qwenPrepared ? Visibility.Visible : Visibility.Collapsed;
+        PrepareQwenCheck.IsEnabled = available;
+        PrepareQwenStatus.Visibility = showQwenPreparation ? Visibility.Visible : Visibility.Collapsed;
+        PrepareQwenStatus.Text = qwenPrepared ? "Qwen4 disponible para Plan." : "Qwen4 pendiente. También podés prepararlo al enviar tu primer pedido en Plan.";
         WorkspaceChoice.IsEnabled = available;
         visualPane.SetAvailable(available, compatible);
         if (visual)
@@ -752,6 +758,7 @@ public partial class MainWindow : Window
     {
         if (busy || closing) return;
         if (LicenseCheck.IsChecked != true) { StatusLabel.Text = "Revisá las licencias y confirmá que las aceptás antes de preparar la IA."; return; }
+        var prepareQwen = PrepareQwenCheck.IsVisible && PrepareQwenCheck.IsChecked == true;
         preparing = true; preparationPaused = false;
         try { await RunOperationAsync(async ct =>
         {
@@ -767,7 +774,11 @@ public partial class MainWindow : Window
                 StatusLabel.Text = p.Stage; Progress.IsIndeterminate = p.Percentage is null; if (p.Percentage is { } value) Progress.Value = value;
                 DetailLabel.Text = p.TransferDetails;
             });
-            await provisioner.PrepareAsync(settings, progress, ct); StatusLabel.Text = "IA preparada. Elegí tu proyecto y pulsá Iniciar IA.";
+            await provisioner.PrepareAsync(settings, progress, ct);
+            if (prepareQwen)
+                await provisioner.PreparePlannerAsync(settings, progress, ct);
+            StatusLabel.Text = UseOpenCodePlan ? "IA preparada. Elegí tu proyecto y pulsá Abrir OpenCode."
+                : "IA preparada. Elegí tu proyecto y pulsá Iniciar IA.";
         }); }
         finally { preparing = false; RefreshControls(); }
     }
@@ -852,9 +863,12 @@ public partial class MainWindow : Window
                     var approved = await File.ReadAllTextAsync(savedPlan, ct);
                     history = "Último pedido y plan aprobado:\n" + approved[..Math.Min(approved.Length, 12000)] + "\n\n" + history;
                 }
+                await runtime.StopModelAsync();
+                var memory = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct);
+                if (memory.FreeMiB < QwenPlannerProfile.MinimumFreeMiB)
+                    throw new InvalidOperationException($"Qwen4 necesita 14.000 MiB de VRAM libre para planificar a 96K. Hay {memory.FreeMiB:N0} MiB disponibles.");
                 reply(null);
                 accepted = true;
-                await runtime.StopModelAsync();
                 if (needsPlanner)
                 {
                     var progress = new Progress<PreparationProgress>(p =>
@@ -863,9 +877,6 @@ public partial class MainWindow : Window
                     });
                     await provisioner.PreparePlannerAsync(settings, progress, ct);
                 }
-                var memory = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct);
-                if (memory.FreeMiB < QwenPlannerProfile.MinimumFreeMiB)
-                    throw new InvalidOperationException($"Qwen4 necesita {QwenPlannerProfile.MinimumFreeMiB:N0} MiB de VRAM libre para planificar a 96K.");
                 var current = await HardwareDetector.DetectAsync(ct);
                 if (current.AvailableRamMiB < QwenPlannerProfile.RecommendedAvailableRamMiB)
                     DetailLabel.Text = $"RAM disponible: {current.AvailableRamMiB:N0} MiB. Para Qwen4 a 96K se recomiendan {QwenPlannerProfile.RecommendedAvailableRamMiB:N0} MiB disponibles.";

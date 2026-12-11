@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.33: Preparar IA ofrece descargar Qwen4 para Plan. Al elegir Plan, OpenCode muestra Qwen4 en el editor. Si falta VRAM, Forja muestra cuanta memoria hay libre y devuelve el pedido al editor.
+
             0.4.32: OpenCode abre sin cargar modelos en el modo Inkling + Qwen4. Plan carga primero Qwen4 y espera tu aprobacion antes de cargar Inkling en el mismo chat. Build carga Inkling al enviar el pedido.
 
             0.4.31: Plan y Build se eligen desde OpenCode. Plan usa Qwen4 y, tras la aprobacion, Inkling ejecuta en el mismo chat. Build usa Inkling directamente. El modo de motor muestra Inkling 2 Mini + Qwen4.

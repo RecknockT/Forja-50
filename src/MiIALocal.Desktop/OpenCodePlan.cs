@@ -13,6 +13,32 @@ internal static class OpenCodePlan
                 settings.general = { ...settings.general, showCustomAgents: true, agentVisibilityInitialized: true };
                 localStorage.setItem('settings.v3', JSON.stringify(settings));
             } catch {}
+            const agentName = button => (button?.querySelector('span.capitalize')?.textContent ?? button?.textContent ?? '').trim().toLowerCase();
+            const updateComposer = () => {
+                for (const model of document.querySelectorAll('[data-action="prompt-model"]')) {
+                    let agent;
+                    for (let row = model.parentElement, depth = 0; row && depth < 5 && !agent; row = row.parentElement, depth++) {
+                        agent = row.querySelector('[data-action="prompt-agent"]') ??
+                            [...row.querySelectorAll('button[aria-label]')]
+                                .find(button => /^(plan|build)$/.test(agentName(button)));
+                    }
+                    const planning = agentName(agent) === 'plan';
+                    let label = model.previousElementSibling;
+                    if (!label?.hasAttribute('data-forja-planner')) label = null;
+                    if (!label && !planning) continue;
+                    if (!label) {
+                        label = document.createElement('span');
+                        label.dataset.forjaPlanner = '';
+                        label.className = 'truncate text-13-regular text-text-base';
+                        label.textContent = 'Qwen4 · planificación';
+                        model.before(label);
+                    }
+                    label.hidden = !planning;
+                    if (planning) model.style.setProperty('display', 'none', 'important');
+                    else model.style.removeProperty('display');
+                }
+            };
+            new MutationObserver(updateComposer).observe(document, { subtree: true, childList: true, characterData: true });
             const bridge = window.chrome.webview;
             const pending = new Map();
             bridge.addEventListener('message', ({ data }) => {
