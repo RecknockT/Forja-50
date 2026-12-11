@@ -1,0 +1,60 @@
+using System.Text.Json;
+
+namespace MiIALocal.Desktop;
+
+internal static class OpenCodePlan
+{
+    // OpenCode 1.19.3 posts this request from its native agent selector.
+    internal const string Script = """
+        (() => {
+            if (window !== window.top || location.hostname !== '127.0.0.1' || !window.chrome?.webview) return;
+            try {
+                const settings = JSON.parse(localStorage.getItem('settings.v3') || '{}');
+                settings.general = { ...settings.general, showCustomAgents: true, agentVisibilityInitialized: true };
+                localStorage.setItem('settings.v3', JSON.stringify(settings));
+            } catch {}
+            const bridge = window.chrome.webview;
+            const pending = new Map();
+            bridge.addEventListener('message', ({ data }) => {
+                if (data?.kind === 'forja-plan-result') pending.get(data.id)?.(data.error);
+            });
+            const send = window.fetch.bind(window);
+            window.fetch = async (input, init) => {
+                const url = new URL(input instanceof Request ? input.url : input, location.href);
+                const session = /^\/session\/(ses_[a-zA-Z0-9_-]{1,96})\/(prompt_async|command|shell)$/.exec(url.pathname);
+                const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+                if (!session || url.origin !== location.origin || method.toUpperCase() !== 'POST') return send(input, init);
+                const request = new Request(input, init);
+                const body = await request.clone().json().catch(() => null);
+                if (body?.agent !== 'plan') return send(request);
+                const errorResponse = message => new Response(JSON.stringify({ name: 'UnknownError', data: { message } }),
+                    { status: 409, headers: { 'Content-Type': 'application/json' } });
+                if (session[2] !== 'prompt_async' || !Array.isArray(body.parts)
+                    || body.parts.some(part => part?.type !== 'text' || typeof part.text !== 'string'))
+                    return errorResponse('En Plan de Qwen4, enviá texto y describí los archivos por su ruta dentro del proyecto.');
+                const id = crypto.randomUUID();
+                const task = body.parts.map(part => part.text).join('\n').trim();
+                const error = await new Promise(resolve => {
+                    pending.set(id, message => { pending.delete(id); resolve(message); });
+                    bridge.postMessage({ kind: 'forja-plan', id, session: session[1], task });
+                });
+                return error ? errorResponse(error) : new Response(null, { status: 204 });
+            };
+        })();
+        """;
+
+    internal static bool TryRead(JsonElement message, out Guid id, out string session, out string task)
+    {
+        id = default;
+        session = task = "";
+        if (message.ValueKind != JsonValueKind.Object || ReadString(message, "kind") != "forja-plan"
+            || !Guid.TryParseExact(ReadString(message, "id"), "D", out id)) return false;
+        session = ReadString(message, "session");
+        task = ReadString(message, "task").Trim();
+        return true;
+    }
+
+    private static string ReadString(JsonElement message, string name) =>
+        message.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? "" : "";
+}

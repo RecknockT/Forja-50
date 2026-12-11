@@ -12,7 +12,7 @@
     <Grid Grid.Column="1" Margin="28,24,28,20">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <DockPanel Margin="0,0,0,18"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button x:Name="StartButton" Content="Iniciar IA" Background="#087F70" Foreground="White" FontWeight="SemiBold" Click="Start_Click" IsEnabled="False"/><Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False"/><Button x:Name="CancelButton" Content="Cancelar" Click="Cancel_Click" Visibility="Collapsed"/></StackPanel><StackPanel><TextBlock x:Name="WorkspaceTitle" Text="Tu espacio para construir" FontSize="23" FontWeight="SemiBold"/><TextBlock x:Name="WorkspaceDescription" Text="Archivos, herramientas y Git, con la IA en tu PC." Foreground="#9FB1BD" Margin="0,4,0,0"/></StackPanel></DockPanel>
-      <Border Grid.Row="1" Background="#18232C" CornerRadius="10" Padding="16" Margin="0,0,0,18" BorderBrush="#2A3B47" BorderThickness="1"><StackPanel><TextBlock x:Name="StatusLabel" Text="Revisando el equipo..." FontWeight="SemiBold"/><TextBlock x:Name="DetailLabel" Foreground="#9FB1BD" FontSize="12" Margin="0,5,0,0"/><Button x:Name="ReplanButton" Content="Volver a planificar con Qwen4" HorizontalAlignment="Left" Margin="0,8,0,0" Click="Replan_Click" Visibility="Collapsed"/><ProgressBar x:Name="Progress" Height="4" Margin="0,12,0,0" Visibility="Collapsed" Foreground="#087F70"/></StackPanel></Border>
+      <Border Grid.Row="1" Background="#18232C" CornerRadius="10" Padding="16" Margin="0,0,0,18" BorderBrush="#2A3B47" BorderThickness="1"><StackPanel><TextBlock x:Name="StatusLabel" Text="Revisando el equipo..." FontWeight="SemiBold"/><TextBlock x:Name="DetailLabel" Foreground="#9FB1BD" FontSize="12" Margin="0,5,0,0"/><ProgressBar x:Name="Progress" Height="4" Margin="0,12,0,0" Visibility="Collapsed" Foreground="#087F70"/></StackPanel></Border>
       <Grid Grid.Row="2">
         <Border x:Name="WelcomePane" Background="#18232C" CornerRadius="14" Padding="32" BorderBrush="#2A3B47" BorderThickness="1">
           <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel MaxWidth="650" HorizontalAlignment="Left">
@@ -23,7 +23,7 @@
             <ComboBox x:Name="ModeChoice" SelectedIndex="0" SelectionChanged="ModeChoice_SelectionChanged" Padding="8" HorizontalAlignment="Left" MinWidth="420" Margin="0,8,0,6">
               <ComboBoxItem Content="Qwen Swift · KVMem · RTX 3090 y compatibilidad"/>
               <ComboBoxItem Content="Qwen 27B · NInfer nativo · secundario RTX 50"/>
-              <ComboBoxItem Content="Inkling 2 Mini · principal RTX 50"/>
+              <ComboBoxItem Content="Inkling 2 Mini + Qwen4 · RTX 50"/>
             </ComboBox>
             <TextBlock x:Name="ModeHint" Foreground="#9FB1BD" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
             <Button x:Name="NinferEngineButton" Content="Opcional: usar otro motor nativo" Click="ChooseNinferEngine_Click" Visibility="Collapsed" Margin="0,0,0,4"/>
@@ -38,7 +38,6 @@
             <CheckBox x:Name="LicenseCheck" Margin="0,22,0,10" FontSize="13"><TextBlock Text="Revisé y acepto las licencias aplicables al modelo y los componentes."/></CheckBox>
             <TextBlock Margin="0,0,0,18" FontSize="12"><Hyperlink Click="Licenses_Click">Ver licencias y condiciones de uso</Hyperlink></TextBlock>
             <WrapPanel><Button x:Name="PrepareButton" Content="Preparar IA" Background="#087F70" Foreground="White" FontWeight="SemiBold" Click="Prepare_Click" IsEnabled="False"/></WrapPanel>
-            <Button x:Name="HybridButton" Content="Planificar con Qwen4 y ejecutar con Inkling" HorizontalAlignment="Left" Margin="0,8,0,0" Click="Hybrid_Click" Visibility="Collapsed"/>
             <TextBlock x:Name="ModeFootnote" Text="La variante Swift tiene condiciones propias para uso comercial. La visión está desactivada para reservar memoria al código. La 5070 Ti todavía requiere validación física de esta aplicación." Foreground="#9FB1BD" FontSize="11" Margin="0,22,0,0"/>
           </StackPanel></ScrollViewer>
         </Border>
