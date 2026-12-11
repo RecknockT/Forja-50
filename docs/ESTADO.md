@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-11 de diciembre de 2026 · desarrollo 0.4.34.
+11 de diciembre de 2026 · desarrollo 0.4.35.
+
+## Plan predeterminado en OpenCode · 0.4.35
+
+En el modo Inkling + Qwen4, los chats nuevos de OpenCode abren en Plan. Build sigue disponible en el selector y los modelos se cargan al enviar un pedido.
 
 ## Ejecución de planes aprobados · 0.4.34
 

@@ -33,7 +33,7 @@ public static class AgentConfiguration
         return id.StartsWith("ses_", StringComparison.Ordinal) && id.Length is > 4 and <= 100
             && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? id : null;
     }
-    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", bool planning = false)
+    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", bool planning = false, bool defaultPlan = false)
     {
         tuning ??= new();
         var model = new { name = modelName, tool_call = true, limit = new { context = contextTokens, output = tuning.MaxOutput } };
@@ -41,6 +41,7 @@ public static class AgentConfiguration
         return JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["model"] = "local/" + modelId, ["small_model"] = "local/" + modelId, ["enabled_providers"] = new[] { "local" },
+            ["default_agent"] = defaultPlan ? "plan" : "build",
             ["autoupdate"] = false, ["share"] = "disabled",
             ["shell"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
             ["instructions"] = new[] { instructionFile },
