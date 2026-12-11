@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-2 de diciembre de 2026 · desarrollo 0.4.29.
+10 de diciembre de 2026 · desarrollo 0.4.30.
+
+## Replanificación con Qwen4 e Inkling · 0.4.30
+
+En RTX 50, Qwen4 planifica en solo lectura y Forja presenta el plan para revisión. Desde una sesión de Inkling, Qwen4 recibe un extracto del historial y el último plan aprobado si existe. Al aprobarlo, Inkling retoma la misma sesión.
 
 ## Mínimo de VRAM para Inkling 96K · 0.4.29
 

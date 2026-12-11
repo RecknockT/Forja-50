@@ -346,6 +346,12 @@ public partial class MainWindow : Window
         CancelButton.Content = preparing || visualPane.IsPreparing ? "Pausar" : "Cancelar";
         var visual = settings.Mode == AppMode.Visual;
         var bothStopped = runtime.State is RuntimeState.Stopped or RuntimeState.Error && !visualPane.IsActive;
+        var hybridAvailable = !visual && settings.EngineMode == EngineMode.Inkling && compatible && hardware!.SelectedGpu!.IsRtx3090 == false;
+        HybridButton.Visibility = hybridAvailable ? Visibility.Visible : Visibility.Collapsed;
+        HybridButton.IsEnabled = hybridAvailable && available && bothStopped && settings.LicenseAccepted
+            && Directory.Exists(settings.LastProject) && provisioner.IsPrepared(settings);
+        HybridButton.ToolTip = "Requiere Inkling preparado, un proyecto y ambas IA detenidas.";
+        RefreshReplanButton();
         WorkspaceChoice.IsEnabled = available;
         visualPane.SetAvailable(available, compatible);
         if (visual)
@@ -770,6 +776,126 @@ public partial class MainWindow : Window
         }); }
         finally { preparing = false; RefreshControls(); }
     }
+    private (string Project, string Id)? interruptedInklingChat;
+
+    private string? ActiveInklingChat() => settings.Mode == AppMode.Programming && settings.EngineMode == EngineMode.Inkling
+        && runtime.State == RuntimeState.Ready && Chat.Visibility == Visibility.Visible && Directory.Exists(settings.LastProject)
+        && Uri.TryCreate(Chat.CoreWebView2?.Source, UriKind.Absolute, out var source)
+        ? AgentConfiguration.SessionId(source, runtime.AgentPort, settings.LastProject) : null;
+
+    private void RefreshReplanButton()
+    {
+        ReplanButton.Visibility = ActiveInklingChat() is null ? Visibility.Collapsed : Visibility.Visible;
+        ReplanButton.IsEnabled = !busy && !closing;
+    }
+
+    private async void Hybrid_Click(object sender, RoutedEventArgs e)
+    {
+        if (!HybridButton.IsEnabled) return;
+        await PlanWithQwenAsync();
+    }
+
+    private async void Replan_Click(object sender, RoutedEventArgs e)
+    {
+        if (!busy && !closing && ActiveInklingChat() is { } sessionId) await PlanWithQwenAsync(sessionId);
+    }
+
+    private async Task PlanWithQwenAsync(string? sessionId = null)
+    {
+        var prompt = new HybridPromptWindow("Planificación con Qwen4", sessionId is null
+            ? "Describí el cambio. Qwen4 leerá el proyecto y podrás revisar su plan antes de que Inkling edite."
+            : "Contale a Qwen4 qué querés revisar. Leerá el historial reciente de este chat. Después de tu aprobación, Inkling continuará en la misma sesión.",
+            "Preparar plan") { Owner = this };
+        if (prompt.ShowDialog() != true) return;
+        var task = prompt.Value;
+        var needsPlanner = !QwenPlannerProfile.IsPrepared(paths, settings);
+        if (needsPlanner && MessageBox.Show(this,
+            "Qwen4 agrega aproximadamente 32 GB de pesos en la ubicación del modelo y un motor portable. ¿Aceptás las licencias y querés iniciar la descarga?",
+            "Preparar Qwen4", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await RunOperationAsync(async ct =>
+        {
+            var project = settings.LastProject;
+            var detected = await HardwareDetector.DetectAsync(ct);
+            if (detected.Problem is { } problem) throw new InvalidOperationException(problem);
+            var gpu = detected.SelectedGpu!;
+            if (gpu.IsRtx3090 || GpuProfiles.For(gpu).Id != settings.HardwareProfileId)
+                throw new InvalidOperationException("Volvé a comprobar el perfil de hardware antes de iniciar el modo híbrido.");
+            if (needsPlanner)
+            {
+                var progress = new Progress<PreparationProgress>(p =>
+                {
+                    if (!ct.IsCancellationRequested && !closing) { StatusLabel.Text = p.Stage; DetailLabel.Text = p.TransferDetails; }
+                });
+                await provisioner.PreparePlannerAsync(settings, progress, ct);
+            }
+            string? history = null;
+            if (sessionId is not null)
+            {
+                if (ActiveInklingChat() != sessionId) throw new InvalidOperationException("El chat activo cambió. Volvé a elegir la sesión.");
+                Chat.IsEnabled = false;
+                try
+                {
+                    history = await new AgentSessions(http, runtime).ReadHistoryAsync(sessionId, ct, project);
+                    var savedPlan = Path.Combine(paths.Root, "planner-data", "plans", sessionId + ".md");
+                    if (File.Exists(savedPlan))
+                    {
+                        var approved = await File.ReadAllTextAsync(savedPlan, ct);
+                        history = "Último pedido y plan aprobado:\n" + approved[..Math.Min(approved.Length, 12000)] + "\n\n" + history;
+                    }
+                    interruptedInklingChat = (project, sessionId);
+                    await runtime.StopAsync();
+                    Chat.Visibility = Visibility.Collapsed;
+                    ApplyWorkspaceToUi();
+                }
+                finally { Chat.IsEnabled = true; }
+            }
+            var memory = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct);
+            if (memory.FreeMiB < QwenPlannerProfile.MinimumFreeMiB)
+                throw new InvalidOperationException($"Qwen4 necesita {QwenPlannerProfile.MinimumFreeMiB:N0} MiB de VRAM libre para planificar a 96K.");
+            var current = needsPlanner || sessionId is not null ? await HardwareDetector.DetectAsync(ct) : detected;
+            if (current.AvailableRamMiB < QwenPlannerProfile.RecommendedAvailableRamMiB)
+                DetailLabel.Text = $"RAM disponible: {current.AvailableRamMiB:N0} MiB. Para Qwen4 a 96K se recomiendan {QwenPlannerProfile.RecommendedAvailableRamMiB:N0} MiB disponibles.";
+            string plan;
+            string planFile;
+            await using (var planner = new RuntimeSupervisor(paths, http))
+            {
+                StatusLabel.Text = "Cargando Qwen4 para planificar...";
+                await planner.StartPlannerAsync(settings, gpu, project, ct);
+                StatusLabel.Text = "Qwen4 está inspeccionando el proyecto y preparando el plan...";
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromMinutes(18));
+                var sessions = new AgentSessions(http, planner);
+                var id = await sessions.CreateAsync("Forja · Planificación", deadline.Token);
+                try { plan = await sessions.PlanAsync(id, task, deadline.Token, history); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                { throw new TimeoutException("Qwen4 no terminó el plan en el tiempo disponible."); }
+                planFile = Path.Combine(paths.Root, "planner-data", "plans", Guid.NewGuid().ToString("N") + ".md");
+                AppPaths.AtomicWrite(planFile, "# Pedido\n\n" + task + "\n\n# Plan\n\n" + plan);
+            }
+            ct.ThrowIfCancellationRequested();
+            var review = new HybridPromptWindow("Revisar el plan de Qwen4", "Podés editar el plan. Cuando lo apruebes, Inkling lo usará para implementar el cambio.", "Ejecutar con Inkling", plan) { Owner = this };
+            var approvedPlan = review.ShowDialog() == true;
+            if (!approvedPlan && sessionId is null) { StatusLabel.Text = "Plan guardado."; DetailLabel.Text = planFile; return; }
+            memory = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct);
+            var minimum = GpuProfiles.MinimumFreeMiB(settings, gpu);
+            if (memory.FreeMiB < minimum)
+                throw new InvalidOperationException($"Inkling necesita {minimum:N0} MiB de VRAM libre para el contexto seleccionado. Plan guardado en {planFile}");
+            await runtime.StartAsync(settings, gpu, project, ct);
+            var executor = new AgentSessions(http, runtime);
+            var executionId = sessionId ?? await executor.CreateAsync("Forja · Ejecutar plan con Inkling", ct);
+            if (approvedPlan)
+            {
+                var document = "# Pedido\n\n" + task + "\n\n# Plan revisado\n\n" + review.Value;
+                AppPaths.AtomicWrite(planFile, document);
+                AppPaths.AtomicWrite(Path.Combine(paths.Root, "planner-data", "plans", executionId + ".md"), document);
+                await executor.ExecuteAsync(executionId, task, review.Value, ct);
+            }
+            await OpenChatAsync(AgentConfiguration.ChatUrl(runtime.AgentPort, executionId));
+            interruptedInklingChat = null;
+            DetailLabel.Text = "Plan guardado en " + planFile;
+        });
+    }
+
     private async void Start_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
     {
         hardware = await HardwareDetector.DetectAsync(ct); if (hardware.Problem is { } problem) throw new InvalidOperationException(problem);
@@ -792,6 +918,12 @@ public partial class MainWindow : Window
             ? $"Este perfil necesita al menos unos {minimumFree:N0} MiB libres antes de iniciar. Cerrá otras aplicaciones que usen la GPU y reintentá; no se cerrará ningún programa ajeno."
             : $"Este perfil pide al menos {minimumFree:N0} MiB libres para intentar el inicio. Cerrá otras aplicaciones que usen la GPU o elegí un perfil de menor contexto; no se cerrará ningún programa ajeno.");
         var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
+        if (settings.EngineMode == EngineMode.Inkling && interruptedInklingChat is { } interrupted
+            && string.Equals(interrupted.Project, settings.LastProject, StringComparison.OrdinalIgnoreCase))
+        {
+            url = AgentConfiguration.ChatUrl(runtime.AgentPort, interrupted.Id);
+            interruptedInklingChat = null;
+        }
         await OpenChatAsync(url); DetailLabel.Text = "Proyecto: " + settings.LastProject;
     });
     private async Task OpenChatAsync(string url)
@@ -815,6 +947,7 @@ public partial class MainWindow : Window
                     if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Host != "127.0.0.1" || uri.Port != runtime.AgentPort) e.Cancel = true;
                 };
                 Chat.CoreWebView2.NavigationCompleted += (_, e) => File.AppendAllText(Path.Combine(paths.Logs, "browser-navigation.log"), $"Completed success={e.IsSuccess} status={e.HttpStatusCode} error={e.WebErrorStatus}" + Environment.NewLine);
+                Chat.CoreWebView2.SourceChanged += (_, _) => RefreshReplanButton();
                 Chat.CoreWebView2.NewWindowRequested += (_, e) => { e.Handled = true; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme == "https") OpenExternal(uri.AbsoluteUri); };
                 Chat.CoreWebView2.Settings.IsPasswordAutosaveEnabled = false;
                 Chat.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;

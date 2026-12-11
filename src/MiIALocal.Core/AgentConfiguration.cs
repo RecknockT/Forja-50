@@ -7,13 +7,37 @@ public static class AgentConfiguration
 {
     public static string ProjectUrl(int port, string project)
     {
-        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(Path.GetFullPath(project))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var encoded = EncodePathSegment(Path.GetFullPath(project));
         return $"http://127.0.0.1:{port}/{encoded}/session";
     }
-    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local")
+
+    private static string ChatPath(int port) => $"/server/{EncodePathSegment($"http://127.0.0.1:{port}")}/session/";
+
+    public static string ChatUrl(int port, string id)
+    {
+        return $"http://127.0.0.1:{port}{ChatPath(port)}{Uri.EscapeDataString(id)}";
+    }
+
+    private static string EncodePathSegment(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
+        .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    public static string? SessionId(Uri? source, int port, string project)
+    {
+        if (source is not { IsAbsoluteUri: true } || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != port)
+            return null;
+        var prefix = new Uri(ProjectUrl(port, project)).AbsolutePath + "/";
+        if (!source.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
+            prefix = ChatPath(port);
+        if (!source.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var id = source.AbsolutePath[prefix.Length..];
+        return id.StartsWith("ses_", StringComparison.Ordinal) && id.Length is > 4 and <= 100
+            && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? id : null;
+    }
+    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", bool planning = false)
     {
         tuning ??= new();
         var model = new { name = modelName, tool_call = true, limit = new { context = contextTokens, output = tuning.MaxOutput } };
+        var plannerPermissions = new Dictionary<string, string> { ["*"] = "deny", ["read"] = "allow", ["glob"] = "allow", ["grep"] = "allow", ["list"] = "allow" };
         return JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["model"] = "local/" + modelId, ["small_model"] = "local/" + modelId, ["enabled_providers"] = new[] { "local" },
@@ -21,7 +45,7 @@ public static class AgentConfiguration
             ["shell"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
             ["instructions"] = new[] { instructionFile },
             ["provider"] = new { local = new { npm = "@ai-sdk/openai-compatible", name = "Forja 50", options = new { baseURL = $"http://127.0.0.1:{modelPort}/v1", apiKey, timeout = 180000, chunkTimeout = 90000 }, models = new Dictionary<string, object> { [modelId] = model } } },
-            ["permission"] = new { edit = "allow", external_directory = "ask", doom_loop = "ask", task = "deny", bash = new Dictionary<string, string> { ["*"] = "allow", ["git push*"] = "ask", ["git reset --hard*"] = "ask", ["git clean*"] = "ask", ["git branch -D*"] = "ask", ["Remove-Item*"] = "ask", ["rm *"] = "ask", ["del *"] = "ask", ["rmdir *"] = "ask" } },
+            ["permission"] = planning ? plannerPermissions : (object)new { edit = "allow", external_directory = "ask", doom_loop = "ask", task = "deny", bash = new Dictionary<string, string> { ["*"] = "allow", ["git push*"] = "ask", ["git reset --hard*"] = "ask", ["git clean*"] = "ask", ["git branch -D*"] = "ask", ["Remove-Item*"] = "ask", ["rm *"] = "ask", ["del *"] = "ask", ["rmdir *"] = "ask" } },
             ["compaction"] = new { auto = true, prune = true }, ["agent"] = new { build = new { temperature = tuning.AgentTemperature } }
         });
     }

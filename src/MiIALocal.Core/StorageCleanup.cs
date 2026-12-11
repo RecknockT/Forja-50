@@ -15,7 +15,7 @@ public sealed class StorageCleanup(AppPaths paths, AppSettings settings)
     {
         ct.ThrowIfCancellationRequested();
         var modelEntries = new List<StorageEntry>(); var partials = new List<string>();
-        var managedModels = new[] { ReleaseProfile.Model, ReleaseProfile.NinferModel, InklingProfile.Model, InklingProfile.Draft }.Select(a => (Asset: a, Directory: paths.ModelDirectoryPath(settings), Category: StorageCategory.Models))
+        var managedModels = new[] { ReleaseProfile.Model, ReleaseProfile.NinferModel, InklingProfile.Model, InklingProfile.Draft, QwenPlannerProfile.Model, QwenPlannerProfile.Embeddings }.Select(a => (Asset: a, Directory: paths.ModelDirectoryPath(settings), Category: StorageCategory.Models))
             .Concat(VisualCatalog.Images.Concat(VisualCatalog.Animations).Concat(VisualCatalog.GgufAnimations.Except(VisualCatalog.Animations)).Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.VisualModels)))
             .Concat(VisualCatalog.Legacy.Append(VisualCatalog.FluxVae).Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.Legacy)));
         foreach (var (asset, modelDirectory, category) in managedModels)
@@ -44,7 +44,7 @@ public sealed class StorageCleanup(AppPaths paths, AppSettings settings)
                     : new[] { Entry(category, "Sin modelos para eliminar", [], ct) }),
             Entry(StorageCategory.Components, "Motores y herramientas instalados", [paths.Runtime], ct),
             Entry(StorageCategory.Downloads, "Caché y descargas incompletas", new[] { paths.Downloads, Path.Combine(paths.Root, "updates") }.Concat(partials), ct),
-            Entry(StorageCategory.Conversations, "Conversaciones e historial de trabajos", new[] { "agent-data", "agent-state", "agent-cache", "agent-config", "browser", "opencode.json", "instrucciones.md", "visual/jobs", "visual/user" }.Select(p => Path.Combine(paths.Root, p)), ct),
+            Entry(StorageCategory.Conversations, "Conversaciones e historial de trabajos", new[] { "agent-data", "agent-state", "agent-cache", "agent-config", "planner-data", "planner-state", "planner-cache", "planner-config", "instrucciones-planificador.md", "browser", "opencode.json", "instrucciones.md", "visual/jobs", "visual/user" }.Select(p => Path.Combine(paths.Root, p)), ct),
             Entry(StorageCategory.Settings, "Configuración y registros", configuration, ct),
             Entry(StorageCategory.GitHub, "Sesión de GitHub de Forja", [paths.GitHubCredentialStore, paths.GitHubAccountFile], ct)
         ];

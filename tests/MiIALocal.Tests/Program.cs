@@ -437,6 +437,43 @@ await Test("Inkling: perfil automático RTX 50, migración y selección explíci
     Assert(settings.EngineMode == EngineMode.NInfer5080 && settings.ImportedNinferModel == "custom.ninfer", "Una instalación con modelo importado debe conservar Qwen.");
     return Task.CompletedTask;
 });
+await Test("Replanificación: identifica el chat del proyecto y conserva evidencia legible", () =>
+{
+    var project = Path.Combine(root, "proyecto");
+    var url = AgentConfiguration.ProjectUrl(12345, project);
+    Assert(AgentConfiguration.SessionId(new Uri(url + "/ses_123"), 12345, project) == "ses_123", "Debe conservar el ID del chat activo.");
+    Assert(AgentConfiguration.SessionId(new Uri(url + "/ses_123"), 12345, root) is null, "No debe aceptar un chat de otro proyecto.");
+    Assert(AgentConfiguration.SessionId(new Uri(url + "/ses_123/more"), 12345, project) is null, "Debe reconocer solo la ruta de una sesión.");
+    var webUrl = AgentConfiguration.ChatUrl(55153, "ses_123");
+    Assert(webUrl == "http://127.0.0.1:55153/server/aHR0cDovLzEyNy4wLjAuMTo1NTE1Mw/session/ses_123"
+        && AgentConfiguration.SessionId(new Uri(webUrl), 55153, project) == "ses_123", "Debe reconocer la ruta actual de OpenCode.");
+    Assert(AgentConfiguration.SessionId(new Uri(webUrl.Replace(":55153", ":12345")), 12345, project) is null,
+        "La ruta del chat debe apuntar al servidor local que está activo.");
+    using var messages = System.Text.Json.JsonDocument.Parse("""
+        [
+          {"info":{"role":"user"},"parts":[{"type":"text","text":"Pedido anterior"}]},
+          {"info":{"role":"assistant"},"parts":[{"type":"reasoning","text":"pensamiento"}, {"type":"text","text":"Resultado"},
+            {"type":"tool","tool":"bash","state":{"status":"completed","output":"Test 1 pasó"}}]}
+        ]
+        """);
+    var history = AgentSessions.FormatHistory(messages.RootElement);
+    Assert(history.Contains("Usuario: Pedido anterior") && history.Contains("Inkling: Resultado") && history.Contains("Test 1 pasó")
+        && !history.Contains("pensamiento"), "Debe transferir los mensajes y resultados de tests sin bloques de razonamiento.");
+    return Task.CompletedTask;
+});
+await Test("Plan híbrido: Qwen4 en modo lectura con contexto de 96K y expertos en RAM", () =>
+{
+    using var config = System.Text.Json.JsonDocument.Parse(AgentConfiguration.Build(8080, "test", "plan.md",
+        QwenPlannerProfile.Context, modelName: QwenPlannerProfile.ModelName, modelId: QwenPlannerProfile.ModelId, planning: true));
+    Assert(config.RootElement.GetProperty("model").GetString() == "local/qwen4-planner", "El plan debe usar Qwen4.");
+    var permissions = config.RootElement.GetProperty("permission");
+    Assert(permissions.GetProperty("*").GetString() == "deny" && permissions.GetProperty("read").GetString() == "allow"
+        && !permissions.TryGetProperty("edit", out _) && !permissions.TryGetProperty("bash", out _), "El planificador solo puede inspeccionar el repo.");
+    var arguments = QwenPlannerProfile.Arguments("model.gguf", 0, 8080, "test");
+    Assert(arguments[Array.IndexOf(arguments, "-c") + 1] == "98304"
+        && arguments[Array.IndexOf(arguments, "--n-cpu-moe") + 1] == "18", "El reparto probado debe llegar al motor.");
+    return Task.CompletedTask;
+});
 await Test("NInfer-5080: artefacto oficial fijado y componentes por modo", () =>
 {
     var asset = ReleaseProfile.NinferModel;

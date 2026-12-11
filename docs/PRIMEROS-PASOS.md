@@ -35,6 +35,14 @@ En RTX 50, el perfil automático de Qwen nativo a 64K pasa a Inkling. Los perfil
 
 Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.304 tokens, mínimo provisional de 14.750 MiB libres) o **128K** (131.072 tokens, mínimo de 15.150 MiB libres). Ambas opciones son experimentales, usan caché Q8 para K y Q4 para V, y comparten los archivos de 64K. La validación física en RTX 5070 Ti sigue pendiente.
 
+### Planificar con Qwen4 y ejecutar con Inkling
+
+Con Inkling preparado, un proyecto seleccionado y la IA detenida, elegí **Planificar con Qwen4 y ejecutar con Inkling**. La primera vez Forja ofrece descargar los dos archivos de Qwen4 (32 GB en la ubicación del modelo) y su motor portable. Qwen4 inspecciona el proyecto en solo lectura a 96K. Forja guarda el plan en sus datos locales y detiene Qwen4 antes de mostrar el plan para revisión. Podés editarlo y aprobarlo para que Inkling ejecute el pedido en una sesión nueva. Inkling usa el contexto que elegiste en su selector.
+
+Desde un chat abierto de Inkling, **Volver a planificar con Qwen4** transfiere el último plan guardado, mensajes recientes y extractos de comandos o errores. El historial completo queda en el chat de Inkling. Cuando apruebes el nuevo plan, Forja lo envía a esa misma sesión. Si cancelás la revisión, el chat se reabre sin enviar otro pedido.
+
+En la RTX 5080 se probó Qwen4 UD-IQ4_XS con 18 capas de expertos en RAM, tabla de embeddings leída bajo demanda desde SSD, Flash Attention y caché Q8/Q8. El perfil pide 14.000 MiB de VRAM libre para iniciar y recomienda 24.500 MiB de RAM disponible. En la prueba de planificación a 96K se registraron 176 MiB de RAM disponible en el momento de mayor presión. La validación física en RTX 5070 Ti sigue pendiente.
+
 El modelo de Todd y Swift son archivos diferentes: un parcial de Swift no puede reutilizarse como parte del modelo de Todd. Forja conserva cada uno por separado. Los parciales del mismo modelo sí se pueden retomar desde versiones anteriores del descargador.
 
 Si la descarga actual está trabada, pulsá Cancelar o Pausar y esperá a que se detenga antes de actualizar. Después usá **Buscar actualizaciones**. El actualizador verifica el paquete antes de abrir el instalador; en portable descarga el ZIP y explica cómo conservar `datos`.

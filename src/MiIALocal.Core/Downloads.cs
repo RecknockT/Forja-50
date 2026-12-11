@@ -354,6 +354,17 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         paths.SaveSettings(settings);
     }
     public Task PrepareGitHubAsync(IProgress<PreparationProgress>? progress, CancellationToken ct) => PrepareComponentsAsync([ReleaseProfile.Git, ReleaseProfile.GitHubCredentialManager], progress, ct);
+    public async Task PreparePlannerAsync(AppSettings settings, IProgress<PreparationProgress>? progress, CancellationToken ct)
+    {
+        var assets = new[] { QwenPlannerProfile.Model, QwenPlannerProfile.Embeddings };
+        var drive = new DriveInfo(Path.GetPathRoot(paths.ModelDirectoryPath(settings))!);
+        var remaining = assets.Sum(asset => asset.Bytes!.Value
+            - VerifiedDownloader.PersistedBytes(asset, QwenPlannerProfile.ModelPath(paths, settings, asset)));
+        if (drive.AvailableFreeSpace < remaining) throw new IOException("No hay suficiente espacio para los pesos de Qwen4.");
+        await PrepareComponentsAsync([QwenPlannerProfile.Engine, InklingProfile.Cuda], progress, ct);
+        foreach (var asset in assets)
+            await downloader.DownloadAsync(asset, QwenPlannerProfile.ModelPath(paths, settings, asset), progress, ct);
+    }
     private async Task PrepareComponentsAsync(IEnumerable<DownloadAsset> assets, IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
         foreach (var asset in assets)

@@ -13,6 +13,7 @@ public sealed record GpuInfo(int Index, string Name, long TotalMiB, long FreeMiB
 }
 public sealed record HardwareReport(IReadOnlyList<GpuInfo> Gpus, double RamGiB)
 {
+    public long AvailableRamMiB { get; init; }
     public GpuInfo? SelectedGpu => Gpus.FirstOrDefault(g => g.IsSupported && g.HasRequiredMemory);
     public string? Problem => SelectedGpu is null ? "Requiere RTX 5070 Ti / 5080 de escritorio (16 GB) o RTX 3090 (24 GB). No admite variantes Laptop ni otras placas." : RamGiB < 30 ? "Este perfil requiere 32 GB de RAM instalados." : null;
 }
@@ -77,7 +78,10 @@ public static class HardwareDetector
             if (p.ExitCode != 0) throw new IOException("NVIDIA no pudo informar la placa. Revisá el driver. " + await stderr);
             var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
             if (!GlobalMemoryStatusEx(ref memory)) throw new IOException("No se pudo consultar la memoria de Windows.");
-            return new(ParseGpus(await stdout), memory.TotalPhysical / 1073741824d);
+            return new(ParseGpus(await stdout), memory.TotalPhysical / 1073741824d)
+            {
+                AvailableRamMiB = (long)(memory.AvailablePhysical / (1024 * 1024))
+            };
         }
         catch (System.ComponentModel.Win32Exception ex) { throw new IOException("No se encontró nvidia-smi. Instalá el controlador oficial de NVIDIA antes de preparar la IA.", ex); }
     }
