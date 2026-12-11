@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.31: Plan y Build se eligen desde OpenCode. Plan usa Qwen4 y, tras la aprobacion, Inkling ejecuta en el mismo chat. Build usa Inkling directamente. El modo de motor muestra Inkling 2 Mini + Qwen4.
+
             0.4.30: Modo hibrido local en RTX 50. Qwen4 planifica en solo lectura e Inkling ejecuta tras tu aprobacion. Desde un chat de Inkling, Qwen4 puede revisar el historial reciente y el plan anterior, y devolver un plan revisado al mismo chat.
 
             0.4.29: Inkling 96K experimental baja su minimo de arranque a 14.750 MiB libres. Es un umbral provisional basado en el menor tamano de la cache KV. A 128K se mantienen 15.150 MiB y a 64K, 14.250 MiB.

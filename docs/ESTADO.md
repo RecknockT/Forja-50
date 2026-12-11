@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-10 de diciembre de 2026 · desarrollo 0.4.30.
+11 de diciembre de 2026 · desarrollo 0.4.31.
+
+## Selector Plan / Build de OpenCode · 0.4.31
+
+En RTX 50, Plan usa Qwen4 y Build usa Inkling. Al aprobar el plan, Inkling continúa en el mismo chat. El selector de motor muestra Inkling 2 Mini + Qwen4.
 
 ## Replanificación con Qwen4 e Inkling · 0.4.30
 
