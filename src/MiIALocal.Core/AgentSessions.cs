@@ -88,8 +88,10 @@ public sealed class AgentSessions(HttpClient client, RuntimeSupervisor runtime)
     public async Task ExecuteAsync(string id, string task, string plan, CancellationToken ct)
     {
         using var request = Request(HttpMethod.Post, $"session/{Uri.EscapeDataString(id)}/prompt_async", Message(
-            "Implementá el pedido del usuario. Usá el plan revisado como guía, verificá sus supuestos contra el repo y ejecutá pruebas. Si el plan contradice el pedido, priorizá el pedido y explicá la diferencia.\n\nPedido del usuario:\n"
-            + task + "\n\nPlan revisado:\n" + plan));
+            "El usuario acaba de aprobar este plan para que lo ejecutes ahora en este chat. Aplicá los cambios del plan aprobado, verificá sus supuestos contra el proyecto y ejecutá las pruebas pertinentes. Conservá las restricciones de alcance del usuario.\n\n"
+            + "Pedido original de planificación (contexto):\n" + task
+            + "\n\nPlan aprobado para ejecutar:\n" + plan
+            + "\n\nLas instrucciones del pedido original de solo planificar, esperar aprobación o dejar la ejecución para Inkling correspondían a la etapa de planificación. La aprobación ya ocurrió y vos sos Inkling. Ejecutá el plan ahora."));
         using var response = await client.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
     }

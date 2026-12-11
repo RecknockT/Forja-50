@@ -461,6 +461,27 @@ await Test("Replanificación: identifica el chat del proyecto y conserva evidenc
         && !history.Contains("pensamiento"), "Debe transferir los mensajes y resultados de tests sin bloques de razonamiento.");
     return Task.CompletedTask;
 });
+await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido diga solo planificá", async () =>
+{
+    const string original = "Solo planificá la creación de resultado.txt. Dejá la ejecución para Inkling.";
+    const string plan = "Creá resultado.txt con la marca APROBADO.";
+    using var client = new HttpClient(new Handler(request =>
+    {
+        Assert(request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/session/ses_approved/prompt_async",
+            "El plan debe entregarse al chat original.");
+        using var body = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+        var message = body.RootElement.GetProperty("parts")[0].GetProperty("text").GetString()!;
+        Assert(body.RootElement.GetProperty("agent").GetString() == "build"
+            && message.StartsWith("El usuario acaba de aprobar este plan para que lo ejecutes ahora", StringComparison.Ordinal)
+            && message.Contains("Pedido original de planificación (contexto):\n" + original)
+            && message.Contains("Plan aprobado para ejecutar:\n" + plan)
+            && message.EndsWith("Ejecutá el plan ahora.", StringComparison.Ordinal),
+            "La aprobación debe activar Build y el pedido anterior debe quedar como contexto.");
+        return new(HttpStatusCode.NoContent);
+    }));
+    await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "approved-plan")), client);
+    await new AgentSessions(client, runtime).ExecuteAsync("ses_approved", original, plan, CancellationToken.None);
+});
 await Test("Plan híbrido: Qwen4 en modo lectura con contexto de 96K y expertos en RAM", () =>
 {
     using var config = System.Text.Json.JsonDocument.Parse(AgentConfiguration.Build(8080, "test", "plan.md",

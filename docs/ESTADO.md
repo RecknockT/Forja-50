@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-11 de diciembre de 2026 · desarrollo 0.4.33.
+11 de diciembre de 2026 · desarrollo 0.4.34.
+
+## Ejecución de planes aprobados · 0.4.34
+
+Al aprobar un plan, Build recibe una orden de ejecución en el mismo chat. El pedido inicial conserva el contexto y las restricciones de alcance, incluso si pedía solo planificar.
 
 ## Preparación y visibilidad de Qwen4 · 0.4.33
 
