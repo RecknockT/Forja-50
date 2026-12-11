@@ -26,29 +26,33 @@ internal static class OpenCodePlan
                 if (!session || url.origin !== location.origin || method.toUpperCase() !== 'POST') return send(input, init);
                 const request = new Request(input, init);
                 const body = await request.clone().json().catch(() => null);
-                if (body?.agent !== 'plan') return send(request);
+                if (!body) return send(request);
+                const planning = body.agent === 'plan';
                 const errorResponse = message => new Response(JSON.stringify({ name: 'UnknownError', data: { message } }),
                     { status: 409, headers: { 'Content-Type': 'application/json' } });
-                if (session[2] !== 'prompt_async' || !Array.isArray(body.parts)
-                    || body.parts.some(part => part?.type !== 'text' || typeof part.text !== 'string'))
+                if (planning && (session[2] !== 'prompt_async' || !Array.isArray(body.parts)
+                    || body.parts.some(part => part?.type !== 'text' || typeof part.text !== 'string')))
                     return errorResponse('En Plan de Qwen4, enviá texto y describí los archivos por su ruta dentro del proyecto.');
                 const id = crypto.randomUUID();
-                const task = body.parts.map(part => part.text).join('\n').trim();
+                const task = planning ? body.parts.map(part => part.text).join('\n').trim() : '';
                 const error = await new Promise(resolve => {
                     pending.set(id, message => { pending.delete(id); resolve(message); });
-                    bridge.postMessage({ kind: 'forja-plan', id, session: session[1], task });
+                    bridge.postMessage({ kind: planning ? 'forja-plan' : 'forja-build', id, session: session[1], task });
                 });
-                return error ? errorResponse(error) : new Response(null, { status: 204 });
+                if (error) return errorResponse(error);
+                return planning ? new Response(null, { status: 204 }) : send(request);
             };
         })();
         """;
 
-    internal static bool TryRead(JsonElement message, out Guid id, out string session, out string task)
+    internal static bool TryRead(JsonElement message, out Guid id, out bool planning, out string session, out string task)
     {
         id = default;
+        planning = false;
         session = task = "";
-        if (message.ValueKind != JsonValueKind.Object || ReadString(message, "kind") != "forja-plan"
+        if (message.ValueKind != JsonValueKind.Object || ReadString(message, "kind") is not ("forja-plan" or "forja-build")
             || !Guid.TryParseExact(ReadString(message, "id"), "D", out id)) return false;
+        planning = ReadString(message, "kind") == "forja-plan";
         session = ReadString(message, "session");
         task = ReadString(message, "task").Trim();
         return true;

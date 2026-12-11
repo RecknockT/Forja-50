@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-11 de diciembre de 2026 · desarrollo 0.4.31.
+11 de diciembre de 2026 · desarrollo 0.4.32.
+
+## Carga bajo demanda · 0.4.32
+
+En el modo Inkling 2 Mini + Qwen4, OpenCode abre sin cargar un modelo. El primer pedido en Plan carga Qwen4 e Inkling se carga solo si se aprueba el plan. Build carga Inkling al enviar el pedido. El chat conserva su sesión durante los cambios de modelo.
 
 ## Selector Plan / Build de OpenCode · 0.4.31
 

@@ -320,12 +320,13 @@ public partial class MainWindow : Window
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
         var available = !busy && !closing;
         StartButton.IsEnabled = available && compatible && provisioner.IsPrepared(settings) && Directory.Exists(settings.LastProject)
-            && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted && hardware!.SelectedGpu!.FreeMiB >= GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu));
+            && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted
+                && (UseOpenCodePlan || hardware!.SelectedGpu!.FreeMiB >= GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu)));
         StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !provisioner.IsPrepared(settings) ? "Prepará los modelos y herramientas de programación."
             : !Directory.Exists(settings.LastProject) ? "Elegí la carpeta de tu proyecto."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
-            : runtime.State != RuntimeState.Ready && hardware!.SelectedGpu!.FreeMiB < GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu) ? $"El perfil elegido requiere {GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu):N0} MiB de VRAM libre." : null;
-        StartButton.Content = runtime.State == RuntimeState.Ready ? "Abrir proyecto" : "Iniciar IA";
+            : !UseOpenCodePlan && runtime.State != RuntimeState.Ready && hardware!.SelectedGpu!.FreeMiB < GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu) ? $"El perfil elegido requiere {GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu):N0} MiB de VRAM libre." : null;
+        StartButton.Content = runtime.State == RuntimeState.Ready ? "Abrir proyecto" : UseOpenCodePlan ? "Abrir OpenCode" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
         PrepareButton.IsEnabled = available && compatible && runtime.State != RuntimeState.Ready;
         PrepareButton.Content = preparationPaused || VerifiedDownloader.HasPartial(ReleaseProfile.ModelFor(settings.EngineMode), paths.ActiveModelPath(settings)) ? "Reanudar preparación" : "Preparar IA";
@@ -490,7 +491,7 @@ public partial class MainWindow : Window
         {
             ModeChoice.SelectedIndex = inkling ? 2 : ninfer ? 1 : 0;
             NinferVisionCheck.IsChecked = settings.NinferVision;
-            ModeHint.Text = inkling ? "En OpenCode, Plan usa Qwen4 y Build usa Inkling. Forja inicia con Inkling."
+            ModeHint.Text = inkling ? "En OpenCode, Plan carga Qwen4 y Build carga Inkling al enviar un pedido."
                 : ninfer
                 ? "Modelo oficial de Todd Ballinger con motor nativo de Windows. La configuración se adapta a tu placa; el motor se descarga al preparar la IA."
                 : GpuProfiles.Is3090(settings) ? "RTX 3090: motor KVMem para RTX 30 y Qwen Swift. Perfil inicial 128K para aprovechar los 24 GB; validación física pendiente." : $"KVMem {ReleaseProfile.KvMemVersion} con Qwen Swift, contexto 32K o 64K y caché KV en RAM. Validación física pendiente.";
@@ -770,8 +771,6 @@ public partial class MainWindow : Window
         }); }
         finally { preparing = false; RefreshControls(); }
     }
-    private (string Project, string Id)? interruptedInklingChat;
-
     private string? openCodePlanScript;
 
     private bool UseOpenCodePlan => settings.Mode == AppMode.Programming && settings.EngineMode == EngineMode.Inkling;
@@ -781,16 +780,30 @@ public partial class MainWindow : Window
         if (sender is not CoreWebView2 browser || !Uri.TryCreate(e.Source, UriKind.Absolute, out var source)
             || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != runtime.AgentPort) return;
         using var message = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
-        if (!OpenCodePlan.TryRead(message.RootElement, out var responseId, out var sessionId, out var task)) return;
+        if (!OpenCodePlan.TryRead(message.RootElement, out var responseId, out var planning, out var sessionId, out var task)) return;
 
         void Reply(string? error) => browser.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(
             new { kind = "forja-plan-result", id = responseId, error }));
 
         if (!UseOpenCodePlan || busy || closing || runtime.State != RuntimeState.Ready
             || Chat.Visibility != Visibility.Visible || !Directory.Exists(settings.LastProject)
-            || AgentConfiguration.SessionId(source, runtime.AgentPort, settings.LastProject) != sessionId)
+            || planning && AgentConfiguration.SessionId(source, runtime.AgentPort, settings.LastProject) != sessionId)
         {
             Reply("Abrí el chat activo de Inkling y esperá a que Forja termine la operación en curso.");
+            return;
+        }
+        if (!planning)
+        {
+            if (!runtime.ModelReady)
+            {
+                await RunOperationAsync(async ct =>
+                {
+                    var detected = await HardwareDetector.DetectAsync(ct);
+                    if (detected.Problem is { } problem) throw new InvalidOperationException(problem);
+                    await EnsureInklingAsync(detected.SelectedGpu!, settings.LastProject, ct);
+                });
+            }
+            if (!closing) Reply(runtime.ModelReady ? null : StatusLabel.Text);
             return;
         }
         if (task.Length is 0 or > 60000)
@@ -799,6 +812,16 @@ public partial class MainWindow : Window
             return;
         }
         await PlanWithQwenAsync(sessionId, task, Reply);
+    }
+
+    private async Task EnsureInklingAsync(GpuInfo gpu, string project, CancellationToken ct)
+    {
+        if (runtime.ModelReady) return;
+        var memory = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct);
+        var minimum = GpuProfiles.MinimumFreeMiB(settings, gpu);
+        if (memory.FreeMiB < minimum)
+            throw new InvalidOperationException($"Inkling necesita {minimum:N0} MiB de VRAM libre para el contexto seleccionado.");
+        await runtime.StartAsync(settings, gpu, project, ct);
     }
 
     private async Task PlanWithQwenAsync(string sessionId, string task, Action<string?> reply)
@@ -831,10 +854,7 @@ public partial class MainWindow : Window
                 }
                 reply(null);
                 accepted = true;
-                interruptedInklingChat = (project, sessionId);
-                await runtime.StopAsync();
-                Chat.Visibility = Visibility.Collapsed;
-                ApplyWorkspaceToUi();
+                await runtime.StopModelAsync();
                 if (needsPlanner)
                 {
                     var progress = new Progress<PreparationProgress>(p =>
@@ -868,30 +888,26 @@ public partial class MainWindow : Window
                 }
                 ct.ThrowIfCancellationRequested();
                 var review = new HybridPromptWindow("Revisar el plan de Qwen4", "Podés editar el plan. Cuando lo apruebes, Inkling lo usará para implementar el cambio.", "Aprobar y ejecutar con Inkling", plan) { Owner = this };
-                var approvedPlan = review.ShowDialog() == true;
-                memory = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct);
-                var minimum = GpuProfiles.MinimumFreeMiB(settings, gpu);
-                if (memory.FreeMiB < minimum)
-                    throw new InvalidOperationException($"Inkling necesita {minimum:N0} MiB de VRAM libre para el contexto seleccionado. Plan guardado en {planFile}");
-                await runtime.StartAsync(settings, gpu, project, ct);
-                var executor = new AgentSessions(http, runtime);
-
-                if (approvedPlan)
+                if (review.ShowDialog() == true)
                 {
                     var document = "# Pedido\n\n" + task + "\n\n# Plan revisado\n\n" + review.Value;
                     AppPaths.AtomicWrite(planFile, document);
                     AppPaths.AtomicWrite(Path.Combine(paths.Root, "planner-data", "plans", sessionId + ".md"), document);
-                    await executor.ExecuteAsync(sessionId, task, review.Value, ct);
+                    await EnsureInklingAsync(gpu, project, ct);
+                    await new AgentSessions(http, runtime).ExecuteAsync(sessionId, task, review.Value, ct);
                 }
-                await OpenChatAsync(AgentConfiguration.ChatUrl(runtime.AgentPort, sessionId));
-                interruptedInklingChat = null;
+                else StatusLabel.Text = "Plan descartado. OpenCode sigue abierto sin un modelo cargado.";
                 DetailLabel.Text = "Plan guardado en " + planFile;
             });
         }
         finally
         {
             Chat.IsEnabled = true;
-            if (!accepted && !closing) reply(StatusLabel.Text);
+            if (!closing)
+            {
+                if (accepted) await OpenChatAsync(AgentConfiguration.ChatUrl(runtime.AgentPort, sessionId));
+                else reply(StatusLabel.Text);
+            }
         }
     }
     private async void Start_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
@@ -912,16 +928,12 @@ public partial class MainWindow : Window
         var gpu = hardware.SelectedGpu!;
         GpuProfiles.ValidateBackend(settings);
         var minimumFree = GpuProfiles.MinimumFreeMiB(settings, gpu);
-        if (runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode != EngineMode.KvMem
+        if (!UseOpenCodePlan && runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode != EngineMode.KvMem
             ? $"Este perfil necesita al menos unos {minimumFree:N0} MiB libres antes de iniciar. Cerrá otras aplicaciones que usen la GPU y reintentá; no se cerrará ningún programa ajeno."
             : $"Este perfil pide al menos {minimumFree:N0} MiB libres para intentar el inicio. Cerrá otras aplicaciones que usen la GPU o elegí un perfil de menor contexto; no se cerrará ningún programa ajeno.");
-        var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
-        if (settings.EngineMode == EngineMode.Inkling && interruptedInklingChat is { } interrupted
-            && string.Equals(interrupted.Project, settings.LastProject, StringComparison.OrdinalIgnoreCase))
-        {
-            url = AgentConfiguration.ChatUrl(runtime.AgentPort, interrupted.Id);
-            interruptedInklingChat = null;
-        }
+        var url = UseOpenCodePlan
+            ? await runtime.OpenInklingChatAsync(settings, gpu, settings.LastProject, ct)
+            : await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
         await OpenChatAsync(url); DetailLabel.Text = "Proyecto: " + settings.LastProject;
     });
     private async Task OpenChatAsync(string url)

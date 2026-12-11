@@ -12,6 +12,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     private string project = "";
     private string modelKey = "";
     private string loadedProfile = "";
+    private string agentProfile = "";
     public string AgentPassword { get; private set; } = "";
     public int AgentPort { get; private set; }
     public int ModelPort { get; private set; }
@@ -25,9 +26,15 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     public Task<string> StartPlannerAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct) =>
         StartCoreAsync(settings, gpu, selectedProject, true, ct);
 
-    private async Task<string> StartCoreAsync(AppSettings settings, GpuInfo gpu, string selectedProject, bool planning, CancellationToken ct)
+    public Task<string> OpenInklingChatAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct) =>
+        settings.EngineMode == EngineMode.Inkling
+            ? StartCoreAsync(settings, gpu, selectedProject, false, ct, deferModel: true)
+            : throw new InvalidOperationException("La carga bajo demanda requiere Inkling.");
+
+    private async Task<string> StartCoreAsync(AppSettings settings, GpuInfo gpu, string selectedProject, bool planning, CancellationToken ct, bool deferModel = false)
     {
         await gate.WaitAsync(ct);
+        var reuseAgent = false;
         try
         {
             var preset = GpuProfiles.For(gpu);
@@ -50,12 +57,18 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 inkling ? draftPath : ninfer5080 ? Ninfer5080Profile.Signature(settings.ContextTokens, settings.NinferVision) + System.Text.Json.JsonSerializer.Serialize(settings.NativeTuning) : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
             selectedProject = Path.GetFullPath(selectedProject);
             if (!Directory.Exists(selectedProject)) throw new DirectoryNotFoundException("Elegí una carpeta de proyecto válida.");
-            if (State == RuntimeState.Ready && loadedProfile == profileKey && project == selectedProject && model is { HasExited: false } && agent is { HasExited: false }) return AgentConfiguration.ProjectUrl(AgentPort, project);
+            reuseAgent = State == RuntimeState.Ready && agentProfile == profileKey && project == selectedProject && agent is { HasExited: false };
+            if (reuseAgent && (deferModel || ModelReady)) return AgentConfiguration.ProjectUrl(AgentPort, project);
             if (!new Provisioner(paths, new VerifiedDownloader(client)).IsPrepared(settings)) throw new InvalidOperationException("Primero prepará la IA o importá tu modelo descargado.");
-            SetState(RuntimeState.Loading, $"Preparando el proyecto y cargando {(planning ? "Qwen4" : inkling ? "Inkling" : "Qwen")} en tu placa...");
-            if (agent is not null) { await agent.DisposeAsync(); agent = null; }
+            SetState(RuntimeState.Loading, deferModel ? "Abriendo OpenCode..." : $"Cargando {(planning ? "Qwen4" : inkling ? "Inkling" : "Qwen")} en tu placa...");
+            if (!reuseAgent && agent is not null) { await agent.DisposeAsync(); agent = null; }
             if (model is not null && loadedProfile != profileKey) { await model.DisposeAsync(); model = null; }
-            if (model is null || model.HasExited)
+            if (!reuseAgent && !ModelReady)
+            {
+                ModelPort = FreePort();
+                modelKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+            }
+            if (!deferModel && !ModelReady)
             {
                 if (model is not null) { await model.DisposeAsync(); model = null; }
                 if (!await VerifiedDownloader.MatchesAsync(modelPath, modelAsset, ct)) throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
@@ -64,7 +77,6 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 if (inkling && !planning && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
                     throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
-                ModelPort = FreePort(); modelKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
                 var modelLog = NewLog("modelo");
                 model = settings.EngineMode switch
                 {
@@ -84,6 +96,11 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 loadedProfile = profileKey;
             }
             ct.ThrowIfCancellationRequested();
+            if (reuseAgent)
+            {
+                SetState(RuntimeState.Ready, "Inkling listo. Podés continuar en el mismo chat.");
+                return AgentConfiguration.ProjectUrl(AgentPort, project);
+            }
             AgentPort = FreePort(); AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var instruction = Path.Combine(paths.Root, planning ? "instrucciones-planificador.md" : "instrucciones.md");
             AppPaths.AtomicWrite(instruction, planning ? "Inspeccioná el proyecto en solo lectura y redactá en español un plan verificable. Identificá archivos, pasos, riesgos, pruebas y supuestos." : AgentConfiguration.Instructions);
@@ -107,18 +124,43 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
             await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/global/health"), auth, TimeSpan.FromMinutes(1), ct);
             project = selectedProject;
+            agentProfile = profileKey;
             if (!planning) { settings.LastProject = project; paths.SaveSettings(settings); }
-            SetState(RuntimeState.Ready, "IA lista. Podés trabajar con los archivos y Git de tu proyecto.");
+            SetState(RuntimeState.Ready, deferModel ? "OpenCode listo. Elegí Plan o Build y enviá un pedido." : "IA lista. Podés trabajar con los archivos y Git de tu proyecto.");
             return AgentConfiguration.ProjectUrl(AgentPort, project);
         }
         catch (Exception ex)
         {
-            await StopOwnedAsync();
-            SetState(ex is OperationCanceledException ? RuntimeState.Stopped : RuntimeState.Error, ex is OperationCanceledException ? "Inicio cancelado." : ex.Message);
+            if (reuseAgent)
+            {
+                await StopModelCoreAsync();
+                SetState(RuntimeState.Ready, ex is OperationCanceledException ? "Carga cancelada. OpenCode sigue abierto." : ex.Message);
+            }
+            else
+            {
+                await StopOwnedAsync();
+                SetState(ex is OperationCanceledException ? RuntimeState.Stopped : RuntimeState.Error, ex is OperationCanceledException ? "Inicio cancelado." : ex.Message);
+            }
             throw;
         }
         finally { gate.Release(); }
     }
+
+    public async Task StopModelAsync()
+    {
+        await gate.WaitAsync();
+        try { await StopModelCoreAsync(); }
+        finally { gate.Release(); }
+    }
+
+    private async Task StopModelCoreAsync()
+    {
+        var previous = model;
+        model = null;
+        loadedProfile = "";
+        if (previous is not null) await previous.DisposeAsync();
+    }
+
     public async Task StopAsync()
     {
         await gate.WaitAsync();
@@ -133,7 +175,8 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
         finally { if (previousModel is not null) await previousModel.DisposeAsync(); }
         AgentPassword = "";
     }
-    public bool ProcessesHealthy => State == RuntimeState.Ready && model is { HasExited: false } && agent is { HasExited: false };
+    public bool ModelReady => model is { HasExited: false };
+    public bool ProcessesHealthy => State == RuntimeState.Ready && (model is null || ModelReady) && agent is { HasExited: false };
     public static int FreePort() { using var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); return ((IPEndPoint)listener.LocalEndpoint).Port; }
     private string NewLog(string name) => Path.Combine(paths.Logs, name + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
     public static OwnedProcess StartKvMem(AppPaths paths, AppSettings settings, IEnumerable<string> arguments, string logBase)

@@ -37,9 +37,9 @@ Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.30
 
 ### Plan y Build en OpenCode
 
-En una RTX 50, iniciá Inkling y elegí **Plan** en el selector de agentes de OpenCode. Escribí el pedido en el chat. La primera vez Forja ofrece descargar Qwen4 (32 GB en la ubicación del modelo) y su motor portable. Qwen4 inspecciona el proyecto en solo lectura a 96K. Para adjuntar contexto al pedido de planificación, indicá los archivos por su ruta dentro del proyecto.
+En una RTX 50, pulsá **Abrir OpenCode** para abrir el chat sin cargar un modelo. Elegí **Plan** en el selector de agentes. Al enviar el pedido, Forja carga Qwen4. La primera vez ofrece descargarlo (32 GB en la ubicación del modelo) junto con su motor portable. Qwen4 inspecciona el proyecto en solo lectura a 96K. Para adjuntar contexto al pedido de planificación, indicá los archivos por su ruta dentro del proyecto.
 
-Si el chat ya tiene historial, Qwen4 recibe los mensajes recientes, extractos de comandos o errores y el último plan aprobado si existe. Podés editar el nuevo plan antes de elegir **Aprobar y ejecutar con Inkling**. Forja vuelve a cargar Inkling y envía el plan al mismo chat. Si cancelás la revisión, Forja reabre el chat sin enviar otro pedido. Elegí **Build** para trabajar directamente con Inkling.
+Si el chat ya tiene historial, Qwen4 recibe los mensajes recientes, extractos de comandos o errores y el último plan aprobado si existe. Podés editar el nuevo plan antes de elegir **Aprobar y ejecutar con Inkling**. Forja carga Inkling y envía el plan al mismo chat. Si descartás el plan, el chat sigue disponible con los modelos detenidos. Elegí **Build** y enviá un pedido para cargar Inkling directamente.
 
 En la RTX 5080 se probó Qwen4 UD-IQ4_XS con 18 capas de expertos en RAM, tabla de embeddings leída bajo demanda desde SSD, Flash Attention y caché Q8/Q8. El perfil pide 14.000 MiB de VRAM libre para iniciar y recomienda 24.500 MiB de RAM disponible. En la prueba de planificación a 96K se registraron 176 MiB de RAM disponible en el momento de mayor presión. La validación física en RTX 5070 Ti sigue pendiente.
 
