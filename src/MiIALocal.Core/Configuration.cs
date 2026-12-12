@@ -58,7 +58,6 @@ public sealed class AppSettings
     public AppMode Mode { get; set; }
     public VisualSettings Visual { get; set; } = new();
     public int ContextTokens { get; set; } = QwenPlannerProfile.Context;
-    public string ReplyVoice { get; set; } = "";
     public EngineTuning Tuning { get; set; } = new();
     public bool UseRecommendedProfile { get; set; } = true;
     public string HardwareProfileId { get; set; } = "";

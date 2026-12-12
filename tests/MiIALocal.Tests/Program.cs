@@ -486,6 +486,33 @@ await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido di
     await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "approved-plan")), client);
     await new AgentSessions(client, runtime).ExecuteAsync("ses_approved", original, plan, CancellationToken.None);
 });
+await Test("Voz: JARVIS aplica el efecto moderado y conserva el encabezado WAV", () =>
+{
+    var assistant = new PocketVoice(new AppPaths(Path.Combine(root, "jarvis")));
+    Assert(PocketVoice.SpeakerFile == "giovanni.safetensors", "Voz base inesperada.");
+    var wav = new byte[1024];
+    "RIFF"u8.CopyTo(wav);
+    "data"u8.CopyTo(wav.AsSpan(36));
+    BitConverter.TryWriteBytes(wav.AsSpan(20), 0x10001);
+    BitConverter.TryWriteBytes(wav.AsSpan(24), 24000);
+    wav[34] = 16;
+    wav[45] = 120;
+    var a = wav.ToArray();
+    assistant.ApplyStyle(a);
+    Assert(a.AsSpan(0, 44).SequenceEqual(wav.AsSpan(0, 44)), "Se alteró el encabezado.");
+    Assert(BitConverter.ToInt16(a, 44 + 143 * 2) != 0, "Falta la reflexión metálica.");
+    return Task.CompletedTask;
+});
+await Test("Voz: JARVIS de 6 capas rechaza motores corruptos", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "pocket"));
+    var fast = new PocketVoice(paths);
+    Assert(fast.DownloadMB == 232, "Tamaño inesperado del perfil de 6 capas.");
+    using var client = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[7914990]) }));
+    var setup = new Provisioner(paths, new VerifiedDownloader(client));
+    await Throws<InvalidDataException>(() => setup.PreparePocketAsync(fast, null, default));
+    Assert(!File.Exists(fast.Executable) && !fast.Ready, "Se activó un motor corrupto.");
+});
 await Test("Voz: leer solo texto final nuevo del asistente", () =>
 {
     const string response = """

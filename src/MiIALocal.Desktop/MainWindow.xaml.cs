@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private HardwareReport? hardware;
     private CancellationTokenSource? operation;
     private CancellationTokenSource? dictation;
+    private readonly PocketVoice voice;
     private readonly ReplySpeech speech = new();
     private readonly DispatcherTimer replyTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private long readFrom;
@@ -44,11 +45,8 @@ public partial class MainWindow : Window
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
         replyTimer.Tick += CheckReply;
         Closed += (_, _) => { replyTimer.Stop(); speech.Dispose(); };
-        var voices = ReplySpeech.SpanishVoices().DistinctBy(v => v.Label).ToArray();
-        VoiceChoice.ItemsSource = voices;
-        VoiceChoice.SelectedItem = voices.FirstOrDefault(v => v.Id == settings.ReplyVoice)
-            ?? voices.FirstOrDefault(v => v.Service is null && v.Requirement is null) ?? voices.FirstOrDefault();
-        ReadReplies.IsEnabled = PreviewVoice.IsEnabled = voices.Length > 0;
+        voice = new PocketVoice(paths);
+        VoiceHint.Text = VoiceStatus();
         visualPane = new(paths, () => settings, http, () => hardware?.SelectedGpu, RunOperationAsync,
             message => StatusLabel.Text = message, () => UpdateConfigurationSummary(), p =>
             { if (closing) return; StatusLabel.Text = p.Stage.Split(" · hasta", StringSplitOptions.None)[0]; Progress.IsIndeterminate = p.Percentage is null; if (p.Percentage is { } percent) Progress.Value = percent; DetailLabel.Text = p.Stage.StartsWith("Generando") ? "Tu creación se está procesando en este equipo." : p.TransferDetails; });
@@ -669,7 +667,7 @@ public partial class MainWindow : Window
     }
     private void SetChatVisible(bool visible)
     {
-        if (visible && !PreviewVoice.IsEnabled) DictationStatus.Text = "Para escuchar respuestas, instalá una voz en español en Windows.";
+        if (visible) DictationStatus.Text = VoiceStatus();
         if (!visible)
         {
             ReadReplies.IsChecked = false;
@@ -693,8 +691,9 @@ public partial class MainWindow : Window
     private void ReadReplies_Changed(object sender, RoutedEventArgs e)
     {
         Silence();
-        if (ReadReplies.IsChecked == true && !AllowSpeech(false))
+        if (ReadReplies.IsChecked == true && !voice.Ready)
         {
+            DictationStatus.Text = VoiceStatus();
             ReadReplies.IsChecked = false;
             return;
         }
@@ -703,48 +702,37 @@ public partial class MainWindow : Window
         replyTimer.IsEnabled = ReadReplies.IsChecked == true;
     }
 
-    private void VoiceChoice_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
-    {
-        Silence();
-        ReadReplies.IsChecked = false;
-        if (VoiceChoice.SelectedItem is not ReplyVoice voice) return;
-        VoiceHint.Text = voice.Requirement ?? (voice.Service is null ? "Síntesis local." : $"Síntesis en línea con {voice.Service}.");
-        if (!IsLoaded) return;
-        DictationStatus.Text = VoiceHint.Text;
-        settings.ReplyVoice = voice.Id;
-        try { paths.SaveSettings(settings); }
-        catch (Exception ex) { DictationStatus.Text = ex.Message; }
-    }
+    private string VoiceStatus() => voice.Ready ? "Síntesis local en CPU · Efecto electrónico moderado."
+        : $"Pulsá Probar voz para preparar JARVIS (aprox. {voice.DownloadMB} MB).";
 
-    private bool AllowSpeech(bool preview)
+    private async void PreviewVoice_Click(object sender, RoutedEventArgs e)
     {
-        if (VoiceChoice.SelectedItem is not ReplyVoice voice) return false;
-        if (voice.Requirement is { } requirement)
-        {
-            MessageBox.Show(this, requirement, "Configurar voz", MessageBoxButton.OK, MessageBoxImage.Information);
-            return false;
-        }
-        if (voice.Service is null) return true;
-        var scope = preview ? "la frase de prueba" : "el texto de cada respuesta nueva mientras esté activa la lectura";
-        return MessageBox.Show(this, $"¿Enviar {scope} a {voice.Service} para generar audio? El servicio puede cobrar por el uso.",
-            "Voz en línea", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
-    }
-
-    private void PreviewVoice_Click(object sender, RoutedEventArgs e)
-    {
+        if (busy || closing) return;
         Silence();
-        if (VoiceChoice.SelectedItem is ReplyVoice voice && speech.TryPreview(voice, paths.Root))
+        if (!voice.Ready)
         {
-            VoiceHint.Text = $"Muestra grabada. {voice.Requirement ?? "La lectura usa el motor seleccionado."}";
-            DictationStatus.Text = VoiceHint.Text;
-            return;
+            if (MessageBox.Show(this, $"¿Preparar JARVIS con Pocket TTS (aprox. {voice.DownloadMB} MB pendientes)? Los archivos se guardan en {paths.Runtime}. La síntesis funciona en CPU.",
+                "Preparar voz local", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            await RunOperationAsync(async ct =>
+            {
+                await provisioner.PreparePocketAsync(voice, new Progress<PreparationProgress>(p =>
+                {
+                    if (closing || ct.IsCancellationRequested) return;
+                    StatusLabel.Text = p.Stage;
+                    DetailLabel.Text = p.TransferDetails;
+                    Progress.IsIndeterminate = p.Percentage is null;
+                    if (p.Percentage is { } percent) Progress.Value = percent;
+                }), ct);
+                StatusLabel.Text = "Voz preparada · JARVIS";
+            });
+            if (closing || !voice.Ready) return;
+            VoiceHint.Text = DictationStatus.Text = VoiceStatus();
         }
-        if (AllowSpeech(true)) Speak("Hola, soy tu asistente de Forja. ¿En qué trabajamos hoy?");
+        Speak(PocketVoice.PreviewText);
     }
 
     private async void Speak(string text)
     {
-        if (VoiceChoice.SelectedItem is not ReplyVoice voice) return;
         var generation = speechGeneration;
         try { await speech.SpeakAsync(voice, text); }
         catch (OperationCanceledException) when (generation != speechGeneration || closing) { }
@@ -752,7 +740,7 @@ public partial class MainWindow : Window
         {
             if (generation != speechGeneration || closing) return;
             ReadReplies.IsChecked = false;
-            DictationStatus.Text = "No se pudo generar o reproducir la voz. Revisá el proveedor y la salida de audio.";
+            DictationStatus.Text = "No se pudo generar o reproducir la voz. Revisá los archivos de voz y la salida de audio.";
             if (!ChatHost.IsVisible) StatusLabel.Text = DictationStatus.Text;
         }
     }

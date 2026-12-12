@@ -28,10 +28,7 @@
             <TextBlock x:Name="ModeHint" Foreground="#9FB1BD" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
             <TextBlock Text="Voz de las respuestas" FontWeight="SemiBold" Margin="0,4,0,8"/>
             <WrapPanel Margin="0,0,0,16">
-              <ComboBox ItemsSource="{Binding ItemsSource, ElementName=VoiceChoice}"
-                        SelectedItem="{Binding SelectedItem, ElementName=VoiceChoice, Mode=TwoWay}"
-                        DisplayMemberPath="Label" AutomationProperties.Name="Voz de las respuestas"
-                        VerticalAlignment="Center" Padding="6" MinWidth="185"/>
+              <TextBlock Text="Estilo JARVIS · CPU" VerticalAlignment="Center" FontWeight="SemiBold"/>
               <Button Content="Probar voz" Click="PreviewVoice_Click" Margin="8,0,0,0"
                       IsEnabled="{Binding IsEnabled, ElementName=PreviewVoice}"/>
               <Button Content="Silenciar ahora" Click="Silence_Click" Margin="8,0,0,0"/>
@@ -56,8 +53,7 @@
                       ToolTip="Abre Win + H. Windows usa tu micrófono y el servicio en línea de Microsoft."/>
               <CheckBox x:Name="ReadReplies" Content="Leer respuestas" VerticalAlignment="Center" Margin="10,0" Foreground="#E2ECF1"
                         Checked="ReadReplies_Changed" Unchecked="ReadReplies_Changed"/>
-              <ComboBox x:Name="VoiceChoice" DisplayMemberPath="Label" AutomationProperties.Name="Voz de las respuestas"
-                        VerticalAlignment="Center" Padding="6" MinWidth="185" SelectionChanged="VoiceChoice_Changed"/>
+              <TextBlock Text="Estilo JARVIS · CPU" VerticalAlignment="Center" FontWeight="SemiBold"/>
               <Button x:Name="PreviewVoice" Content="Probar voz" Click="PreviewVoice_Click" Margin="8,0,0,0"/>
               <Button Content="Silenciar ahora" Click="Silence_Click" Margin="8,0,0,0"/>
             </WrapPanel>

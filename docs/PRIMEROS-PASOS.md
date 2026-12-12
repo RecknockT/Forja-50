@@ -43,15 +43,9 @@ Pulsá **Dictar mensaje** para usar el micrófono predeterminado. El dictado usa
 
 También podés elegir **Dictado en línea de Windows**. Abre Win + H en el editor del chat y usa el servicio de voz de Microsoft.
 
-Para escuchar a la IA, elegí una voz en español y pulsá **Probar voz**. Al activar **Leer respuestas**, Forja lee en voz alta cada respuesta nueva cuando termina de generarse. **Silenciar ahora** interrumpe la lectura actual. La selección de voz se guarda y la lectura se desactiva al cerrar el chat o cambiar de voz.
+Para escuchar a la IA con **Estilo JARVIS**, pulsá **Probar voz** y confirmá la descarga inicial (unos 232 MB). [Pocket TTS de Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) funciona sin conexión en la CPU, sin claves de API. Forja aplica una modulación electrónica moderada y dos ecos cortos a la voz Giovanni de Kyutai, disponible bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Además de las voces instaladas de Windows, el selector ofrece tres opciones. Configurá las variables de entorno de usuario que correspondan y reiniciá Forja.
-
-- **Claude** usa Piper en la CPU. Definí `PIPER_EXE` con la ruta completa al ejecutable de [Piper](https://github.com/OHF-Voice/piper1-gpl) y `PIPER_CLAUDE_MODEL` con la ruta al [modelo es_MX-claude-high.onnx](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_MX/claude/high). Guardá el archivo `.onnx.json` junto al modelo.
-- **Tomás** usa [Azure Speech](https://learn.microsoft.com/es-es/azure/ai-services/speech-service/rest-text-to-speech). Definí `SPEECH_KEY` y `SPEECH_REGION` con la clave y la región de tu recurso.
-- **JARVIS** usa [Fish Audio](https://fish.audio/es/m/1a846940d4bf4940aeae5091a90deff1/). Definí `FISH_API_KEY` con una clave que tenga acceso a la voz.
-
-Para las voces en línea, Forja pide permiso antes de enviar el texto al proveedor. El servicio puede cobrar por el uso. Si guardás una muestra en la subcarpeta `muestras` de los datos de Forja con el nombre `claude.mp3`, `tomas.wav` o `jarvis-latino.mp3`, **Probar voz** reproduce esa grabación local. **Leer respuestas** siempre requiere el motor o servicio correspondiente.
+Activá **Leer respuestas** para escuchar cada respuesta nueva cuando termina de generarse. **Silenciar ahora** interrumpe la lectura actual. La lectura se desactiva al cerrar el chat. Podés eliminar los archivos de voz desde **Administrar almacenamiento**, junto con los demás componentes.
 
 Qwen4 usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
 

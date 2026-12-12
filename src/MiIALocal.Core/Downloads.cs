@@ -355,6 +355,14 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         paths.SaveSettings(settings);
     }
     public Task PrepareGitHubAsync(IProgress<PreparationProgress>? progress, CancellationToken ct) => PrepareComponentsAsync([ReleaseProfile.Git, ReleaseProfile.GitHubCredentialManager], progress, ct);
+    public async Task PreparePocketAsync(PocketVoice profile, IProgress<PreparationProgress>? progress, CancellationToken ct)
+    {
+        await PrepareComponentsAsync([PocketVoice.Engine], progress, ct);
+        foreach (var asset in profile.Files)
+            await downloader.DownloadAsync(asset, Path.Combine(profile.Folder, asset.FileName), progress, ct);
+        profile.Configure();
+        if (!profile.Ready) throw new InvalidDataException("La instalación de Pocket TTS está incompleta.");
+    }
     private async Task PrepareComponentsAsync(IEnumerable<DownloadAsset> assets, IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
         foreach (var asset in assets)
