@@ -46,7 +46,8 @@ public partial class MainWindow : Window
         Closed += (_, _) => { replyTimer.Stop(); speech.Dispose(); };
         var voices = ReplySpeech.SpanishVoices().DistinctBy(v => v.Label).ToArray();
         VoiceChoice.ItemsSource = voices;
-        VoiceChoice.SelectedItem = voices.FirstOrDefault(v => v.Id == settings.ReplyVoice) ?? voices.FirstOrDefault();
+        VoiceChoice.SelectedItem = voices.FirstOrDefault(v => v.Id == settings.ReplyVoice)
+            ?? voices.FirstOrDefault(v => v.Service is null && v.Requirement is null) ?? voices.FirstOrDefault();
         ReadReplies.IsEnabled = PreviewVoice.IsEnabled = voices.Length > 0;
         visualPane = new(paths, () => settings, http, () => hardware?.SelectedGpu, RunOperationAsync,
             message => StatusLabel.Text = message, () => UpdateConfigurationSummary(), p =>
@@ -692,6 +693,11 @@ public partial class MainWindow : Window
     private void ReadReplies_Changed(object sender, RoutedEventArgs e)
     {
         Silence();
+        if (ReadReplies.IsChecked == true && !AllowSpeech(false))
+        {
+            ReadReplies.IsChecked = false;
+            return;
+        }
         spokenSession = AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject);
         readFrom = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         replyTimer.IsEnabled = ReadReplies.IsChecked == true;
@@ -700,22 +706,53 @@ public partial class MainWindow : Window
     private void VoiceChoice_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         Silence();
-        if (VoiceChoice.SelectedItem is not ReplyVoice voice || !IsLoaded) return;
+        ReadReplies.IsChecked = false;
+        if (VoiceChoice.SelectedItem is not ReplyVoice voice) return;
+        VoiceHint.Text = voice.Requirement ?? (voice.Service is null ? "Síntesis local." : $"Síntesis en línea con {voice.Service}.");
+        if (!IsLoaded) return;
+        DictationStatus.Text = VoiceHint.Text;
         settings.ReplyVoice = voice.Id;
         try { paths.SaveSettings(settings); }
         catch (Exception ex) { DictationStatus.Text = ex.Message; }
     }
 
-    private void PreviewVoice_Click(object sender, RoutedEventArgs e) => Speak("Hola, soy tu asistente de Forja. ¿En qué trabajamos hoy?");
+    private bool AllowSpeech(bool preview)
+    {
+        if (VoiceChoice.SelectedItem is not ReplyVoice voice) return false;
+        if (voice.Requirement is { } requirement)
+        {
+            MessageBox.Show(this, requirement, "Configurar voz", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+        if (voice.Service is null) return true;
+        var scope = preview ? "la frase de prueba" : "el texto de cada respuesta nueva mientras esté activa la lectura";
+        return MessageBox.Show(this, $"¿Enviar {scope} a {voice.Service} para generar audio? El servicio puede cobrar por el uso.",
+            "Voz en línea", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    }
 
-    private void Speak(string text)
+    private void PreviewVoice_Click(object sender, RoutedEventArgs e)
+    {
+        Silence();
+        if (VoiceChoice.SelectedItem is ReplyVoice voice && speech.TryPreview(voice, paths.Root))
+        {
+            VoiceHint.Text = $"Muestra grabada. {voice.Requirement ?? "La lectura usa el motor seleccionado."}";
+            DictationStatus.Text = VoiceHint.Text;
+            return;
+        }
+        if (AllowSpeech(true)) Speak("Hola, soy tu asistente de Forja. ¿En qué trabajamos hoy?");
+    }
+
+    private async void Speak(string text)
     {
         if (VoiceChoice.SelectedItem is not ReplyVoice voice) return;
-        try { speech.Speak(voice, text); }
+        var generation = speechGeneration;
+        try { await speech.SpeakAsync(voice, text); }
+        catch (OperationCanceledException) when (generation != speechGeneration || closing) { }
         catch (Exception)
         {
+            if (generation != speechGeneration || closing) return;
             ReadReplies.IsChecked = false;
-            DictationStatus.Text = "No se pudo reproducir la voz. Revisá la salida de audio o elegí otra voz.";
+            DictationStatus.Text = "No se pudo generar o reproducir la voz. Revisá el proveedor y la salida de audio.";
             if (!ChatHost.IsVisible) StatusLabel.Text = DictationStatus.Text;
         }
     }

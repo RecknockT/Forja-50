@@ -21,6 +21,8 @@ public sealed class OwnedProcess : IAsyncDisposable
         var info = new ProcessStartInfo(executable) { WorkingDirectory = workdir, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8 };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         if (environment is not null) foreach (var (key, value) in environment) info.Environment[key] = value;
+        info.Environment.Remove("FISH_API_KEY");
+        info.Environment.Remove("SPEECH_KEY");
         var process = new Process { StartInfo = info };
         var job = CreateJobObject(IntPtr.Zero, null);
         if (job.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), "No se pudo crear el supervisor de procesos.");

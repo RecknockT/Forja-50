@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.38: El selector de voz incorpora JARVIS (Fish Audio), Tomás (Azure Speech) y Claude (Piper local). Las voces en línea requieren credenciales y confirmación para enviar texto. Claude requiere Piper y el modelo de voz. Las muestras locales son opcionales y se guardan por separado. Consultá Primeros pasos para configurar cada proveedor.
+
             0.4.37: OpenCode usa un único chat para planificar y ejecutar. Podés dictar mensajes en español con el reconocimiento local de Windows o elegir su servicio en línea (Win + H). La opción Leer respuestas usa las voces instaladas de Windows. Podés probarlas antes de preparar la IA, guardar tu elección y silenciar la lectura. JARVIS, Tomás y Claude se evaluaron como muestras de audio y quedan fuera del paquete.
 
             0.4.36: Qwen4 IQ3_XXS pasa a ser el modelo principal de RTX 50 e Inkling 2 Mini queda como alternativa. Plan y Build usan el modelo elegido en el mismo chat. Se retiran el modo hibrido y Qwen 27B con NInfer nativo. Qwen4 ofrece 96K por defecto y 128K experimental. En RTX 5080, a 128K proceso 126.291 tokens de entrada y mantuvo 1.176 MiB de VRAM libre como minimo.
