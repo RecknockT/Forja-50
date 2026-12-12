@@ -26,6 +26,13 @@ public partial class MainWindow : Window
     private bool readingMemory;
     private HardwareReport? hardware;
     private CancellationTokenSource? operation;
+    private CancellationTokenSource? dictation;
+    private readonly ReplySpeech speech = new();
+    private readonly DispatcherTimer replyTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private long readFrom;
+    private string? spokenSession;
+    private bool checkingReply;
+    private int speechGeneration;
     private TaskCompletionSource? operationFinished;
     private string? pendingInstaller;
     private Func<bool>? closeConfirmationForTest;
@@ -35,6 +42,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent(); System.Windows.Controls.ToolTipService.SetShowOnDisabled(StartButton, true); NativeWindowTheme.Attach(this); this.paths = paths; settings = paths.LoadSettings();
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
+        replyTimer.Tick += CheckReply;
+        Closed += (_, _) => { replyTimer.Stop(); speech.Dispose(); };
+        var voices = ReplySpeech.SpanishVoices().DistinctBy(v => v.Label).ToArray();
+        VoiceChoice.ItemsSource = voices;
+        VoiceChoice.SelectedItem = voices.FirstOrDefault(v => v.Id == settings.ReplyVoice) ?? voices.FirstOrDefault();
+        ReadReplies.IsEnabled = PreviewVoice.IsEnabled = voices.Length > 0;
         visualPane = new(paths, () => settings, http, () => hardware?.SelectedGpu, RunOperationAsync,
             message => StatusLabel.Text = message, () => UpdateConfigurationSummary(), p =>
             { if (closing) return; StatusLabel.Text = p.Stage.Split(" · hasta", StringSplitOptions.None)[0]; Progress.IsIndeterminate = p.Percentage is null; if (p.Percentage is { } percent) Progress.Value = percent; DetailLabel.Text = p.Stage.StartsWith("Generando") ? "Tu creación se está procesando en este equipo." : p.TransferDetails; });
@@ -159,7 +172,7 @@ public partial class MainWindow : Window
             { await visualPane.StopAsync(); StatusLabel.Text = "El motor visual se detuvo. Tus creaciones están guardadas; revisá Diagnóstico antes de iniciar otra vez."; RefreshControls(); }
             if (!busy && !closing && runtime.State == RuntimeState.Ready && !runtime.ProcessesHealthy)
             {
-                Chat.Visibility = Visibility.Collapsed; WelcomePane.Visibility = Visibility.Visible;
+                SetChatVisible(false); WelcomePane.Visibility = Visibility.Visible;
                 await runtime.StopAsync(); StatusLabel.Text = "Un componente de la IA se detuvo. Podés revisar los registros y volver a iniciar."; RefreshControls();
             }
         };
@@ -395,7 +408,7 @@ public partial class MainWindow : Window
         ConfigurationExpander.IsExpanded = !visual;
         GitHubButton.Visibility = AdvancedButton.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
         WelcomePane.Visibility = !visual && Chat.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-        if (visual) Chat.Visibility = Visibility.Collapsed;
+        if (visual) SetChatVisible(false);
         VisualContainer.Visibility = visual ? Visibility.Visible : Visibility.Collapsed;
         StartButton.Visibility = Visibility.Visible;
         WorkspaceTitle.Text = visual ? "Tu espacio para crear imágenes" : "Tu espacio para construir";
@@ -492,7 +505,7 @@ public partial class MainWindow : Window
         try
         {
             ModeChoice.SelectedIndex = qwen4 ? 2 : inkling ? 1 : 0;
-            ModeHint.Text = qwen4 ? "Qwen4 planifica y ejecuta en OpenCode. Plan y Build usan el mismo modelo."
+            ModeHint.Text = qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
                 : inkling ? "Inkling 2 Mini para planificar y ejecutar en OpenCode."
                 : GpuProfiles.Is3090(settings) ? "RTX 3090: motor KVMem para RTX 30 y Qwen Swift. Perfil inicial 128K para aprovechar los 24 GB; validación física pendiente." : $"KVMem {ReleaseProfile.KvMemVersion} con Qwen Swift, contexto 32K o 64K y caché KV en RAM. Validación física pendiente.";
             DownloadNote.Text = qwen4 ? "Qwen4 y su tabla Q8 ocupan juntos 37,3 GB. Guardalos en un SSD."
@@ -627,7 +640,7 @@ public partial class MainWindow : Window
             settings = new(); LicenseCheck.IsChecked = false;
             ApplyHardwareProfile();
         }
-        Chat.Visibility = Visibility.Collapsed; WelcomePane.Visibility = Visibility.Visible;
+        SetChatVisible(false); WelcomePane.Visibility = Visibility.Visible;
         UpdateProject(); ApplyModeToUi(); ApplyWorkspaceToUi(); RefreshControls();
         StatusLabel.Text = "Limpieza completada. Forja sigue abierta; podés preparar la IA de nuevo.";
         DetailLabel.Text = settingsDeleted ? "Se restauraron los ajustes iniciales. Los archivos de tus proyectos se conservaron." : "Se eliminaron solo las categorías confirmadas.";
@@ -651,6 +664,166 @@ public partial class MainWindow : Window
                 Chat = new Microsoft.Web.WebView2.Wpf.WebView2 { Name = "Chat", Visibility = Visibility.Collapsed };
                 RegisterName("Chat", Chat); parent.Children.Insert(index, Chat);
             }
+        }
+    }
+    private void SetChatVisible(bool visible)
+    {
+        if (visible && !PreviewVoice.IsEnabled) DictationStatus.Text = "Para escuchar respuestas, instalá una voz en español en Windows.";
+        if (!visible)
+        {
+            ReadReplies.IsChecked = false;
+            Silence();
+            dictation?.Cancel();
+            DictationStatus.Text = "";
+            DictationDraft.Clear();
+            DictationDraft.Visibility = Visibility.Collapsed;
+        }
+        Chat.Visibility = ChatHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Silence()
+    {
+        speechGeneration++;
+        speech.Dispose();
+    }
+
+    private void Silence_Click(object sender, RoutedEventArgs e) => Silence();
+
+    private void ReadReplies_Changed(object sender, RoutedEventArgs e)
+    {
+        Silence();
+        spokenSession = AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject);
+        readFrom = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        replyTimer.IsEnabled = ReadReplies.IsChecked == true;
+    }
+
+    private void VoiceChoice_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        Silence();
+        if (VoiceChoice.SelectedItem is not ReplyVoice voice || !IsLoaded) return;
+        settings.ReplyVoice = voice.Id;
+        try { paths.SaveSettings(settings); }
+        catch (Exception ex) { DictationStatus.Text = ex.Message; }
+    }
+
+    private void PreviewVoice_Click(object sender, RoutedEventArgs e) => Speak("Hola, soy tu asistente de Forja. ¿En qué trabajamos hoy?");
+
+    private void Speak(string text)
+    {
+        if (VoiceChoice.SelectedItem is not ReplyVoice voice) return;
+        try { speech.Speak(voice, text); }
+        catch (Exception)
+        {
+            ReadReplies.IsChecked = false;
+            DictationStatus.Text = "No se pudo reproducir la voz. Revisá la salida de audio o elegí otra voz.";
+            if (!ChatHost.IsVisible) StatusLabel.Text = DictationStatus.Text;
+        }
+    }
+
+    private async void CheckReply(object? sender, EventArgs e)
+    {
+        if (closing || checkingReply || !replyTimer.IsEnabled) return;
+        var session = AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject);
+        if (session != spokenSession)
+        {
+            Silence();
+            spokenSession = session;
+        }
+        if (session is null || dictation is not null || runtime.State != RuntimeState.Ready) return;
+        checkingReply = true;
+        var generation = speechGeneration;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var reply = await new AgentSessions(http, runtime).LatestReplyAsync(session, readFrom, timeout.Token);
+            if (reply is null || closing || generation != speechGeneration
+                || AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject) != session) return;
+            readFrom = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 1;
+            Speak(reply);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            // A newly opened session may not be available until its first request completes.
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            if (closing || generation != speechGeneration) return;
+            ReadReplies.IsChecked = false;
+            DictationStatus.Text = "OpenCode no devolvió una respuesta que se pueda leer.";
+        }
+        finally { checkingReply = false; }
+    }
+
+    private async void Dictate_Click(object sender, RoutedEventArgs e)
+    {
+        if (dictation is not null)
+        {
+            dictation.Cancel();
+            DictateButton.IsEnabled = false;
+            return;
+        }
+        if (closing || Chat.CoreWebView2 is not { } browser || Chat.Source is not { } page
+            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
+
+        using var capture = new CancellationTokenSource();
+        Silence();
+        dictation = capture;
+        DictateButton.Content = "Cancelar dictado";
+        OnlineDictateButton.IsEnabled = false;
+        DictationStatus.Text = "Escuchando…";
+        DictationDraft.Visibility = Visibility.Collapsed;
+        DictationDraft.Clear();
+        try
+        {
+            var spoken = await WindowsDictation.CaptureAsync(capture.Token);
+            if (capture.IsCancellationRequested || closing) return;
+            if (spoken.Length == 0)
+            {
+                DictationStatus.Text = "No se reconoció voz. Probá de nuevo.";
+                return;
+            }
+            var inserted = ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page
+                && await browser.ExecuteScriptAsync(OpenCodeStartup.InsertDictation(page, spoken)) == "true";
+            if (capture.IsCancellationRequested || closing) return;
+            DictationStatus.Text = inserted ? "Revisá el texto en el chat antes de enviarlo." : "Copiá el texto dictado al chat.";
+            if (!inserted)
+            {
+                DictationDraft.Text = spoken;
+                DictationDraft.Visibility = Visibility.Visible;
+            }
+        }
+        catch (OperationCanceledException) when (capture.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!closing && !capture.IsCancellationRequested) DictationStatus.Text = ex.Message;
+        }
+        finally
+        {
+            if (capture.IsCancellationRequested) DictationStatus.Text = "";
+            dictation = null;
+            DictateButton.Content = "Dictar mensaje";
+            DictateButton.IsEnabled = true;
+            OnlineDictateButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnlineDictate_Click(object sender, RoutedEventArgs e)
+    {
+        if (closing || dictation is not null || Chat.CoreWebView2 is not { } browser || Chat.Source is not { } page
+            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
+        try
+        {
+            Silence();
+            Chat.Focus();
+            var focused = await browser.ExecuteScriptAsync(OpenCodeStartup.FocusComposer(page)) == "true";
+            if (closing || !ReferenceEquals(Chat.CoreWebView2, browser) || Chat.Source != page) return;
+            DictationStatus.Text = focused && WindowsDictation.OpenOnline(new System.Windows.Interop.WindowInteropHelper(this).Handle)
+                ? "Revisá el texto en el chat antes de enviarlo."
+                : "Hacé clic en el editor del chat y presioná Win + H.";
+        }
+        catch (Exception ex)
+        {
+            if (!closing) DictationStatus.Text = ex.Message;
         }
     }
     private void UpdateProject()
@@ -786,7 +959,7 @@ public partial class MainWindow : Window
             {
                 var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(paths.Root, "browser"));
                 await Chat.EnsureCoreWebView2Async(environment);
-                await Chat.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("if (location.hostname === '127.0.0.1') { localStorage.setItem('opencode-color-scheme', 'dark'); }");
+                await Chat.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OpenCodeStartup.ChatAppearance);
                 Chat.CoreWebView2.BasicAuthenticationRequested += (_, e) =>
                 {
                     if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Host == "127.0.0.1" && uri.Port == runtime.AgentPort)
@@ -812,14 +985,14 @@ public partial class MainWindow : Window
                 Chat.CoreWebView2.RemoveScriptToExecuteOnDocumentCreated(script);
                 openCodeStartupScript = null;
             }
-            Chat.CoreWebView2.Navigate(url); WelcomePane.Visibility = Visibility.Collapsed; Chat.Visibility = Visibility.Visible;
+            Chat.CoreWebView2.Navigate(url); WelcomePane.Visibility = Visibility.Collapsed; SetChatVisible(true);
         }
         catch (WebView2RuntimeNotFoundException)
         {
             await runtime.StopAsync(); throw new InvalidOperationException("Falta Microsoft Edge WebView2 Runtime. Esta versión de desarrollo requiere instalarlo desde Microsoft; el instalador final lo preparará automáticamente.");
         }
     }
-    private async void Stop_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async _ => { await runtime.StopAsync(); await visualPane.StopAsync(); Chat.Visibility = Visibility.Collapsed; ApplyWorkspaceToUi(); StatusLabel.Text = "IA detenida. Tus archivos y creaciones siguen guardados."; });
+    private async void Stop_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async _ => { dictation?.Cancel(); await runtime.StopAsync(); await visualPane.StopAsync(); SetChatVisible(false); ApplyWorkspaceToUi(); StatusLabel.Text = "IA detenida. Tus archivos y creaciones siguen guardados."; });
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         if (preparing || visualPane.IsPreparing) { preparationPaused = true; StatusLabel.Text = "Pausando y guardando el progreso..."; }
@@ -855,7 +1028,7 @@ public partial class MainWindow : Window
             else
             {
                 await runtime.StopAsync();
-                Chat.Visibility = Visibility.Collapsed; WelcomePane.Visibility = Visibility.Visible;
+                SetChatVisible(false); WelcomePane.Visibility = Visibility.Visible;
                 pendingInstaller = destination;
             }
         });
@@ -889,7 +1062,7 @@ public partial class MainWindow : Window
             "Cerrar Forja 50", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         if (!confirmed)
         { pendingInstaller = null; closing = false; RefreshControls(); return; }
-        operation?.Cancel(); healthTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel();
+        dictation?.Cancel(); operation?.Cancel(); healthTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel();
         try
         {
             if (operationFinished is { } pending) await pending.Task;

@@ -35,9 +35,15 @@ En RTX 50, el perfil automático pasa a Qwen4. Los perfiles personalizados y KVM
 
 Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.304 tokens, mínimo provisional de 14.750 MiB libres) o **128K** (131.072 tokens, mínimo de 15.150 MiB libres). Ambas opciones son experimentales, usan caché Q8 para K y Q4 para V, y comparten los archivos de 64K. La validación física en RTX 5070 Ti sigue pendiente.
 
-### Plan y Build en OpenCode
+### Un solo chat en OpenCode
 
-Pulsá **Preparar IA** para descargar el modelo seleccionado. Con **Abrir OpenCode** podés abrir el chat sin cargar los pesos. Qwen4 abre en **Plan** por defecto. Después de revisar el plan, cambiá a **Build** y pedile que lo ejecute en el mismo chat. Ambos modos usan Qwen4. Si elegís el perfil Inkling, ambos modos usan Inkling.
+Pulsá **Preparar IA** para descargar el modelo seleccionado. Con **Abrir OpenCode** podés abrir el chat sin cargar los pesos. Pedile al modelo que planifique y, cuando quieras avanzar, que ejecute el plan en el mismo chat.
+
+Pulsá **Dictar mensaje** para usar el micrófono predeterminado. El dictado usa el reconocimiento de voz en español de Windows en el equipo y agrega el texto al editor para que lo revises antes de enviar. Si Windows no tiene instalado el reconocimiento de voz en español, agregalo desde Configuración.
+
+También podés elegir **Dictado en línea de Windows**. Abre Win + H en el editor del chat y usa el servicio de voz de Microsoft.
+
+Para escuchar a la IA, elegí una voz en español y pulsá **Probar voz**. Al activar **Leer respuestas**, Forja lee en voz alta cada respuesta nueva cuando termina de generarse. **Silenciar ahora** interrumpe la lectura actual. La selección de voz se guarda y la lectura se desactiva al cerrar el chat. Las voces disponibles dependen de Windows.
 
 Qwen4 usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
 

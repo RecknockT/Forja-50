@@ -33,26 +33,26 @@ public static class AgentConfiguration
         return id.StartsWith("ses_", StringComparison.Ordinal) && id.Length is > 4 and <= 100
             && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? id : null;
     }
-    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", bool planning = false, bool defaultPlan = false)
+    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local")
     {
         tuning ??= new();
         var model = new { name = modelName, tool_call = true, limit = new { context = contextTokens, output = tuning.MaxOutput } };
-        var plannerPermissions = new Dictionary<string, string> { ["*"] = "deny", ["read"] = "allow", ["glob"] = "allow", ["grep"] = "allow", ["list"] = "allow" };
         return JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["model"] = "local/" + modelId, ["small_model"] = "local/" + modelId, ["enabled_providers"] = new[] { "local" },
-            ["default_agent"] = defaultPlan ? "plan" : "build",
+            ["default_agent"] = "build",
             ["autoupdate"] = false, ["share"] = "disabled",
             ["shell"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
             ["instructions"] = new[] { instructionFile },
             ["provider"] = new { local = new { npm = "@ai-sdk/openai-compatible", name = "Forja 50", options = new { baseURL = $"http://127.0.0.1:{modelPort}/v1", apiKey, timeout = 180000, chunkTimeout = 90000 }, models = new Dictionary<string, object> { [modelId] = model } } },
-            ["permission"] = planning ? plannerPermissions : (object)new { external_directory = "ask", doom_loop = "ask", task = "deny", bash = new Dictionary<string, string> { ["*"] = "allow", ["git push*"] = "ask", ["git reset --hard*"] = "ask", ["git clean*"] = "ask", ["git branch -D*"] = "ask", ["Remove-Item*"] = "ask", ["rm *"] = "ask", ["del *"] = "ask", ["rmdir *"] = "ask" } },
+            ["permission"] = new { external_directory = "ask", doom_loop = "ask", task = "deny", bash = new Dictionary<string, string> { ["*"] = "allow", ["git push*"] = "ask", ["git reset --hard*"] = "ask", ["git clean*"] = "ask", ["git branch -D*"] = "ask", ["Remove-Item*"] = "ask", ["rm *"] = "ask", ["del *"] = "ask", ["rmdir *"] = "ask" } },
             ["compaction"] = new { auto = true, prune = true },
-            ["agent"] = new { build = new { temperature = tuning.AgentTemperature }, plan = new { permission = new { bash = "deny" } } }
+            ["agent"] = new { build = new { temperature = tuning.AgentTemperature }, plan = new { disable = true } }
         });
     }
     public const string Instructions = """
         Respondé en español claro. Antes de modificar el proyecto leé sus instrucciones AGENTS.md y las referencias que indiquen.
+        Si el pedido es solo planificar, devolvé el plan sin modificar archivos del proyecto.
         Inspeccioná git status y conservá los cambios previos del usuario. Usá herramientas reales para leer, editar y ejecutar pruebas.
         Trabajás en Windows con PowerShell, rutas de Windows y Git local. Revisá el diff y no afirmes haber probado algo si no lo ejecutaste.
         No incluyas la palabra codex en nombres de ramas. No hagas push ni publiques sin instrucción explícita del usuario.

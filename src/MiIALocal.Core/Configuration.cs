@@ -10,7 +10,7 @@ public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
 {
-    public const string Version = "0.4.36-dev";
+    public const string Version = "0.4.37-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -58,6 +58,7 @@ public sealed class AppSettings
     public AppMode Mode { get; set; }
     public VisualSettings Visual { get; set; } = new();
     public int ContextTokens { get; set; } = QwenPlannerProfile.Context;
+    public string ReplyVoice { get; set; } = "";
     public EngineTuning Tuning { get; set; } = new();
     public bool UseRecommendedProfile { get; set; } = true;
     public string HardwareProfileId { get; set; } = "";

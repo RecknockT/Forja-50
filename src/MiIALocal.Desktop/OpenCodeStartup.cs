@@ -4,15 +4,27 @@ namespace MiIALocal.Desktop;
 
 internal static class OpenCodeStartup
 {
-    // Let the native Plan/Build request continue once the selected engine is ready.
+    internal const string ChatAppearance = """
+        (() => {
+            if (window !== window.top || location.hostname !== '127.0.0.1') return;
+            try {
+                localStorage.setItem('opencode-color-scheme', 'dark');
+                const settings = JSON.parse(localStorage.getItem('settings.v3') || '{}');
+                settings.general = { ...settings.general, showCustomAgents: false, agentVisibilityInitialized: true };
+                localStorage.setItem('settings.v3', JSON.stringify(settings));
+            } catch {}
+            document.addEventListener('DOMContentLoaded', () => {
+                const style = document.createElement('style');
+                style.textContent = '[data-component="prompt-agent-control"] { display: none !important; }';
+                document.head.append(style);
+            }, { once: true });
+        })();
+        """;
+
+    // Let the chat request continue once the selected engine is ready.
     internal const string Script = """
         (() => {
             if (window !== window.top || location.hostname !== '127.0.0.1' || !window.chrome?.webview) return;
-            try {
-                const settings = JSON.parse(localStorage.getItem('settings.v3') || '{}');
-                settings.general = { ...settings.general, showCustomAgents: true, agentVisibilityInitialized: true };
-                localStorage.setItem('settings.v3', JSON.stringify(settings));
-            } catch {}
             const bridge = window.chrome.webview;
             const pending = new Map();
             bridge.addEventListener('message', ({ data }) => {
@@ -34,6 +46,34 @@ internal static class OpenCodeStartup
                 return send(input, init);
             };
         })();
+        """;
+
+    internal static string InsertDictation(Uri page, string text) => $$"""
+        (() => {
+            if (location.href !== {{JsonSerializer.Serialize(page.AbsoluteUri)}}) return false;
+            const editor = document.querySelector('[data-component="prompt-input"][contenteditable="true"]');
+            if (!editor?.getClientRects().length || editor.classList.contains('font-mono!')) return false;
+            editor.focus();
+            const range = document.createRange();
+            range.selectNodeContents(editor);
+            range.collapse(false);
+            const selection = window.getSelection();
+            if (!selection) return false;
+            selection.removeAllRanges();
+            selection.addRange(range);
+            const prefix = editor.textContent?.trim() && !editor.innerText.match(/\s$/) ? ' ' : '';
+            return document.execCommand('insertText', false, prefix + {{JsonSerializer.Serialize(text)}});
+        })()
+        """;
+
+    internal static string FocusComposer(Uri page) => $$"""
+        (() => {
+            if (location.href !== {{JsonSerializer.Serialize(page.AbsoluteUri)}}) return false;
+            const editor = document.querySelector('[data-component="prompt-input"][contenteditable="true"]');
+            if (!editor?.getClientRects().length || editor.classList.contains('font-mono!')) return false;
+            editor.focus();
+            return document.activeElement === editor;
+        })()
         """;
 
     internal static bool TryRead(JsonElement message, out Guid id)

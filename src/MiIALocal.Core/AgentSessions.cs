@@ -7,6 +7,28 @@ namespace MiIALocal.Core;
 
 public sealed class AgentSessions(HttpClient client, RuntimeSupervisor runtime)
 {
+    public async Task<string?> LatestReplyAsync(string session, long since, CancellationToken ct)
+    {
+        using var messages = await GetAsync($"session/{Uri.EscapeDataString(session)}/message?limit=1", ct);
+        return CompletedReply(messages.RootElement, since);
+    }
+
+    public static string? CompletedReply(JsonElement messages, long since)
+    {
+        if (messages.GetArrayLength() == 0) return null;
+        var message = messages[messages.GetArrayLength() - 1];
+        var info = message.GetProperty("info");
+        if (info.GetProperty("role").GetString() != "assistant"
+            || !info.TryGetProperty("finish", out var finish) || finish.GetString() != "stop"
+            || !info.GetProperty("time").TryGetProperty("completed", out var completed)
+            || !completed.TryGetInt64(out var time) || time < since) return null;
+        var text = string.Join("\n", message.GetProperty("parts").EnumerateArray()
+            .Where(part => part.GetProperty("type").GetString() == "text"
+                && !(part.TryGetProperty("ignored", out var ignored) && ignored.ValueKind == JsonValueKind.True))
+            .Select(part => part.GetProperty("text").GetString())).Trim();
+        return text.Length > 0 ? text : null;
+    }
+
     public async Task<string> CreateAsync(string title, CancellationToken ct)
     {
         using var session = await PostAsync("session", new { title }, ct);

@@ -486,15 +486,31 @@ await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido di
     await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "approved-plan")), client);
     await new AgentSessions(client, runtime).ExecuteAsync("ses_approved", original, plan, CancellationToken.None);
 });
-await Test("Qwen4: Plan y Build comparten el modelo y 128K aplica su propio reparto de memoria", () =>
+await Test("Voz: leer solo texto final nuevo del asistente", () =>
+{
+    const string response = """
+        [{"info":{"role":"assistant","time":{"completed":100},"finish":"stop"},
+          "parts":[{"type":"reasoning","text":"interno"},{"type":"tool"},{"type":"text","text":"Listo."}]}]
+        """;
+    using var result = System.Text.Json.JsonDocument.Parse(response);
+    Assert(AgentSessions.CompletedReply(result.RootElement, 90) == "Listo.", "Solo debe leerse la respuesta visible.");
+    Assert(AgentSessions.CompletedReply(result.RootElement, 101) is null, "Se leyó un mensaje histórico.");
+    foreach (var input in new[] { "[]", response.Replace("assistant", "user"), response.Replace("stop", "tool-calls"), response.Replace("completed", "created") })
+    {
+        using var skipped = System.Text.Json.JsonDocument.Parse(input);
+        Assert(AgentSessions.CompletedReply(skipped.RootElement, 90) is null, "Se leyó un mensaje incompleto o ajeno.");
+    }
+    return Task.CompletedTask;
+});
+await Test("Qwen4: agente único y 128K con su propio reparto de memoria", () =>
 {
     using var config = System.Text.Json.JsonDocument.Parse(AgentConfiguration.Build(8080, "test", "plan.md",
-        QwenPlannerProfile.ExtendedContext, modelName: QwenPlannerProfile.ModelName, modelId: QwenPlannerProfile.ModelId, defaultPlan: true));
+        QwenPlannerProfile.ExtendedContext, modelName: QwenPlannerProfile.ModelName, modelId: QwenPlannerProfile.ModelId));
     Assert(config.RootElement.GetProperty("model").GetString() == "local/qwen4-planner"
-        && config.RootElement.GetProperty("default_agent").GetString() == "plan", "OpenCode debe abrir en Plan con Qwen4.");
+        && config.RootElement.GetProperty("default_agent").GetString() == "build", "OpenCode debe abrir el chat único con Qwen4.");
     var agents = config.RootElement.GetProperty("agent");
     Assert(!agents.GetProperty("build").TryGetProperty("model", out _) && !agents.GetProperty("plan").TryGetProperty("model", out _)
-        && agents.GetProperty("plan").GetProperty("permission").GetProperty("bash").GetString() == "deny", "Plan y Build deben compartir Qwen4 con permisos separados.");
+        && agents.GetProperty("plan").GetProperty("disable").GetBoolean(), "El selector no debe ofrecer Plan.");
     Assert(QwenPlannerProfile.MinimumFreeFor(QwenPlannerProfile.ExtendedContext) == 13312
         && QwenPlannerProfile.CpuExpertLayers(14361, QwenPlannerProfile.ExtendedContext) == 14, "128K debe usar su propio mínimo de VRAM.");
     var extendedArguments = QwenPlannerProfile.Arguments("model.gguf", 0, 8080, "test", 10, QwenPlannerProfile.ExtendedContext);
