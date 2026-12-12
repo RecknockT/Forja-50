@@ -46,8 +46,9 @@ public static class AgentConfiguration
             ["shell"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
             ["instructions"] = new[] { instructionFile },
             ["provider"] = new { local = new { npm = "@ai-sdk/openai-compatible", name = "Forja 50", options = new { baseURL = $"http://127.0.0.1:{modelPort}/v1", apiKey, timeout = 180000, chunkTimeout = 90000 }, models = new Dictionary<string, object> { [modelId] = model } } },
-            ["permission"] = planning ? plannerPermissions : (object)new { edit = "allow", external_directory = "ask", doom_loop = "ask", task = "deny", bash = new Dictionary<string, string> { ["*"] = "allow", ["git push*"] = "ask", ["git reset --hard*"] = "ask", ["git clean*"] = "ask", ["git branch -D*"] = "ask", ["Remove-Item*"] = "ask", ["rm *"] = "ask", ["del *"] = "ask", ["rmdir *"] = "ask" } },
-            ["compaction"] = new { auto = true, prune = true }, ["agent"] = new { build = new { temperature = tuning.AgentTemperature } }
+            ["permission"] = planning ? plannerPermissions : (object)new { external_directory = "ask", doom_loop = "ask", task = "deny", bash = new Dictionary<string, string> { ["*"] = "allow", ["git push*"] = "ask", ["git reset --hard*"] = "ask", ["git clean*"] = "ask", ["git branch -D*"] = "ask", ["Remove-Item*"] = "ask", ["rm *"] = "ask", ["del *"] = "ask", ["rmdir *"] = "ask" } },
+            ["compaction"] = new { auto = true, prune = true },
+            ["agent"] = new { build = new { temperature = tuning.AgentTemperature }, plan = new { permission = new { bash = "deny" } } }
         });
     }
     public const string Instructions = """

@@ -5,12 +5,12 @@ namespace MiIALocal.Core;
 public sealed record DownloadAsset(string Id, string Name, string Url, string Sha256, string FileName, long? Bytes = null);
 
 /// <summary>Motor con el que se atiende la inferencia. Cada modo usa su propio binario, modelo y argumentos.</summary>
-public enum EngineMode { KvMem, NInfer5080, Inkling }
+public enum EngineMode { KvMem, NInfer5080, Inkling, Qwen4 }
 public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
 {
-    public const string Version = "0.4.35-dev";
+    public const string Version = "0.4.36-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -33,6 +33,7 @@ public static class ReleaseProfile
     public static readonly DownloadAsset[] Components = [Engine, Agent, Git, Node];
     public static DownloadAsset[] ComponentsFor(EngineMode mode) => mode switch
     {
+        EngineMode.Qwen4 => [QwenPlannerProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
         EngineMode.Inkling => [InklingProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
         EngineMode.NInfer5080 => [NativeEngine, Agent, Git, Node],
         _ => Components
@@ -45,6 +46,7 @@ public static class ReleaseProfile
     }
     public static DownloadAsset ModelFor(EngineMode mode) => mode switch
     {
+        EngineMode.Qwen4 => QwenPlannerProfile.Model,
         EngineMode.Inkling => InklingProfile.Model,
         EngineMode.NInfer5080 => NinferModel,
         _ => Model
@@ -55,7 +57,7 @@ public sealed class AppSettings
 {
     public AppMode Mode { get; set; }
     public VisualSettings Visual { get; set; } = new();
-    public int ContextTokens { get; set; } = ReleaseProfile.Context;
+    public int ContextTokens { get; set; } = QwenPlannerProfile.Context;
     public EngineTuning Tuning { get; set; } = new();
     public bool UseRecommendedProfile { get; set; } = true;
     public string HardwareProfileId { get; set; } = "";
@@ -63,7 +65,7 @@ public sealed class AppSettings
     public string ModelDirectory { get; set; } = "models";
     public string ImportedModel { get; set; } = "";
     public bool LicenseAccepted { get; set; }
-    public EngineMode EngineMode { get; set; } = EngineMode.Inkling;
+    public EngineMode EngineMode { get; set; } = EngineMode.Qwen4;
     public bool UseRecommendedEngine { get; set; } = true;
     public string ImportedInklingModel { get; set; } = "";
     public NativeEngineTuning NativeTuning { get; set; } = new();
@@ -146,10 +148,9 @@ public sealed class AppPaths
                     && JsonSerializer.Serialize(settings.NativeTuning) == JsonSerializer.Serialize(new NativeEngineTuning());
             if (!Enum.IsDefined(settings.EngineMode)) throw new InvalidDataException("Motor desconocido.");
             if (settings.EngineMode == EngineMode.NInfer5080)
-            {
-                if (settings.ContextTokens is not (65536 or 131072)) settings.ContextTokens = Ninfer5080Profile.DefaultContext;
-                settings.NativeTuning.Validate(settings.ContextTokens);
-            }
+                GpuProfiles.MigrateNinfer(settings);
+            else if (settings.EngineMode == EngineMode.Qwen4)
+            { if (!QwenPlannerProfile.Contexts.Contains(settings.ContextTokens)) settings.ContextTokens = QwenPlannerProfile.Context; }
             else if (settings.EngineMode == EngineMode.Inkling)
             {
                 if (!InklingProfile.Contexts.Contains(settings.ContextTokens)) settings.ContextTokens = InklingProfile.Context;
@@ -174,12 +175,14 @@ public sealed class AppPaths
     public string NinferModelPath(AppSettings settings) => string.IsNullOrWhiteSpace(settings.ImportedNinferModel) ? Path.Combine(ModelDirectoryPath(settings), ReleaseProfile.NinferModel.FileName) : Path.GetFullPath(settings.ImportedNinferModel, Root);
     public string ActiveModelPath(AppSettings settings) => settings.EngineMode switch
     {
+        EngineMode.Qwen4 => QwenPlannerProfile.ModelPath(this, settings, QwenPlannerProfile.Model),
         EngineMode.Inkling => string.IsNullOrWhiteSpace(settings.ImportedInklingModel) ? Path.Combine(ModelDirectoryPath(settings), InklingProfile.Model.FileName) : Path.GetFullPath(settings.ImportedInklingModel, Root),
         EngineMode.NInfer5080 => NinferModelPath(settings),
         _ => ModelPath(settings)
     };
     public string ImportedModelPath(AppSettings settings) => settings.EngineMode switch
     {
+        EngineMode.Qwen4 => "",
         EngineMode.Inkling => settings.ImportedInklingModel,
         EngineMode.NInfer5080 => settings.ImportedNinferModel,
         _ => settings.ImportedModel

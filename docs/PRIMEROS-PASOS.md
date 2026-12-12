@@ -4,7 +4,7 @@ Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio
 
 1. Instalá el Setup, o extraé el ZIP portable y ejecutá `app\Forja 50.exe`. No hace falta instalar CUDA ni compiladores.
 2. Revisá la placa detectada. El modo nativo selecciona 64K y prefill 896 en la 5080, o 512 en la 5070 Ti. La 3090 selecciona KVMem para RTX 30, contexto 128K y prefill 512; su prueba física sigue pendiente. La configuración activa aparece en el panel izquierdo.
-3. Elegí dónde guardar el modelo. En RTX 5070 Ti y RTX 5080, Inkling 2 Mini y su borrador DSpark ocupan 11,93 GB. Qwen nativo (16,5 GB) sigue disponible en el selector. En la RTX 3090, Qwen Swift (12,8 GB) usa KVMem. Reservá el espacio que indique Forja para el modelo, el motor y las herramientas.
+3. Elegí dónde guardar el modelo. En RTX 5070 Ti y RTX 5080, Qwen4 es el perfil predeterminado y sus dos archivos ocupan 37,3 GB. Inkling 2 Mini con DSpark (11,93 GB) sigue disponible en el selector. En la RTX 3090, Qwen Swift (12,8 GB) usa KVMem. Reservá el espacio que indique Forja para el modelo, el motor y las herramientas.
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
 6. Elegí la carpeta de tu repositorio local con **Elegir proyecto**. No se copia tu repositorio.
@@ -31,21 +31,19 @@ Esto no cambia el autor/correo de los commits ni las claves SSH. Los repositorio
 
 ## Si venís de una versión anterior
 
-En RTX 50, el perfil automático de Qwen nativo a 64K pasa a Inkling. Los perfiles personalizados y KVMem conservan su selección. Para cambiar de modelo, detené la IA, elegí el perfil, revisá sus licencias y pulsá **Preparar IA**. Forja conserva los archivos ya descargados.
+En RTX 50, el perfil automático pasa a Qwen4. Los perfiles personalizados y KVMem conservan su selección. Para cambiar de modelo, detené la IA, elegí el perfil, revisá sus licencias y pulsá **Preparar IA**. Forja conserva los archivos ya descargados.
 
 Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.304 tokens, mínimo provisional de 14.750 MiB libres) o **128K** (131.072 tokens, mínimo de 15.150 MiB libres). Ambas opciones son experimentales, usan caché Q8 para K y Q4 para V, y comparten los archivos de 64K. La validación física en RTX 5070 Ti sigue pendiente.
 
 ### Plan y Build en OpenCode
 
-En una RTX 50, podés marcar **Descargar también Qwen4 para Plan (32 GB)** antes de pulsar **Preparar IA**. Si lo dejás pendiente, Forja ofrece descargarlo junto con su motor portable al enviar el primer pedido en Plan.
+Pulsá **Preparar IA** para descargar el modelo seleccionado. Con **Abrir OpenCode** podés abrir el chat sin cargar los pesos. Qwen4 abre en **Plan** por defecto. Después de revisar el plan, cambiá a **Build** y pedile que lo ejecute en el mismo chat. Ambos modos usan Qwen4. Si elegís el perfil Inkling, ambos modos usan Inkling.
 
-Pulsá **Abrir OpenCode** para abrir el chat sin cargar un modelo. OpenCode abre los chats nuevos en **Plan** de forma predeterminada y muestra **Qwen4 · planificación** junto al selector. Al enviar el pedido, Qwen4 inspecciona el proyecto en solo lectura a 96K. Para adjuntar contexto al pedido, indicá los archivos por su ruta dentro del proyecto.
+Qwen4 usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
 
-Si el chat ya tiene historial, Qwen4 recibe los mensajes recientes, extractos de comandos o errores y el último plan aprobado si existe. Podés editar el nuevo plan antes de elegir **Aprobar y ejecutar con Inkling**. Forja carga Inkling y envía el plan al mismo chat. Si descartás el plan, el chat sigue disponible con los modelos detenidos. Elegí **Build** y enviá un pedido para cargar Inkling directamente.
+En una RTX 5080 con video en el navegador, la prueba de 128K procesó 126.291 tokens de entrada, recuperó la marca de prueba y mantuvo 1.176 MiB de VRAM libre como mínimo. El pico de RAM física del motor fue de 14.654 MiB. La validación física en RTX 5070 Ti sigue pendiente.
 
-En la RTX 5080 se probó Qwen4 UD-IQ4_XS con 18 capas de expertos en RAM, tabla de embeddings leída bajo demanda desde SSD, Flash Attention y caché Q8/Q8. El perfil pide 14.000 MiB de VRAM libre para iniciar y recomienda 24.500 MiB de RAM disponible. En la prueba de planificación a 96K se registraron 176 MiB de RAM disponible en el momento de mayor presión. La validación física en RTX 5070 Ti sigue pendiente.
-
-El modelo de Todd y Swift son archivos diferentes: un parcial de Swift no puede reutilizarse como parte del modelo de Todd. Forja conserva cada uno por separado. Los parciales del mismo modelo sí se pueden retomar desde versiones anteriores del descargador.
+Si usabas Qwen 27B con NInfer nativo, la aplicación pasa a Qwen4 a 96K y vuelve a pedirte que revises su licencia. Los archivos anteriores se conservan y podés administrar su espacio desde Forja.
 
 Si la descarga actual está trabada, pulsá Cancelar o Pausar y esperá a que se detenga antes de actualizar. Después usá **Buscar actualizaciones**. El actualizador verifica el paquete antes de abrir el instalador; en portable descarga el ZIP y explica cómo conservar `datos`.
 

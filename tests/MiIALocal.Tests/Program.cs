@@ -258,7 +258,8 @@ await Test("Ajustes inválidos: recuperar inicio y conservar la copia anterior",
     {
         var paths = new AppPaths(Path.Combine(root, Guid.NewGuid().ToString("N"))); File.WriteAllText(paths.SettingsFile, invalid);
         var settings = paths.LoadSettings(); var backups = Directory.GetFiles(paths.Root, "settings.invalid-*.json");
-        Assert(settings.ContextTokens == 65536 && settings.Tuning.HistoryTokens == 24576 && !settings.LicenseAccepted, "No se restauró un perfil válido.");
+        Assert(settings.EngineMode == EngineMode.Qwen4 && settings.ContextTokens == QwenPlannerProfile.Context
+            && settings.Tuning.HistoryTokens == 24576 && !settings.LicenseAccepted, "No se restauró un perfil válido.");
         Assert(backups.Length == 1 && File.ReadAllText(backups[0]) == invalid && paths.SettingsRecoveryMessage is not null, "No se conservó o informó la configuración anterior.");
     }
     return Task.CompletedTask;
@@ -313,10 +314,10 @@ await Test("Contexto 64K: agente y motor coinciden sin duplicar presupuesto GPU"
     Assert(Value("--kvmem-budget") == "24576" && Value("--kvmem-gen-reserve") == "8192", "Se aumentó el presupuesto GPU sin prueba física.");
     await Throws<InvalidDataException>(() => { ContextProfile.For(262144); return Task.CompletedTask; });
 });
-await Test("Ajustes nuevos usan 64K y se conserva la alternativa 32K", () =>
+await Test("Ajustes nuevos usan Qwen4 a 96K y KVMem conserva la alternativa 32K", () =>
 {
     var settings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"LastProject\":\"\"}")!;
-    Assert(settings.ContextTokens == 65536, "Los ajustes nuevos no usan 64K.");
+    Assert(settings.EngineMode == EngineMode.Qwen4 && settings.ContextTokens == 98304, "Los ajustes nuevos deben usar Qwen4 a 96K.");
     settings.ContextTokens = 32768;
     Assert(ContextProfile.For(settings.ContextTokens).HostCacheMiB == 2048, "Se perdió la alternativa de 32K.");
     return Task.CompletedTask;
@@ -388,14 +389,17 @@ if (OperatingSystem.IsWindows())
         Assert((await File.ReadAllTextAsync(Path.Combine(root, "early.out.log"))).Contains("Revisión correcta"), "Se dañaron los caracteres.");
     });
 }
-await Test("Inkling: perfil automático RTX 50, migración y selección explícita", () =>
+await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contextos", () =>
 {
     var paths = new AppPaths(Path.Combine(root, "inkling-profile"));
     var rtx5080 = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16303, 15000, "fixture");
     var rtx5070Ti = rtx5080 with { Name = "NVIDIA GeForce RTX 5070 Ti" };
     var settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5070Ti);
-    Assert(settings.EngineMode == EngineMode.Inkling && settings.ContextTokens == InklingProfile.Context, "La 5070 Ti debe iniciar con Inkling a 64K.");
+    Assert(settings.EngineMode == EngineMode.Qwen4 && settings.ContextTokens == QwenPlannerProfile.Context, "La 5070 Ti debe iniciar con Qwen4 a 96K.");
+    settings.EngineMode = EngineMode.Inkling;
+    settings.ContextTokens = InklingProfile.Context;
+    settings.UseRecommendedEngine = false;
     Assert(GpuProfiles.MinimumFreeMiB(settings, rtx5070Ti) == 14250, "Cambió el mínimo de Inkling a 64K.");
     Assert(InklingProfile.Contexts.SequenceEqual(new[] { 65536, 98304, 131072 }), "El selector de Inkling debe ofrecer tres contextos.");
     foreach (var (context, minimumFree) in new[] { (98304, 14750), (131072, 15150) })
@@ -420,21 +424,21 @@ await Test("Inkling: perfil automático RTX 50, migración y selección explíci
         """);
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
-    Assert(settings.EngineMode == EngineMode.Inkling && !settings.LicenseAccepted, "El perfil automático anterior debe migrar y pedir aceptación de Inkling.");
+    Assert(settings.EngineMode == EngineMode.Qwen4 && !settings.LicenseAccepted, "El perfil automático anterior debe migrar y pedir aceptación de Qwen4.");
 
     settings.EngineMode = EngineMode.NInfer5080;
     settings.UseRecommendedEngine = false;
     paths.SaveSettings(settings);
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
-    Assert(settings.EngineMode == EngineMode.NInfer5080, "Elegir Qwen debe persistir al volver a detectar la placa.");
+    Assert(settings.EngineMode == EngineMode.Qwen4, "La selección manual de NInfer también debe migrar a Qwen4.");
 
     AppPaths.AtomicWrite(paths.SettingsFile, """
         {"EngineMode":1,"UseRecommendedProfile":true,"ContextTokens":65536,"ImportedNinferModel":"custom.ninfer"}
         """);
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
-    Assert(settings.EngineMode == EngineMode.NInfer5080 && settings.ImportedNinferModel == "custom.ninfer", "Una instalación con modelo importado debe conservar Qwen.");
+    Assert(settings.EngineMode == EngineMode.Qwen4 && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
     return Task.CompletedTask;
 });
 await Test("Replanificación: identifica el chat del proyecto y conserva evidencia legible", () =>
@@ -482,18 +486,28 @@ await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido di
     await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "approved-plan")), client);
     await new AgentSessions(client, runtime).ExecuteAsync("ses_approved", original, plan, CancellationToken.None);
 });
-await Test("Plan híbrido: Qwen4 en modo lectura con contexto de 96K y expertos en RAM", () =>
+await Test("Qwen4: Plan y Build comparten el modelo y 128K aplica su propio reparto de memoria", () =>
 {
     using var config = System.Text.Json.JsonDocument.Parse(AgentConfiguration.Build(8080, "test", "plan.md",
-        QwenPlannerProfile.Context, modelName: QwenPlannerProfile.ModelName, modelId: QwenPlannerProfile.ModelId, planning: true));
-    Assert(config.RootElement.GetProperty("model").GetString() == "local/qwen4-planner", "El plan debe usar Qwen4.");
-    var permissions = config.RootElement.GetProperty("permission");
-    Assert(permissions.GetProperty("*").GetString() == "deny" && permissions.GetProperty("read").GetString() == "allow"
-        && !permissions.TryGetProperty("edit", out _) && !permissions.TryGetProperty("bash", out _), "El planificador solo puede inspeccionar el repo.");
-    var arguments = QwenPlannerProfile.Arguments("model.gguf", 0, 8080, "test");
+        QwenPlannerProfile.ExtendedContext, modelName: QwenPlannerProfile.ModelName, modelId: QwenPlannerProfile.ModelId, defaultPlan: true));
+    Assert(config.RootElement.GetProperty("model").GetString() == "local/qwen4-planner"
+        && config.RootElement.GetProperty("default_agent").GetString() == "plan", "OpenCode debe abrir en Plan con Qwen4.");
+    var agents = config.RootElement.GetProperty("agent");
+    Assert(!agents.GetProperty("build").TryGetProperty("model", out _) && !agents.GetProperty("plan").TryGetProperty("model", out _)
+        && agents.GetProperty("plan").GetProperty("permission").GetProperty("bash").GetString() == "deny", "Plan y Build deben compartir Qwen4 con permisos separados.");
+    Assert(QwenPlannerProfile.MinimumFreeFor(QwenPlannerProfile.ExtendedContext) == 13312
+        && QwenPlannerProfile.CpuExpertLayers(14361, QwenPlannerProfile.ExtendedContext) == 14, "128K debe usar su propio mínimo de VRAM.");
+    var extendedArguments = QwenPlannerProfile.Arguments("model.gguf", 0, 8080, "test", 10, QwenPlannerProfile.ExtendedContext);
+    Assert(extendedArguments[Array.IndexOf(extendedArguments, "-c") + 1] == "131072", "128K debe llegar al motor.");
+    var arguments = QwenPlannerProfile.Arguments("model.gguf", 0, 8080, "test",
+        QwenPlannerProfile.CpuExpertLayers(QwenPlannerProfile.PreferredFreeMiB));
     Assert(arguments[Array.IndexOf(arguments, "-c") + 1] == "98304"
-        && arguments[Array.IndexOf(arguments, "--n-cpu-moe") + 1] == "18", "El reparto probado debe llegar al motor.");
-    return Task.CompletedTask;
+        && arguments[Array.IndexOf(arguments, "--n-cpu-moe") + 1] == "10", "Con margen suficiente, el reparto probado debe llegar al motor.");
+    Assert(QwenPlannerProfile.CpuExpertLayers(QwenPlannerProfile.PreferredFreeMiB - 1) == 14
+        && QwenPlannerProfile.CpuExpertLayers(QwenPlannerProfile.MinimumFreeMiB) == 14, "El perfil con menos VRAM debe mover expertos a RAM.");
+    try { QwenPlannerProfile.CpuExpertLayers(QwenPlannerProfile.MinimumFreeMiB - 1); }
+    catch (InvalidOperationException) { return Task.CompletedTask; }
+    throw new Exception("Debe rechazar el arranque si no queda margen para otras aplicaciones.");
 });
 await Test("NInfer-5080: artefacto oficial fijado y componentes por modo", () =>
 {
@@ -526,7 +540,7 @@ await Test("NInfer-5080: modelo y motor siguen la carpeta de datos", () =>
     Assert(paths.ModelPath(new AppSettings()) == Path.Combine(paths.ModelDirectoryPath(new AppSettings()), ReleaseProfile.Model.FileName) && !paths.HasNinferEngine(new AppSettings()), "El modo Forja dejó de usar su modelo o declaró un motor importado.");
     return Task.CompletedTask;
 });
-await Test("NInfer-5080: motor automático e importación opcional", async () =>
+await Test("NInfer-5080 retirado: no preparar el motor ni sus pesos", async () =>
 {
     var paths = new AppPaths(Path.Combine(root, "ninfer-prep"));
     var settings = new AppSettings { EngineMode = EngineMode.NInfer5080 };
@@ -537,10 +551,10 @@ await Test("NInfer-5080: motor automático e importación opcional", async () =>
     Assert(!provisioner.IsPrepared(settings), "Se declaró preparado sin el motor ninfer-serve.");
     var managedEngine = paths.NinferEngineExe(settings);
     Directory.CreateDirectory(Path.GetDirectoryName(managedEngine)!); await File.WriteAllTextAsync(managedEngine, "x");
-    Assert(provisioner.IsPrepared(settings) && managedEngine == Path.Combine(paths.Runtime, "ninfer5080", "ninfer-serve.exe"), "No se reconoció el motor administrado.");
+    Assert(!provisioner.IsPrepared(settings), "El motor administrado retirado no debe aparecer listo.");
     var engine = Path.Combine(paths.Root, "ninfer-serve.exe"); await File.WriteAllTextAsync(engine, "x"); settings.NinferEnginePath = engine;
-    Assert(provisioner.IsPrepared(settings), "No se reconoció el motor importado con el artefacto presente.");
-    await Throws<InvalidOperationException>(() => provisioner.PrepareAsync(new AppSettings { EngineMode = EngineMode.NInfer5080, LicenseAccepted = true, NinferEnginePath = Path.Combine(paths.Root, "missing.exe") }, null, default));
+    Assert(!provisioner.IsPrepared(settings), "Un motor importado tampoco debe reactivar el perfil retirado.");
+    await Throws<InvalidDataException>(() => provisioner.PrepareAsync(settings, null, default));
 });
 await Test("NInfer-5080: agente 128K y aviso en la 5070 Ti", () =>
 {
@@ -551,15 +565,16 @@ await Test("NInfer-5080: agente 128K y aviso en la 5070 Ti", () =>
     Assert(Ninfer5080Profile.Contexts is [65536, 131072], "Los contextos admitidos del modo cambiaron.");
     return Task.CompletedTask;
 });
-await Test("NInfer-5080: conservar 128K y normalizar contexto no admitido", () =>
+await Test("NInfer-5080 retirado: migrar ajustes a Qwen4 a 96K", () =>
 {
     var paths = new AppPaths(Path.Combine(root, "ninfer-settings"));
-    paths.SaveSettings(new AppSettings { EngineMode = EngineMode.NInfer5080, ContextTokens = 131072 });
+    paths.SaveSettings(new AppSettings { EngineMode = EngineMode.NInfer5080, ContextTokens = 131072, LicenseAccepted = true });
     var loaded = paths.LoadSettings();
-    Assert(loaded.EngineMode == EngineMode.NInfer5080 && loaded.ContextTokens == 131072 && paths.SettingsRecoveryMessage is null, "Se descartó un 128K válido del modo NInfer-5080.");
+    Assert(loaded.EngineMode == EngineMode.Qwen4 && loaded.ContextTokens == 98304 && !loaded.LicenseAccepted
+        && paths.SettingsRecoveryMessage is null, "La migración debe elegir Qwen4 a 96K y pedir aceptar su licencia.");
     File.WriteAllText(paths.SettingsFile, "{\"EngineMode\":1,\"ContextTokens\":90000}");
     var normalized = paths.LoadSettings();
-    Assert(normalized.EngineMode == EngineMode.NInfer5080 && normalized.ContextTokens == 65536, "No se normalizó un contexto no admitido del modo NInfer-5080.");
+    Assert(normalized.EngineMode == EngineMode.Qwen4 && normalized.ContextTokens == 98304, "El contexto anterior no debe afectar la migración.");
     return Task.CompletedTask;
 });
 await Test("Nativo: detectar GPU, diferenciar perfiles y conservar ajustes manuales", async () =>

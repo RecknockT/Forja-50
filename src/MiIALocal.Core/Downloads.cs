@@ -329,9 +329,9 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             && (GitHubConnection.SavedAccount(paths) is null || File.Exists(paths.GitHubCredentialExe))
             && (settings.EngineMode switch
             {
+                EngineMode.Qwen4 => QwenPlannerProfile.IsPrepared(paths, settings),
                 EngineMode.Inkling => File.Exists(paths.InklingEngineExe) && File.Exists(paths.InklingDraftPath(settings))
                     && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file))),
-                EngineMode.NInfer5080 => paths.HasNinferEngine(settings),
                 _ => File.Exists(paths.KvMemEngineExe(settings))
             });
     }
@@ -339,8 +339,7 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
     {
         GpuProfiles.ValidateBackend(settings);
         if (!settings.LicenseAccepted) throw new InvalidOperationException("Revisá las licencias y confirmá su aceptación antes de descargar.");
-        if (settings.EngineMode == EngineMode.NInfer5080 && !string.IsNullOrWhiteSpace(settings.NinferEnginePath) && !paths.HasNinferEngine(settings)) throw new InvalidOperationException("No se encuentra el motor importado. Elegí un archivo válido o restaurá el motor automático.");
-        await PrepareComponentsAsync(ReleaseProfile.ComponentsFor(settings).Where(asset => asset != ReleaseProfile.NativeEngine || string.IsNullOrWhiteSpace(settings.NinferEnginePath)), progress, ct);
+        await PrepareComponentsAsync(ReleaseProfile.ComponentsFor(settings), progress, ct);
         if (GitHubConnection.SavedAccount(paths) is not null) await PrepareComponentsAsync([ReleaseProfile.GitHubCredentialManager], progress, ct);
         progress?.Report(new("Comprobando el modelo"));
         var modelAsset = ReleaseProfile.ModelFor(settings.EngineMode);
@@ -351,20 +350,11 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         else await downloader.DownloadAsync(modelAsset, paths.ActiveModelPath(settings), progress, ct);
         if (settings.EngineMode == EngineMode.Inkling)
             await downloader.DownloadAsync(InklingProfile.Draft, paths.InklingDraftPath(settings), progress, ct);
+        if (settings.EngineMode == EngineMode.Qwen4)
+            await downloader.DownloadAsync(QwenPlannerProfile.Embeddings, QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), progress, ct);
         paths.SaveSettings(settings);
     }
     public Task PrepareGitHubAsync(IProgress<PreparationProgress>? progress, CancellationToken ct) => PrepareComponentsAsync([ReleaseProfile.Git, ReleaseProfile.GitHubCredentialManager], progress, ct);
-    public async Task PreparePlannerAsync(AppSettings settings, IProgress<PreparationProgress>? progress, CancellationToken ct)
-    {
-        var assets = new[] { QwenPlannerProfile.Model, QwenPlannerProfile.Embeddings };
-        var drive = new DriveInfo(Path.GetPathRoot(paths.ModelDirectoryPath(settings))!);
-        var remaining = assets.Sum(asset => asset.Bytes!.Value
-            - VerifiedDownloader.PersistedBytes(asset, QwenPlannerProfile.ModelPath(paths, settings, asset)));
-        if (drive.AvailableFreeSpace < remaining) throw new IOException("No hay suficiente espacio para los pesos de Qwen4.");
-        await PrepareComponentsAsync([QwenPlannerProfile.Engine, InklingProfile.Cuda], progress, ct);
-        foreach (var asset in assets)
-            await downloader.DownloadAsync(asset, QwenPlannerProfile.ModelPath(paths, settings, asset), progress, ct);
-    }
     private async Task PrepareComponentsAsync(IEnumerable<DownloadAsset> assets, IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
         foreach (var asset in assets)

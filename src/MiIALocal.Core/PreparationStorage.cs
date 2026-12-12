@@ -8,7 +8,14 @@ public static class PreparationStorage
         {
             [Path.GetPathRoot(paths.Root)!] = 4_000_000_000
         };
-        if (settings.EngineMode == EngineMode.Inkling)
+        if (settings.EngineMode == EngineMode.Qwen4)
+        {
+            var drive = Path.GetPathRoot(paths.ModelDirectoryPath(settings))!;
+            var remaining = new[] { QwenPlannerProfile.Model, QwenPlannerProfile.Embeddings }.Sum(asset =>
+                asset.Bytes!.Value - VerifiedDownloader.PersistedBytes(asset, QwenPlannerProfile.ModelPath(paths, settings, asset)));
+            result[drive] = result.GetValueOrDefault(drive) + remaining + 1_000_000_000;
+        }
+        else if (settings.EngineMode == EngineMode.Inkling)
         {
             var drive = Path.GetPathRoot(paths.ModelDirectoryPath(settings))!;
             var remaining = InklingProfile.Draft.Bytes!.Value - VerifiedDownloader.PersistedBytes(InklingProfile.Draft, paths.InklingDraftPath(settings));

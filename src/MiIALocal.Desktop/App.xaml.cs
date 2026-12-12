@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows;
 using MiIALocal.Core;
 
@@ -64,15 +65,13 @@ public partial class App : Application
             catch (Exception error) { MessageBox.Show("No se pudo abrir la limpieza. Los datos se conservan.\n\n" + error.Message, "Forja 50"); Shutdown(2); }
             return;
         }
-        if (Arguments.Contains("--configure-native"))
+        if (Arguments.Contains("--migrate-settings"))
         {
             var settings = data.LoadSettings();
-            if (File.Exists(data.SettingsFile)) File.Copy(data.SettingsFile, data.SettingsFile + ".before-native-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".json", true);
-            settings.EngineMode = EngineMode.NInfer5080; settings.ContextTokens = 65536; settings.UseRecommendedEngine = false;
-            settings.NinferEnginePath = "";
-            settings.NinferVision = false; settings.NativeTuning = new(); settings.LicenseAccepted = false;
+            if (File.Exists(data.SettingsFile)) File.Copy(data.SettingsFile, data.SettingsFile + ".before-migration-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".json", true);
             data.SaveSettings(settings);
-            if (Argument("--configuration-result") is { } report) AppPaths.AtomicWrite(report, "{\"configured\":true,\"engine\":\"NInfer5080\",\"context\":65536,\"vision\":false,\"gpuStarted\":false}");
+            if (Argument("--configuration-result") is { } report)
+                AppPaths.AtomicWrite(report, JsonSerializer.Serialize(new { configured = true, engine = settings.EngineMode.ToString(), context = settings.ContextTokens, gpuStarted = false }));
             Shutdown(); return;
         }
         DispatcherUnhandledException += (_, error) =>

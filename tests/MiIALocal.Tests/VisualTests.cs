@@ -366,7 +366,9 @@ static class VisualTests
             assert(settings.Mode == AppMode.Programming && settings.Visual.Width == 2048, "La migración alteró el modo inicial.");
             settings.Mode = AppMode.Visual; settings.Visual.IncludeAnimation = true; paths.SaveSettings(settings);
             var loaded = paths.LoadSettings();
-            assert(loaded.Mode == AppMode.Visual && loaded.ContextTokens == 65536 && loaded.LastProject == settings.LastProject && loaded.Visual.IncludeAnimation, "Se mezclaron ajustes de los modos.");
+            assert(loaded.Mode == AppMode.Visual && loaded.EngineMode == EngineMode.Qwen4
+                && loaded.ContextTokens == QwenPlannerProfile.Context && loaded.LastProject == settings.LastProject
+                && loaded.Visual.IncludeAnimation, "Se mezclaron ajustes de los modos.");
             return Task.CompletedTask;
         });
         await test("Visual: catálogo completo fijado, animación opcional y sin Qwen/OpenCode", () =>

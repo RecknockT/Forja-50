@@ -23,15 +23,11 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     public Task<string> StartAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct) =>
         StartCoreAsync(settings, gpu, selectedProject, false, ct);
 
-    public Task<string> StartPlannerAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct) =>
+    public static bool LoadsOnDemand(EngineMode mode) => mode is EngineMode.Qwen4 or EngineMode.Inkling;
+
+    public Task<string> OpenChatAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct) =>
         StartCoreAsync(settings, gpu, selectedProject, true, ct);
-
-    public Task<string> OpenInklingChatAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct) =>
-        settings.EngineMode == EngineMode.Inkling
-            ? StartCoreAsync(settings, gpu, selectedProject, false, ct, deferModel: true)
-            : throw new InvalidOperationException("La carga bajo demanda requiere Inkling.");
-
-    private async Task<string> StartCoreAsync(AppSettings settings, GpuInfo gpu, string selectedProject, bool planning, CancellationToken ct, bool deferModel = false)
+    private async Task<string> StartCoreAsync(AppSettings settings, GpuInfo gpu, string selectedProject, bool deferModel, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         var reuseAgent = false;
@@ -40,27 +36,22 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var preset = GpuProfiles.For(gpu);
             if (settings.HardwareProfileId != preset.Id) throw new InvalidOperationException("La placa cambió. Volvé a comprobar el equipo y preparar su motor antes de iniciar.");
             GpuProfiles.ValidateBackend(settings);
-            if (planning && (settings.EngineMode != EngineMode.Inkling || gpu.IsRtx3090))
-                throw new InvalidOperationException("El modo híbrido requiere Inkling en una RTX 50 compatible.");
-            if (planning && !QwenPlannerProfile.IsPrepared(paths, settings))
-                throw new InvalidOperationException("Primero prepará Qwen4 para planificación.");
+            var qwen4 = settings.EngineMode == EngineMode.Qwen4;
             var inkling = settings.EngineMode == EngineMode.Inkling;
-            var ninfer5080 = settings.EngineMode == EngineMode.NInfer5080;
-            if (ninfer5080) settings.NativeTuning.Validate(settings.ContextTokens);
-            else if (!inkling) { _ = ContextProfile.For(settings.ContextTokens); settings.Tuning.Validate(settings.ContextTokens); }
-            var engineExe = planning ? QwenPlannerProfile.EnginePath(paths) : inkling ? paths.InklingEngineExe : ninfer5080 ? paths.NinferEngineExe(settings) : paths.KvMemEngineExe(settings);
-            var draftPath = inkling && !planning ? paths.InklingDraftPath(settings) : "";
-            var modelAsset = planning ? QwenPlannerProfile.Model : ReleaseProfile.ModelFor(settings.EngineMode);
-            var modelPath = planning ? QwenPlannerProfile.ModelPath(paths, settings, modelAsset) : paths.ActiveModelPath(settings);
-            var context = planning ? QwenPlannerProfile.Context : settings.ContextTokens;
+            if (!inkling && !qwen4) { _ = ContextProfile.For(settings.ContextTokens); settings.Tuning.Validate(settings.ContextTokens); }
+            var engineExe = qwen4 ? QwenPlannerProfile.EnginePath(paths) : inkling ? paths.InklingEngineExe : paths.KvMemEngineExe(settings);
+            var draftPath = inkling ? paths.InklingDraftPath(settings) : "";
+            var modelAsset = ReleaseProfile.ModelFor(settings.EngineMode);
+            var modelPath = paths.ActiveModelPath(settings);
+            var context = settings.ContextTokens;
             var profileKey = string.Join(':', settings.EngineMode, settings.ContextTokens, gpu.Index, modelPath, engineExe,
-                inkling ? draftPath : ninfer5080 ? Ninfer5080Profile.Signature(settings.ContextTokens, settings.NinferVision) + System.Text.Json.JsonSerializer.Serialize(settings.NativeTuning) : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
+                inkling ? draftPath : qwen4 ? "" : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
             selectedProject = Path.GetFullPath(selectedProject);
             if (!Directory.Exists(selectedProject)) throw new DirectoryNotFoundException("Elegí una carpeta de proyecto válida.");
             reuseAgent = State == RuntimeState.Ready && agentProfile == profileKey && project == selectedProject && agent is { HasExited: false };
             if (reuseAgent && (deferModel || ModelReady)) return AgentConfiguration.ProjectUrl(AgentPort, project);
             if (!new Provisioner(paths, new VerifiedDownloader(client)).IsPrepared(settings)) throw new InvalidOperationException("Primero prepará la IA o importá tu modelo descargado.");
-            SetState(RuntimeState.Loading, deferModel ? "Abriendo OpenCode..." : $"Cargando {(planning ? "Qwen4" : inkling ? "Inkling" : "Qwen")} en tu placa...");
+            SetState(RuntimeState.Loading, deferModel ? "Abriendo OpenCode..." : $"Cargando {(qwen4 ? "Qwen4" : inkling ? "Inkling" : "Qwen")} en tu placa...");
             if (!reuseAgent && agent is not null) { await agent.DisposeAsync(); agent = null; }
             if (model is not null && loadedProfile != profileKey) { await model.DisposeAsync(); model = null; }
             if (!reuseAgent && !ModelReady)
@@ -72,62 +63,63 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             {
                 if (model is not null) { await model.DisposeAsync(); model = null; }
                 if (!await VerifiedDownloader.MatchesAsync(modelPath, modelAsset, ct)) throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
-                if (planning && !await VerifiedDownloader.MatchesAsync(QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
+                if (qwen4 && !await VerifiedDownloader.MatchesAsync(QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
                     throw new InvalidDataException("Los embeddings de Qwen4 no coinciden con esta versión.");
-                if (inkling && !planning && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
+                if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
                     throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
+                var cpuExperts = qwen4
+                    ? QwenPlannerProfile.CpuExpertLayers((await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB, context)
+                    : 0;
                 var modelLog = NewLog("modelo");
                 model = settings.EngineMode switch
                 {
-                    EngineMode.Inkling => OwnedProcess.Start(engineExe, planning
-                        ? QwenPlannerProfile.Arguments(modelPath, gpu.Index, ModelPort, modelKey)
+                    EngineMode.Qwen4 or EngineMode.Inkling => OwnedProcess.Start(engineExe, qwen4
+                        ? QwenPlannerProfile.Arguments(modelPath, gpu.Index, ModelPort, modelKey, cpuExperts, context)
                         : InklingProfile.Arguments(modelPath, draftPath, gpu.Index, ModelPort, modelKey, context),
                         Path.GetDirectoryName(engineExe)!, modelLog, new Dictionary<string, string>
                         {
                             ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")
                         }),
-                    EngineMode.NInfer5080 => OwnedProcess.Start(engineExe,
-                        Ninfer5080Arguments(modelPath, ModelPort, modelKey, settings.ContextTokens, settings.NinferVision, gpu.Index, Ninfer5080Profile.For(gpu).PrefillChunk, settings.NativeTuning),
-                        Path.GetDirectoryName(engineExe)!, modelLog),
                     _ => StartKvMem(paths, settings, EngineArguments(modelPath, gpu.Index, ModelPort, modelKey, settings.ContextTokens, settings.Tuning), modelLog)
                 };
                 await model.WaitForReadyAsync(client, new($"http://127.0.0.1:{ModelPort}/health"), "Bearer " + modelKey, TimeSpan.FromMinutes(4), ct);
+                if ((inkling || qwen4) && (await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB < QwenPlannerProfile.PlaybackReserveMiB)
+                    throw new InvalidOperationException($"La IA se detuvo para dejar {QwenPlannerProfile.PlaybackReserveMiB} MiB de VRAM para otras apps. Liberá memoria y reintentá.");
                 loadedProfile = profileKey;
             }
             ct.ThrowIfCancellationRequested();
             if (reuseAgent)
             {
-                SetState(RuntimeState.Ready, "Inkling listo. Podés continuar en el mismo chat.");
+                SetState(RuntimeState.Ready, $"{(qwen4 ? "Qwen4" : "Inkling")} listo. Podés continuar en el mismo chat.");
                 return AgentConfiguration.ProjectUrl(AgentPort, project);
             }
             AgentPort = FreePort(); AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-            var instruction = Path.Combine(paths.Root, planning ? "instrucciones-planificador.md" : "instrucciones.md");
-            AppPaths.AtomicWrite(instruction, planning ? "Inspeccioná el proyecto en solo lectura y redactá en español un plan verificable. Identificá archivos, pasos, riesgos, pruebas y supuestos." : AgentConfiguration.Instructions);
-            var agentTuning = inkling ? new EngineTuning() : ninfer5080 ? new EngineTuning { MaxOutput = settings.NativeTuning.MaxOutput, AgentTemperature = settings.NativeTuning.AgentTemperature } : settings.Tuning;
-            var agentModelName = planning ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : ninfer5080 ? "Qwen3.8-27B · NInfer-5080" : "Qwen 27B · Forja 50";
-            var agentModelId = planning ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
-            var dataPrefix = planning ? "planner" : "agent";
+            var instruction = Path.Combine(paths.Root, "instrucciones.md");
+            AppPaths.AtomicWrite(instruction, AgentConfiguration.Instructions);
+            var agentTuning = inkling || qwen4 ? new EngineTuning() : settings.Tuning;
+            var agentModelName = qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
+            var agentModelId = qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
+
             var environment = new Dictionary<string, string>
             {
-                ["XDG_DATA_HOME"] = Path.Combine(paths.Root, dataPrefix + "-data"), ["XDG_STATE_HOME"] = Path.Combine(paths.Root, dataPrefix + "-state"),
-                ["XDG_CACHE_HOME"] = Path.Combine(paths.Root, dataPrefix + "-cache"), ["XDG_CONFIG_HOME"] = Path.Combine(paths.Root, dataPrefix + "-config"),
+                ["XDG_DATA_HOME"] = Path.Combine(paths.Root, "agent-data"), ["XDG_STATE_HOME"] = Path.Combine(paths.Root, "agent-state"),
+                ["XDG_CACHE_HOME"] = Path.Combine(paths.Root, "agent-cache"), ["XDG_CONFIG_HOME"] = Path.Combine(paths.Root, "agent-config"),
                 ["OPENCODE_CONFIG_CONTENT"] = AgentConfiguration.Build(ModelPort, modelKey, instruction, context, agentTuning,
-                    agentModelName, agentModelId, planning, defaultPlan: inkling && !planning),
+                    agentModelName, agentModelId, defaultPlan: qwen4),
                 ["OPENCODE_SERVER_PASSWORD"] = AgentPassword, ["OPENCODE_SERVER_USERNAME"] = "opencode",
                 ["OPENCODE_DISABLE_AUTOUPDATE"] = "true", ["OPENCODE_DISABLE_LSP_DOWNLOAD"] = "true", ["OPENCODE_DISABLE_DEFAULT_PLUGINS"] = "true",
                 ["OPENCODE_DISABLE_SHARE"] = "true", ["DO_NOT_TRACK"] = "1", ["OTEL_SDK_DISABLED"] = "true",
                 ["PATH"] = Path.GetDirectoryName(paths.GitExe) + ";" + Path.GetDirectoryName(paths.NodeExe) + ";" + Environment.GetEnvironmentVariable("PATH")
             };
-            if (!planning)
-                foreach (var (key, value) in GitHubConnection.GitEnvironment(paths)) environment[key] = value;
+            foreach (var (key, value) in GitHubConnection.GitEnvironment(paths)) environment[key] = value;
             agent = OwnedProcess.Start(paths.AgentExe, ["serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString(), "--pure"], selectedProject, NewLog("agente"), environment);
             var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
             await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/global/health"), auth, TimeSpan.FromMinutes(1), ct);
             project = selectedProject;
             agentProfile = profileKey;
-            if (!planning) { settings.LastProject = project; paths.SaveSettings(settings); }
-            SetState(RuntimeState.Ready, deferModel ? "OpenCode listo. Plan usa Qwen4 y Build usa Inkling." : "IA lista. Podés trabajar con los archivos y Git de tu proyecto.");
+            settings.LastProject = project; paths.SaveSettings(settings);
+            SetState(RuntimeState.Ready, deferModel ? $"OpenCode listo. Al enviar un pedido se carga {agentModelName}." : "IA lista. Podés trabajar con los archivos y Git de tu proyecto.");
             return AgentConfiguration.ProjectUrl(AgentPort, project);
         }
         catch (Exception ex)

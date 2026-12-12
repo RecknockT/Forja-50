@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.36: Qwen4 IQ3_XXS pasa a ser el modelo principal de RTX 50 e Inkling 2 Mini queda como alternativa. Plan y Build usan el modelo elegido en el mismo chat. Se retiran el modo hibrido y Qwen 27B con NInfer nativo. Qwen4 ofrece 96K por defecto y 128K experimental. En RTX 5080, a 128K proceso 126.291 tokens de entrada y mantuvo 1.176 MiB de VRAM libre como minimo.
+
             0.4.35: En el modo Inkling + Qwen4, los chats nuevos de OpenCode abren en Plan. Build sigue disponible y los modelos se cargan al enviar un pedido.
 
             0.4.34: Al aprobar un plan de Qwen4, Inkling recibe la orden de ejecutarlo en el mismo chat, aunque el primer pedido dijera solo planificar.
