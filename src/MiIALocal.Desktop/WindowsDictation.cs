@@ -39,7 +39,9 @@ internal static class WindowsDictation
             try {
                 $engine.SetInputToDefaultAudioDevice()
                 $engine.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
-                $result = $engine.Recognize([TimeSpan]::FromSeconds(8))
+                $engine.InitialSilenceTimeout = [TimeSpan]::FromSeconds(10)
+                $engine.EndSilenceTimeout = [TimeSpan]::FromSeconds(1.2)
+                $result = $engine.Recognize([TimeSpan]::FromSeconds(15))
                 if ($result) { [Console]::Write($result.Text) }
             } finally { $engine.Dispose() }
         } catch { exit 3 }

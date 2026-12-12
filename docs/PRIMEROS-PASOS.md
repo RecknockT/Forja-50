@@ -45,7 +45,14 @@ También podés elegir **Dictado en línea de Windows**. Abre Win + H en el edit
 
 Para escuchar a la IA con **Estilo JARVIS**, pulsá **Probar voz** y confirmá la descarga inicial (unos 232 MB). [Pocket TTS de Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) funciona sin conexión en la CPU, sin claves de API. Forja aplica una modulación electrónica moderada y dos ecos cortos a la voz Giovanni de Kyutai, disponible bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Activá **Leer respuestas** para escuchar cada respuesta nueva cuando termina de generarse. **Silenciar ahora** interrumpe la lectura actual. La lectura se desactiva al cerrar el chat. Podés eliminar los archivos de voz desde **Administrar almacenamiento**, junto con los demás componentes.
+JARVIS es la opción predeterminada. También podés configurar estas voces mediante variables de entorno de usuario y reiniciar Forja.
+
+- **Claude · Piper local** funciona en CPU, sin costo por uso. Definí `PIPER_EXE` con la ruta al ejecutable de [Piper](https://github.com/OHF-Voice/piper1-gpl) y `PIPER_CLAUDE_MODEL` con la ruta a [es_MX-claude-high.onnx](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_MX/claude/high). Guardá el archivo `.onnx.json` junto al modelo.
+- **Tomás · Azure en línea** requiere `SPEECH_KEY` y `SPEECH_REGION`. Para evitar cargos usá un recurso de [Azure Speech de nivel F0](https://azure.microsoft.com/en-us/pricing/details/speech/), con 500.000 caracteres mensuales incluidos. Forja no comprueba el plan ni el saldo. Pide confirmación antes de enviar a Microsoft la prueba o las respuestas nuevas mientras la lectura esté activa.
+
+Si guardás una grabación en la subcarpeta `muestras` de los datos de Forja como `claude.mp3` o `tomas.wav`, **Probar voz** reproduce esa muestra sin usar el servicio. Para leer respuestas nuevas necesitás configurar el motor correspondiente.
+
+Activá **Leer respuestas** para escuchar cada respuesta nueva cuando termina de generarse. **Silenciar ahora** interrumpe la lectura actual. La elección se guarda y la lectura se desactiva al cambiar de voz o cerrar el chat. Podés eliminar los archivos de Pocket TTS desde **Administrar almacenamiento**, junto con los demás componentes.
 
 Qwen4 usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
 

@@ -27,13 +27,19 @@ public partial class MainWindow : Window
     private HardwareReport? hardware;
     private CancellationTokenSource? operation;
     private CancellationTokenSource? dictation;
-    private readonly PocketVoice voice;
     private readonly ReplySpeech speech = new();
     private readonly DispatcherTimer replyTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private long readFrom;
     private string? spokenSession;
     private bool checkingReply;
     private int speechGeneration;
+    private bool voiceChatActive;
+    private bool waitingVoiceReply;
+    private static readonly Geometry MicGeometry = Geometry.Parse("M12,14 A3,3 0 0,0 15,11 V5 A3,3 0 0,0 9,5 V11 A3,3 0 0,0 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 H5 C5,14.53 7.61,17.43 11,17.92 V21 H13 V17.92 C16.39,17.43 19,14.53 19,11 H17 Z");
+    private static readonly Geometry StopGeometry = Geometry.Parse("M6,6 H18 V18 H6 Z");
+    private static readonly Brush IdleButtonBrush = new SolidColorBrush(Color.FromRgb(0x26, 0x37, 0x43));
+    private static readonly Brush RecordingButtonBrush = new SolidColorBrush(Color.FromRgb(0xB8, 0x3B, 0x3B));
+    private static readonly Brush ActiveTealBrush = new SolidColorBrush(Color.FromRgb(0x08, 0x7F, 0x70));
     private TaskCompletionSource? operationFinished;
     private string? pendingInstaller;
     private Func<bool>? closeConfirmationForTest;
@@ -45,8 +51,17 @@ public partial class MainWindow : Window
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
         replyTimer.Tick += CheckReply;
         Closed += (_, _) => { replyTimer.Stop(); speech.Dispose(); };
-        voice = new PocketVoice(paths);
-        VoiceHint.Text = VoiceStatus();
+        ReplyVoice[] voices =
+        [
+            new("none", "Ninguno"),
+            new("pocket-spanish-Assistant", "Estilo JARVIS · CPU", new PocketVoice(paths)),
+            new("tomas", "Tomás · Azure en línea"),
+            new("claude", "Claude · Piper local")
+        ];
+        VoiceChoice.ItemsSource = voices;
+        VoiceChoice.SelectedItem = voices.FirstOrDefault(v => v.Id == settings.ReplyVoice)
+            ?? voices.First(v => v.Id == "pocket-spanish-Assistant");
+        UpdateVoiceUiState();
         visualPane = new(paths, () => settings, http, () => hardware?.SelectedGpu, RunOperationAsync,
             message => StatusLabel.Text = message, () => UpdateConfigurationSummary(), p =>
             { if (closing) return; StatusLabel.Text = p.Stage.Split(" · hasta", StringSplitOptions.None)[0]; Progress.IsIndeterminate = p.Percentage is null; if (p.Percentage is { } percent) Progress.Value = percent; DetailLabel.Text = p.Stage.StartsWith("Generando") ? "Tu creación se está procesando en este equipo." : p.TransferDetails; });
@@ -667,9 +682,14 @@ public partial class MainWindow : Window
     }
     private void SetChatVisible(bool visible)
     {
-        if (visible) DictationStatus.Text = VoiceStatus();
+        if (visible)
+        {
+            DictationStatus.Text = "";
+            UpdateVoiceUiState();
+        }
         if (!visible)
         {
+            StopVoiceChat();
             ReadReplies.IsChecked = false;
             Silence();
             dictation?.Cancel();
@@ -686,12 +706,42 @@ public partial class MainWindow : Window
         speech.Dispose();
     }
 
-    private void Silence_Click(object sender, RoutedEventArgs e) => Silence();
+    private void Silence_Click(object sender, RoutedEventArgs e)
+    {
+        StopVoiceChat();
+        Silence();
+        if (ChatHost.IsVisible) DictationStatus.Text = "";
+    }
+
+    private void UpdateVoiceUiState()
+    {
+        var hasVoice = VoiceChoice.SelectedItem is ReplyVoice { Id: not "none" };
+        PreviewVoice.IsEnabled = hasVoice;
+        ReadReplies.IsEnabled = hasVoice;
+        if (!hasVoice) ReadReplies.IsChecked = false;
+        VoiceHint.Text = VoiceStatus();
+    }
+
+    private void StopVoiceChat()
+    {
+        voiceChatActive = false;
+        waitingVoiceReply = false;
+        UpdateVoiceChatButton();
+    }
+
+    private void UpdateVoiceChatButton()
+    {
+        VoiceChatButton.Background = voiceChatActive ? ActiveTealBrush : IdleButtonBrush;
+        VoiceChatLabel.Text = voiceChatActive ? "En charla" : "Charlar";
+        VoiceChatButton.ToolTip = voiceChatActive
+            ? "Detener charla por voz"
+            : "Charlar por voz con la IA (envía automáticamente y lee las respuestas)";
+    }
 
     private void ReadReplies_Changed(object sender, RoutedEventArgs e)
     {
         Silence();
-        if (ReadReplies.IsChecked == true && !voice.Ready)
+        if (ReadReplies.IsChecked == true && !AllowSpeech(false))
         {
             DictationStatus.Text = VoiceStatus();
             ReadReplies.IsChecked = false;
@@ -700,16 +750,52 @@ public partial class MainWindow : Window
         spokenSession = AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject);
         readFrom = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         replyTimer.IsEnabled = ReadReplies.IsChecked == true;
+        if (ReadReplies.IsChecked != true) waitingVoiceReply = false;
     }
 
-    private string VoiceStatus() => voice.Ready ? "Síntesis local en CPU · Efecto electrónico moderado."
-        : $"Pulsá Probar voz para preparar JARVIS (aprox. {voice.DownloadMB} MB).";
+    private void VoiceChoice_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        StopVoiceChat();
+        Silence();
+        ReadReplies.IsChecked = false;
+        if (VoiceChoice.SelectedItem is not ReplyVoice voice) return;
+        UpdateVoiceUiState();
+        if (!IsLoaded) return;
+        settings.ReplyVoice = voice.Id;
+        try { paths.SaveSettings(settings); }
+        catch (Exception ex) { VoiceHint.Text = ex.Message; }
+    }
+
+    private bool AllowSpeech(bool preview)
+    {
+        if (VoiceChoice.SelectedItem is not ReplyVoice voice || voice.Id == "none") return false;
+        if (voice.Requirement is { } requirement)
+        {
+            MessageBox.Show(this, requirement, "Configurar voz", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+        if (voice.Service is null) return true;
+        var scope = preview ? "la frase de prueba" : "el texto de cada respuesta nueva mientras esté activa la lectura";
+        return MessageBox.Show(this, $"¿Enviar {scope} a {voice.Service} para generar audio? El nivel F0 incluye 500.000 caracteres mensuales. Forja no puede verificar tu plan. Si usás un recurso pago, puede haber cargos.",
+            "Voz en línea", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    }
+
+    private string VoiceStatus() => VoiceChoice.SelectedItem switch
+    {
+        ReplyVoice { Id: "none" } => "No se leerán las respuestas en voz alta.",
+        ReplyVoice { Id: "tomas" } v => (v.Requirement ?? "Síntesis en línea con Azure Speech.") +
+            " El nivel F0 incluye 500.000 caracteres por mes. Otros planes pueden generar cargos.",
+        ReplyVoice { Requirement: { } requirement } => requirement,
+        ReplyVoice { Id: "claude" } => "Piper local en CPU · Sin costo por uso.",
+        _ => "Síntesis local en CPU · Efecto electrónico moderado."
+    };
 
     private async void PreviewVoice_Click(object sender, RoutedEventArgs e)
     {
         if (busy || closing) return;
         Silence();
-        if (!voice.Ready)
+        if (VoiceChoice.SelectedItem is not ReplyVoice selected || selected.Id == "none") return;
+        if (selected.Pocket is { Ready: false } voice)
         {
             if (MessageBox.Show(this, $"¿Preparar JARVIS con Pocket TTS (aprox. {voice.DownloadMB} MB pendientes)? Los archivos se guardan en {paths.Runtime}. La síntesis funciona en CPU.",
                 "Preparar voz local", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
@@ -725,23 +811,36 @@ public partial class MainWindow : Window
                 }), ct);
                 StatusLabel.Text = "Voz preparada · JARVIS";
             });
-            if (closing || !voice.Ready) return;
-            VoiceHint.Text = DictationStatus.Text = VoiceStatus();
+            if (closing || !voice.Ready || !ReferenceEquals(VoiceChoice.SelectedItem, selected)) return;
+            VoiceHint.Text = VoiceStatus();
         }
-        Speak(PocketVoice.PreviewText);
+        if (speech.TryPreview(selected, paths.Root))
+        {
+            VoiceHint.Text = $"Muestra grabada. {VoiceStatus()}";
+            return;
+        }
+        if (AllowSpeech(true)) _ = await SpeakAsync(selected.Pocket is not null ? PocketVoice.PreviewText
+            : "Hola, soy tu asistente de Forja. ¿En qué trabajamos hoy?");
     }
 
-    private async void Speak(string text)
+    private async Task<bool> SpeakAsync(string text)
     {
+        if (VoiceChoice.SelectedItem is not ReplyVoice voice || voice.Id == "none") return false;
         var generation = speechGeneration;
-        try { await speech.SpeakAsync(voice, text); }
-        catch (OperationCanceledException) when (generation != speechGeneration || closing) { }
+        try
+        {
+            await speech.SpeakAsync(voice, text);
+            return generation == speechGeneration && !closing;
+        }
+        catch (OperationCanceledException) when (generation != speechGeneration || closing) { return false; }
         catch (Exception)
         {
-            if (generation != speechGeneration || closing) return;
+            if (generation != speechGeneration || closing) return false;
+            StopVoiceChat();
             ReadReplies.IsChecked = false;
-            DictationStatus.Text = "No se pudo generar o reproducir la voz. Revisá los archivos de voz y la salida de audio.";
+            DictationStatus.Text = "No se pudo generar o reproducir la voz. Revisá la configuración de voz y la salida de audio.";
             if (!ChatHost.IsVisible) StatusLabel.Text = DictationStatus.Text;
+            return false;
         }
     }
 
@@ -764,7 +863,14 @@ public partial class MainWindow : Window
             if (reply is null || closing || generation != speechGeneration
                 || AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject) != session) return;
             readFrom = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 1;
-            Speak(reply);
+            if (waitingVoiceReply) DictationStatus.Text = "Leyendo respuesta…";
+            var completed = await SpeakAsync(reply);
+            if (completed && voiceChatActive && waitingVoiceReply && !closing && ReadReplies.IsChecked == true)
+            {
+                waitingVoiceReply = false;
+                checkingReply = false;
+                await CaptureAndInsertAsync(autoSend: true);
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
@@ -773,13 +879,38 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
         {
             if (closing || generation != speechGeneration) return;
+            StopVoiceChat();
             ReadReplies.IsChecked = false;
             DictationStatus.Text = "OpenCode no devolvió una respuesta que se pueda leer.";
         }
         finally { checkingReply = false; }
     }
 
-    private async void Dictate_Click(object sender, RoutedEventArgs e)
+    private async void Dictate_Click(object sender, RoutedEventArgs e) => await CaptureAndInsertAsync(autoSend: false);
+
+    private async void VoiceChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (voiceChatActive)
+        {
+            StopVoiceChat();
+            Silence();
+            dictation?.Cancel();
+            DictationStatus.Text = "";
+            return;
+        }
+        if (closing || dictation is not null || Chat.CoreWebView2 is null || Chat.Source is not { } page
+            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
+        if (VoiceChoice.SelectedItem is ReplyVoice { Id: not "none" } && ReadReplies.IsChecked != true)
+        {
+            ReadReplies.IsChecked = true;
+            if (ReadReplies.IsChecked != true) return;
+        }
+        voiceChatActive = true;
+        UpdateVoiceChatButton();
+        await CaptureAndInsertAsync(autoSend: true);
+    }
+
+    private async Task CaptureAndInsertAsync(bool autoSend)
     {
         if (dictation is not null)
         {
@@ -788,14 +919,20 @@ public partial class MainWindow : Window
             return;
         }
         if (closing || Chat.CoreWebView2 is not { } browser || Chat.Source is not { } page
-            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
+            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort)
+        {
+            if (autoSend) StopVoiceChat();
+            return;
+        }
 
         using var capture = new CancellationTokenSource();
         Silence();
         dictation = capture;
-        DictateButton.Content = "Cancelar dictado";
-        OnlineDictateButton.IsEnabled = false;
-        DictationStatus.Text = "Escuchando…";
+        DictateIcon.Data = StopGeometry;
+        DictateButton.Background = RecordingButtonBrush;
+        DictateButton.ToolTip = "Detener dictado";
+        VoiceChatButton.IsEnabled = autoSend;
+        DictationStatus.Text = autoSend ? "Escuchando… Hablá para enviar." : "Escuchando…";
         DictationDraft.Visibility = Visibility.Collapsed;
         DictationDraft.Clear();
         try
@@ -804,15 +941,37 @@ public partial class MainWindow : Window
             if (capture.IsCancellationRequested || closing) return;
             if (spoken.Length == 0)
             {
+                if (autoSend) StopVoiceChat();
                 DictationStatus.Text = "No se reconoció voz. Probá de nuevo.";
                 return;
             }
             var inserted = ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page
-                && await browser.ExecuteScriptAsync(OpenCodeStartup.InsertDictation(page, spoken)) == "true";
+                && await browser.ExecuteScriptAsync(OpenCodeStartup.InsertDictation(page, spoken, submit: autoSend)) == "true";
             if (capture.IsCancellationRequested || closing) return;
-            DictationStatus.Text = inserted ? "Revisá el texto en el chat antes de enviarlo." : "Copiá el texto dictado al chat.";
-            if (!inserted)
+            if (inserted)
             {
+                if (autoSend)
+                {
+                    if (ReadReplies.IsChecked == true)
+                    {
+                        waitingVoiceReply = true;
+                        DictationStatus.Text = "Esperando respuesta…";
+                    }
+                    else
+                    {
+                        StopVoiceChat();
+                        DictationStatus.Text = "Mensaje enviado.";
+                    }
+                }
+                else
+                {
+                    DictationStatus.Text = "Revisá el texto en el chat antes de enviarlo.";
+                }
+            }
+            else
+            {
+                if (autoSend) StopVoiceChat();
+                DictationStatus.Text = "Copiá el texto dictado al chat.";
                 DictationDraft.Text = spoken;
                 DictationDraft.Visibility = Visibility.Visible;
             }
@@ -820,35 +979,30 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (capture.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!closing && !capture.IsCancellationRequested) DictationStatus.Text = ex.Message;
+            if (closing || capture.IsCancellationRequested) return;
+            if (autoSend) StopVoiceChat();
+            if (!autoSend && ex.Message.Contains("Configuración de Windows", StringComparison.Ordinal)
+                && ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page)
+            {
+                Chat.Focus();
+                var focused = await browser.ExecuteScriptAsync(OpenCodeStartup.FocusComposer(page)) == "true";
+                if (!closing && focused && WindowsDictation.OpenOnline(new System.Windows.Interop.WindowInteropHelper(this).Handle))
+                {
+                    DictationStatus.Text = "Se abrió el dictado de Windows (Win + H).";
+                    return;
+                }
+            }
+            DictationStatus.Text = ex.Message;
         }
         finally
         {
             if (capture.IsCancellationRequested) DictationStatus.Text = "";
             dictation = null;
-            DictateButton.Content = "Dictar mensaje";
+            DictateIcon.Data = MicGeometry;
+            DictateButton.Background = IdleButtonBrush;
+            DictateButton.ToolTip = "Dictar mensaje";
             DictateButton.IsEnabled = true;
-            OnlineDictateButton.IsEnabled = true;
-        }
-    }
-
-    private async void OnlineDictate_Click(object sender, RoutedEventArgs e)
-    {
-        if (closing || dictation is not null || Chat.CoreWebView2 is not { } browser || Chat.Source is not { } page
-            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
-        try
-        {
-            Silence();
-            Chat.Focus();
-            var focused = await browser.ExecuteScriptAsync(OpenCodeStartup.FocusComposer(page)) == "true";
-            if (closing || !ReferenceEquals(Chat.CoreWebView2, browser) || Chat.Source != page) return;
-            DictationStatus.Text = focused && WindowsDictation.OpenOnline(new System.Windows.Interop.WindowInteropHelper(this).Handle)
-                ? "Revisá el texto en el chat antes de enviarlo."
-                : "Hacé clic en el editor del chat y presioná Win + H.";
-        }
-        catch (Exception ex)
-        {
-            if (!closing) DictationStatus.Text = ex.Message;
+            VoiceChatButton.IsEnabled = true;
         }
     }
     private void UpdateProject()

@@ -486,6 +486,19 @@ await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido di
     await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "approved-plan")), client);
     await new AgentSessions(client, runtime).ExecuteAsync("ses_approved", original, plan, CancellationToken.None);
 });
+await Test("Voz: JARVIS local por defecto y selección persistente sin credenciales", () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "reply-voices"));
+    var settings = paths.LoadSettings();
+    Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "La voz predeterminada debe ser local.");
+    foreach (var id in new[] { "none", "tomas", "claude", "pocket-spanish-Assistant" })
+    {
+        settings.ReplyVoice = id;
+        paths.SaveSettings(settings);
+        Assert(paths.LoadSettings().ReplyVoice == id, "No se conservó la voz seleccionada.");
+    }
+    return Task.CompletedTask;
+});
 await Test("Voz: JARVIS aplica el efecto moderado y conserva el encabezado WAV", () =>
 {
     var assistant = new PocketVoice(new AppPaths(Path.Combine(root, "jarvis")));

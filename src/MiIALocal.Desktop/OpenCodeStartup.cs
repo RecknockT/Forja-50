@@ -48,7 +48,7 @@ internal static class OpenCodeStartup
         })();
         """;
 
-    internal static string InsertDictation(Uri page, string text) => $$"""
+    internal static string InsertDictation(Uri page, string text, bool submit = false) => $$"""
         (() => {
             if (location.href !== {{JsonSerializer.Serialize(page.AbsoluteUri)}}) return false;
             const editor = document.querySelector('[data-component="prompt-input"][contenteditable="true"]');
@@ -62,7 +62,14 @@ internal static class OpenCodeStartup
             selection.removeAllRanges();
             selection.addRange(range);
             const prefix = editor.textContent?.trim() && !editor.innerText.match(/\s$/) ? ' ' : '';
-            return document.execCommand('insertText', false, prefix + {{JsonSerializer.Serialize(text)}});
+            if (!document.execCommand('insertText', false, prefix + {{JsonSerializer.Serialize(text)}})) return false;
+            if ({{(submit ? "true" : "false")}}) {
+                const enter = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+                if (editor.dispatchEvent(enter)) {
+                    editor.closest('form')?.querySelector('button[type="submit"]:not([disabled])')?.click();
+                }
+            }
+            return true;
         })()
         """;
 
