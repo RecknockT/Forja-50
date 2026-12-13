@@ -726,6 +726,8 @@ public partial class MainWindow : Window
     {
         voiceChatActive = false;
         waitingVoiceReply = false;
+        if (!closing && Chat.CoreWebView2 is { } browser)
+            _ = browser.ExecuteScriptAsync(OpenCodeStartup.StopVoiceSubmitWatcher);
         UpdateVoiceChatButton();
     }
 
@@ -980,19 +982,23 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             if (closing || capture.IsCancellationRequested) return;
-            if (autoSend) StopVoiceChat();
-            if (!autoSend && (ex.Message.Contains("Configuración de Windows", StringComparison.Ordinal)
-                || ex.Message.Contains("Privacidad y seguridad > Voz", StringComparison.Ordinal))
-                && ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page)
+            var canFallback = ex.Message.Contains("Configuración de Windows", StringComparison.Ordinal)
+                || ex.Message.Contains("Privacidad y seguridad > Voz", StringComparison.Ordinal)
+                || ex.Message.Contains("Error de reconocimiento de voz", StringComparison.Ordinal);
+            if (canFallback && ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page)
             {
                 Chat.Focus();
-                var focused = await browser.ExecuteScriptAsync(OpenCodeStartup.FocusComposer(page)) == "true";
+                var script = autoSend ? OpenCodeStartup.StartVoiceSubmitWatcher(page) : OpenCodeStartup.FocusComposer(page);
+                var focused = await browser.ExecuteScriptAsync(script) == "true";
                 if (!closing && focused && WindowsDictation.OpenOnline(new System.Windows.Interop.WindowInteropHelper(this).Handle))
                 {
-                    DictationStatus.Text = "Se abrió el dictado de Windows (Win + H).";
+                    DictationStatus.Text = autoSend
+                        ? "Escuchando con Windows (Win + H)… Se enviará al terminar."
+                        : "Se abrió el dictado de Windows (Win + H).";
                     return;
                 }
             }
+            if (autoSend) StopVoiceChat();
             DictationStatus.Text = ex.Message;
         }
         finally
@@ -1080,6 +1086,23 @@ public partial class MainWindow : Window
         if (sender is not CoreWebView2 browser || !Uri.TryCreate(e.Source, UriKind.Absolute, out var source)
             || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != runtime.AgentPort) return;
         using var message = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
+        if (OpenCodeStartup.IsVoiceSubmitted(message.RootElement))
+        {
+            if (voiceChatActive && !closing)
+            {
+                if (ReadReplies.IsChecked == true)
+                {
+                    waitingVoiceReply = true;
+                    DictationStatus.Text = "Esperando respuesta…";
+                }
+                else
+                {
+                    StopVoiceChat();
+                    DictationStatus.Text = "Mensaje enviado.";
+                }
+            }
+            return;
+        }
         if (!OpenCodeStartup.TryRead(message.RootElement, out var id)) return;
 
         void Reply(string? error) => browser.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(

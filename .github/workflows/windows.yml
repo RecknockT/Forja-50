@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.42: Cuando el reconocedor en segundo plano de Windows devuelve Unknown en aplicaciones sin empaquetar, el dictado y Charlar pasan automáticamente a Win + H con envío automático al terminar de hablar.
+
             0.4.41: El dictado informa el motivo exacto si Windows devuelve error de micrófono, red, calidad de audio o idioma no compatible.
 
             0.4.40: El dictado y Charlar ahora detectan los paquetes de voz modernos de Windows 11 (Windows.Media.SpeechRecognition), además del reconocimiento clásico SAPI.

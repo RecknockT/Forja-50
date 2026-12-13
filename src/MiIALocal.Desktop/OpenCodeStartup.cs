@@ -83,6 +83,52 @@ internal static class OpenCodeStartup
         })()
         """;
 
+    internal static string StartVoiceSubmitWatcher(Uri page, int silenceMs = 1800) => $$"""
+        (() => {
+            window.__forjaStopVoiceWatch?.();
+            if (location.href !== {{JsonSerializer.Serialize(page.AbsoluteUri)}}) return false;
+            const editor = document.querySelector('[data-component="prompt-input"][contenteditable="true"]');
+            if (!editor?.getClientRects().length || editor.classList.contains('font-mono!')) return false;
+            editor.focus();
+            let timer = null;
+            let lastText = editor.textContent ?? '';
+            const cleanup = () => {
+                if (timer) { clearTimeout(timer); timer = null; }
+                observer.disconnect();
+                editor.removeEventListener('input', onChange);
+                if (window.__forjaStopVoiceWatch === cleanup) delete window.__forjaStopVoiceWatch;
+            };
+            const submit = () => {
+                const text = (editor.textContent ?? '').trim();
+                if (!text) return;
+                cleanup();
+                const enter = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+                if (editor.dispatchEvent(enter)) {
+                    editor.closest('form')?.querySelector('button[type="submit"]:not([disabled])')?.click();
+                }
+                window.chrome?.webview?.postMessage({ kind: 'forja-voice-submitted' });
+            };
+            const onChange = () => {
+                const current = editor.textContent ?? '';
+                if (current === lastText && !current.trim()) return;
+                lastText = current;
+                if (timer) clearTimeout(timer);
+                if (current.trim().length > 0) timer = setTimeout(submit, {{silenceMs}});
+            };
+            const observer = new MutationObserver(onChange);
+            observer.observe(editor, { childList: true, subtree: true, characterData: true });
+            editor.addEventListener('input', onChange);
+            window.__forjaStopVoiceWatch = cleanup;
+            return true;
+        })()
+        """;
+
+    internal const string StopVoiceSubmitWatcher = "window.__forjaStopVoiceWatch?.();";
+
+    internal static bool IsVoiceSubmitted(JsonElement message) =>
+        message.ValueKind == JsonValueKind.Object && message.TryGetProperty("kind", out var kind)
+        && kind.ValueKind == JsonValueKind.String && kind.GetString() == "forja-voice-submitted";
+
     internal static bool TryRead(JsonElement message, out Guid id)
     {
         id = default;
