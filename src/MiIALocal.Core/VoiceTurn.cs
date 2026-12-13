@@ -1,5 +1,47 @@
 namespace MiIALocal.Core;
 
+public sealed class VoiceConversation
+{
+    public bool Active { get; private set; }
+    public bool Waiting { get; private set; }
+    private string? session;
+
+    public void Start(string? current)
+    {
+        session = current;
+        Active = true;
+        Waiting = false;
+    }
+
+    public void Stop()
+    {
+        Active = Waiting = false;
+        session = null;
+    }
+
+    // A new chat gets its session ID only after the first submission.
+    public bool Submitted(string? current)
+    {
+        if (!Active || Waiting || (session != null && session != current)) return false;
+        session = current;
+        Waiting = true;
+        return true;
+    }
+
+    public bool AcceptSession(string? current)
+    {
+        if (Waiting && session == null) session = current;
+        return session == current;
+    }
+
+    public bool FinishPlayback(string current)
+    {
+        if (!Active || !Waiting || current != session) return false;
+        Waiting = false;
+        return true;
+    }
+}
+
 public sealed class VoiceTurn
 {
     public static readonly DownloadAsset Model = new("whisper-turbo-q5", "Whisper Large v3 Turbo",

@@ -1,5 +1,3 @@
-using System.Text;
-using System.Windows.Media;
 using MiIALocal.Core;
 using System.Diagnostics;
 using System.Media;
@@ -8,15 +6,8 @@ namespace MiIALocal.Desktop;
 
 internal sealed record ReplyVoice(string Id, string Label, PocketVoice? Pocket = null)
 {
-    public string? Requirement => Id switch
-    {
-        _ when Pocket is { Ready: false } => $"Pulsá Probar voz para preparar JARVIS (aprox. {Pocket.DownloadMB} MB).",
-        "claude" when !File.Exists(Piper) || !File.Exists(Model) || !File.Exists(Model + ".json")
-            => "Claude requiere PIPER_EXE y PIPER_CLAUDE_MODEL con el modelo ONNX y su archivo .onnx.json.",
-        _ => null
-    };
-    public static string? Piper => Environment.GetEnvironmentVariable("PIPER_EXE");
-    public static string? Model => Environment.GetEnvironmentVariable("PIPER_CLAUDE_MODEL");
+    public string? Requirement => Pocket is { Ready: false }
+        ? $"Pulsá Probar voz para preparar JARVIS (aprox. {Pocket.DownloadMB} MB)." : null;
     public override string ToString() => Label;
 }
 
@@ -25,20 +16,6 @@ internal sealed class ReplySpeech : IDisposable
     private CancellationTokenSource? pending;
     private SoundPlayer? player;
 
-    private MediaPlayer? sample;
-
-    public bool TryPreview(ReplyVoice voice, string root)
-    {
-        if (voice.Id != "claude") return false;
-        var file = Path.Combine(root, "muestras", "claude.mp3");
-        if (!File.Exists(file)) return false;
-        Dispose();
-        sample = new MediaPlayer();
-        sample.Open(new Uri(file));
-        sample.Play();
-        return true;
-    }
-
     public async Task SpeakAsync(ReplyVoice voice, string text)
     {
         Dispose();
@@ -46,7 +23,7 @@ internal sealed class ReplySpeech : IDisposable
         pending = request;
         try
         {
-            var audio = await LocalAsync(voice.Pocket, text, request.Token);
+            var audio = await LocalAsync(voice, text, request.Token);
             request.Token.ThrowIfCancellationRequested();
             player = new SoundPlayer(new MemoryStream(audio));
             player.Load();
@@ -56,15 +33,11 @@ internal sealed class ReplySpeech : IDisposable
         finally { if (pending == request) pending = null; }
     }
 
-    private static async Task<byte[]> LocalAsync(PocketVoice? voice, string text, CancellationToken ct)
+    private static async Task<byte[]> LocalAsync(ReplyVoice selected, string text, CancellationToken ct)
     {
+        var voice = selected.Pocket ?? throw new InvalidOperationException("Elegí JARVIS para leer las respuestas.");
         var file = Path.Combine(Path.GetTempPath(), $"forja-{Guid.NewGuid():N}.wav");
-        var start = voice is null ? new ProcessStartInfo(ReplyVoice.Piper!)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            ArgumentList = { "-m", ReplyVoice.Model!, "-f", file }
-        } : new ProcessStartInfo(voice.Executable)
+        var start = new ProcessStartInfo(voice.Executable)
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = voice.Folder,
             ArgumentList = { "generate", "--device", "cpu", "--config", "voice.yaml",
@@ -77,15 +50,10 @@ internal sealed class ReplySpeech : IDisposable
         using var process = Process.Start(start) ?? throw new InvalidOperationException();
         try
         {
-            if (start.RedirectStandardInput)
-            {
-                await process.StandardInput.WriteLineAsync(text.AsMemory(), ct);
-                process.StandardInput.Close();
-            }
             await process.WaitForExitAsync(ct);
             if (process.ExitCode != 0) throw new InvalidOperationException();
             var wav = await File.ReadAllBytesAsync(file, ct);
-            voice?.ApplyStyle(wav);
+            voice.ApplyStyle(wav);
             return wav;
         }
         finally
@@ -102,8 +70,6 @@ internal sealed class ReplySpeech : IDisposable
     public void Dispose()
     {
         pending?.Cancel();
-        sample?.Close();
-        sample = null;
         player?.Stop();
         player?.Dispose();
         player = null;

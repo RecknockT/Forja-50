@@ -41,17 +41,13 @@ Pulsá **Preparar IA** para descargar el modelo seleccionado. Con **Abrir OpenCo
 
 El reconocimiento usa [Whisper Large v3 Turbo Q5](https://huggingface.co/ggerganov/whisper.cpp) en CPU con [Whisper.net](https://github.com/sandrohanea/whisper.net). Al pulsar **Dictar mensaje** o **Charlar** por primera vez, confirmá la descarga de 574 MB. Tras verificarla, volvé a pulsar para hablar. Necesitás permiso de Windows para usar el micrófono, pero podés transcribir en español sin conexión ni paquetes de reconocimiento de Windows.
 
-**Probar micrófono** muestra la transcripción en la configuración sin abrir OpenCode ni enviar el texto. **Dictar mensaje** deja el texto en el editor para que lo revises. **Charlar** envía un turno automáticamente y lee la respuesta si la voz elegida está preparada. Si falta configurarla, la respuesta queda en texto. Si ya hay un borrador o se detecta una repetición al final, revisá el texto antes de enviarlo.
+**Probar micrófono** muestra la transcripción en la configuración sin abrir OpenCode ni enviar el texto. **Dictar mensaje** deja el texto en el editor para que lo revises. **Charlar** inicia una conversación continua con JARVIS. Forja envía cada turno automáticamente, apaga el micrófono mientras procesa el mensaje y vuelve a escuchar cuando termina de leer la respuesta. Con **Ninguno** o sin JARVIS preparado, se envía un solo mensaje y la respuesta queda en texto. Si ya hay un borrador o se detecta una repetición al final, revisá el texto antes de enviarlo.
 
-El micrófono se activa solo al pulsar. La captura termina después de dos segundos de silencio, ocho segundos sin detectar voz o un máximo de 25 segundos. También podés cancelarla con el mismo botón o al salir de la ventana. Forja procesa el audio en memoria, sin guardarlo en disco ni enviarlo a servicios externos. Para otro turno, pulsá **Charlar** otra vez.
+Pulsá **Detener** para terminar la charla. También se detiene si cambiás de ventana o de conversación. Mientras esté activa y espere tu voz, Forja descarta los intervalos de silencio y sigue escuchando. Cada turno termina tras dos segundos de pausa o un máximo de 25 segundos de captura. El dictado individual y la prueba de micrófono se cancelan tras ocho segundos sin voz. El audio se procesa en memoria, sin guardarlo en disco ni enviarlo a servicios externos.
 
 Para escuchar a la IA con **Estilo JARVIS**, pulsá **Probar voz** y confirmá la descarga inicial (unos 232 MB). [Pocket TTS de Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) funciona sin conexión en la CPU, sin claves de API. Forja aplica una modulación electrónica moderada y dos ecos cortos a la voz Giovanni de Kyutai, disponible bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-JARVIS es la opción predeterminada. También podés elegir **Ninguno** o configurar Claude con las variables de entorno de usuario y reiniciar Forja.
-
-- **Claude · Piper local** funciona en CPU, sin costo por uso. Definí `PIPER_EXE` con la ruta al ejecutable de [Piper](https://github.com/OHF-Voice/piper1-gpl) y `PIPER_CLAUDE_MODEL` con la ruta a [es_MX-claude-high.onnx](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_MX/claude/high). Guardá el archivo `.onnx.json` junto al modelo.
-
-Si guardás una grabación en la subcarpeta `muestras` de los datos de Forja como `claude.mp3`, **Probar voz** reproduce esa muestra sin ejecutar Piper. Para leer respuestas nuevas necesitás configurar el motor correspondiente.
+JARVIS es la voz local predeterminada. Pulsá **Probar voz** para prepararla. Elegí **Ninguno** si preferís recibir solo texto.
 
 Activá **Leer respuestas** para escuchar cada respuesta nueva cuando termina de generarse. **Silenciar ahora** interrumpe la lectura actual. La elección se guarda y la lectura se desactiva al cambiar de voz o cerrar el chat. Podés eliminar los archivos de Pocket TTS desde **Administrar almacenamiento**, junto con los demás componentes.
 

@@ -486,6 +486,26 @@ await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido di
     await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "approved-plan")), client);
     await new AgentSessions(client, runtime).ExecuteAsync("ses_approved", original, plan, CancellationToken.None);
 });
+await Test("Charlar: tres turnos seguidos, sin reabrir el micrófono tras detener o cambiar de chat", () =>
+{
+    var chat = new VoiceConversation();
+    Assert(!chat.FinishPlayback("ses_a"), "La lectura sola no inicia una charla.");
+    chat.Start(null);
+    for (int turn = 0; turn < 3; turn++)
+    {
+        Assert(chat.Active && !chat.Waiting, "Se detuvo antes del turno siguiente.");
+        Assert(chat.Submitted(turn == 0 ? null : "ses_a"), "No se pudo enviar el turno.");
+        Assert(chat.AcceptSession("ses_a") && chat.Waiting, "No se vinculó el chat.");
+        Assert(!chat.Submitted("ses_a"), "Se permitió enviar mientras se esperaba la respuesta.");
+        Assert(chat.FinishPlayback("ses_a"), "No se reanudó al terminar la lectura.");
+        Assert(!chat.FinishPlayback("ses_a"), "Se inició una segunda captura.");
+    }
+    chat.Submitted("ses_a");
+    Assert(!chat.AcceptSession("ses_b") && !chat.FinishPlayback("ses_b"), "Se escuchó en otro chat.");
+    chat.Stop();
+    Assert(!chat.Active && !chat.FinishPlayback("ses_a") && !chat.Submitted("ses_a"), "Se reactivó después de detener.");
+    return Task.CompletedTask;
+});
 await Test("Whisper: silencio, pausas, límite del turno y repeticiones", () =>
 {
     var quiet = new short[VoiceTurn.Rate / 25];
@@ -519,9 +539,11 @@ await Test("Voz: JARVIS local por defecto y selección persistente sin credencia
     var paths = new AppPaths(Path.Combine(root, "reply-voices"));
     var settings = paths.LoadSettings();
     Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "La voz predeterminada debe ser local.");
+    settings.ReplyVoice = "claude";
+    Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "Claude debe migrar a JARVIS.");
     settings.ReplyVoice = "tomas";
     Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "Una voz retirada debe volver a JARVIS.");
-    foreach (var id in new[] { "none", "claude", "pocket-spanish-Assistant" })
+    foreach (var id in new[] { "none", "pocket-spanish-Assistant" })
     {
         settings.ReplyVoice = id;
         paths.SaveSettings(settings);
