@@ -39,9 +39,11 @@ Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.30
 
 Pulsá **Preparar IA** para descargar el modelo seleccionado. Con **Abrir OpenCode** podés abrir el chat sin cargar los pesos. Pedile al modelo que planifique y, cuando quieras avanzar, que ejecute el plan en el mismo chat.
 
-Pulsá **Dictar mensaje** para usar el micrófono predeterminado. El dictado usa el reconocimiento de voz en español de Windows en el equipo y agrega el texto al editor para que lo revises antes de enviar. Si Windows no tiene instalado el reconocimiento de voz en español, agregalo desde Configuración.
+El reconocimiento usa [Whisper Large v3 Turbo Q5](https://huggingface.co/ggerganov/whisper.cpp) en CPU con [Whisper.net](https://github.com/sandrohanea/whisper.net). Al pulsar **Dictar mensaje** o **Charlar** por primera vez, confirmá la descarga de 574 MB. Tras verificarla, volvé a pulsar para hablar. Necesitás permiso de Windows para usar el micrófono, pero podés transcribir en español sin conexión ni paquetes de reconocimiento de Windows.
 
-También podés elegir **Dictado en línea de Windows**. Abre Win + H en el editor del chat y usa el servicio de voz de Microsoft.
+**Probar micrófono** muestra la transcripción en la configuración sin abrir OpenCode ni enviar el texto. **Dictar mensaje** deja el texto en el editor para que lo revises. **Charlar** envía un turno automáticamente y lee la respuesta si elegiste una voz. Si ya hay un borrador o se detecta una repetición al final, revisá el texto antes de enviarlo.
+
+El micrófono se activa solo al pulsar. La captura termina después de dos segundos de silencio, ocho segundos sin detectar voz o un máximo de 25 segundos. También podés cancelarla con el mismo botón o al salir de la ventana. Forja procesa el audio en memoria, sin guardarlo en disco ni enviarlo a servicios externos. Para otro turno, pulsá **Charlar** otra vez.
 
 Para escuchar a la IA con **Estilo JARVIS**, pulsá **Probar voz** y confirmá la descarga inicial (unos 232 MB). [Pocket TTS de Kyutai](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) funciona sin conexión en la CPU, sin claves de API. Forja aplica una modulación electrónica moderada y dos ecos cortos a la voz Giovanni de Kyutai, disponible bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 

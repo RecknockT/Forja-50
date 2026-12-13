@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private bool checkingReply;
     private int speechGeneration;
     private bool voiceChatActive;
+    private bool microphoneOpen;
     private bool waitingVoiceReply;
     private static readonly Geometry MicGeometry = Geometry.Parse("M12,14 A3,3 0 0,0 15,11 V5 A3,3 0 0,0 9,5 V11 A3,3 0 0,0 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 H5 C5,14.53 7.61,17.43 11,17.92 V21 H13 V17.92 C16.39,17.43 19,14.53 19,11 H17 Z");
     private static readonly Geometry StopGeometry = Geometry.Parse("M6,6 H18 V18 H6 Z");
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
         InitializeComponent(); System.Windows.Controls.ToolTipService.SetShowOnDisabled(StartButton, true); NativeWindowTheme.Attach(this); this.paths = paths; settings = paths.LoadSettings();
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
         replyTimer.Tick += CheckReply;
+        Deactivated += (_, _) => { if (microphoneOpen) dictation?.Cancel(); };
         Closed += (_, _) => { replyTimer.Stop(); speech.Dispose(); };
         ReplyVoice[] voices =
         [
@@ -684,6 +686,7 @@ public partial class MainWindow : Window
     {
         if (visible)
         {
+            dictation?.Cancel();
             DictationStatus.Text = "";
             UpdateVoiceUiState();
         }
@@ -726,18 +729,17 @@ public partial class MainWindow : Window
     {
         voiceChatActive = false;
         waitingVoiceReply = false;
-        if (!closing && Chat.CoreWebView2 is { } browser)
-            _ = browser.ExecuteScriptAsync(OpenCodeStartup.StopVoiceSubmitWatcher);
+        dictation?.Cancel();
         UpdateVoiceChatButton();
     }
 
     private void UpdateVoiceChatButton()
     {
         VoiceChatButton.Background = voiceChatActive ? ActiveTealBrush : IdleButtonBrush;
-        VoiceChatLabel.Text = voiceChatActive ? "En charla" : "Charlar";
+        VoiceChatLabel.Text = voiceChatActive ? "Detener" : "Charlar";
         VoiceChatButton.ToolTip = voiceChatActive
             ? "Detener charla por voz"
-            : "Charlar por voz con la IA (envía automáticamente y lee las respuestas)";
+            : "Escucha un turno con Whisper local, envía el mensaje y lee la respuesta.";
     }
 
     private void ReadReplies_Changed(object sender, RoutedEventArgs e)
@@ -752,7 +754,7 @@ public partial class MainWindow : Window
         spokenSession = AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject);
         readFrom = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         replyTimer.IsEnabled = ReadReplies.IsChecked == true;
-        if (ReadReplies.IsChecked != true) waitingVoiceReply = false;
+        if (ReadReplies.IsChecked != true && voiceChatActive) StopVoiceChat();
     }
 
     private void VoiceChoice_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -794,7 +796,7 @@ public partial class MainWindow : Window
 
     private async void PreviewVoice_Click(object sender, RoutedEventArgs e)
     {
-        if (busy || closing) return;
+        if (busy || closing || dictation is not null) return;
         Silence();
         if (VoiceChoice.SelectedItem is not ReplyVoice selected || selected.Id == "none") return;
         if (selected.Pocket is { Ready: false } voice)
@@ -869,9 +871,8 @@ public partial class MainWindow : Window
             var completed = await SpeakAsync(reply);
             if (completed && voiceChatActive && waitingVoiceReply && !closing && ReadReplies.IsChecked == true)
             {
-                waitingVoiceReply = false;
-                checkingReply = false;
-                await CaptureAndInsertAsync(autoSend: true);
+                StopVoiceChat();
+                DictationStatus.Text = "Micrófono apagado. Pulsá Charlar para otro turno.";
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
@@ -912,7 +913,10 @@ public partial class MainWindow : Window
         await CaptureAndInsertAsync(autoSend: true);
     }
 
-    private async Task CaptureAndInsertAsync(bool autoSend)
+    private async void TestMicrophone_Click(object sender, RoutedEventArgs e) =>
+        await CaptureAndInsertAsync(autoSend: false, preview: true);
+
+    private async Task CaptureAndInsertAsync(bool autoSend, bool preview = false)
     {
         if (dictation is not null)
         {
@@ -920,8 +924,11 @@ public partial class MainWindow : Window
             DictateButton.IsEnabled = false;
             return;
         }
-        if (closing || Chat.CoreWebView2 is not { } browser || Chat.Source is not { } page
-            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort)
+        var browser = Chat.CoreWebView2;
+        var page = Chat.Source;
+        var status = preview ? MicrophoneHint : DictationStatus;
+        if (closing || (preview ? busy : browser is null || page is null
+            || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort))
         {
             if (autoSend) StopVoiceChat();
             return;
@@ -930,50 +937,85 @@ public partial class MainWindow : Window
         using var capture = new CancellationTokenSource();
         Silence();
         dictation = capture;
+        if (preview) TestMicrophone.Content = "Cancelar prueba";
         DictateIcon.Data = StopGeometry;
         DictateButton.Background = RecordingButtonBrush;
         DictateButton.ToolTip = "Detener dictado";
         VoiceChatButton.IsEnabled = autoSend;
-        DictationStatus.Text = autoSend ? "Escuchando… Hablá para enviar." : "Escuchando…";
+        status.Text = "Verificando Whisper · Micrófono apagado";
         DictationDraft.Visibility = Visibility.Collapsed;
         DictationDraft.Clear();
         try
         {
-            var spoken = await WindowsDictation.CaptureAsync(capture.Token);
+            var model = VoiceTurn.ModelPath(paths);
+            if (!await VerifiedDownloader.MatchesAsync(model, VoiceTurn.Model, capture.Token))
+            {
+                if (closing || capture.IsCancellationRequested) return;
+                if (MessageBox.Show(this, "¿Descargar Whisper Large v3 Turbo (574 MB) para transcribir en CPU sin conexión? El micrófono seguirá apagado hasta que vuelvas a pulsar el botón.",
+                    "Reconocimiento local", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                {
+                    var progress = new Progress<PreparationProgress>(p =>
+                    {
+                        if (ReferenceEquals(dictation, capture) && !closing && !capture.IsCancellationRequested)
+                            status.Text = $"Whisper · {p.Percentage:0}% · Micrófono apagado";
+                    });
+                    await new VerifiedDownloader(http).DownloadAsync(VoiceTurn.Model, model, progress, capture.Token);
+                    status.Text = "Whisper listo. Volvé a pulsar para hablar.";
+                }
+                else status.Text = "Micrófono apagado.";
+                return;
+            }
+            if (capture.IsCancellationRequested || closing || (!preview && Chat.Source != page) || !IsActive)
+            {
+                status.Text = "Micrófono apagado.";
+                return;
+            }
+            status.Text = autoSend ? "Escuchando · Se enviará al terminar" : "Escuchando · Solo dictado";
+            float[] samples;
+            microphoneOpen = true;
+            try { samples = await LocalDictation.CaptureAsync(capture.Token); }
+            finally { microphoneOpen = false; }
+            if (capture.IsCancellationRequested || closing) return;
+            status.Text = "Micrófono apagado · Transcribiendo en CPU…";
+            var spoken = await LocalDictation.TranscribeAsync(model, samples, capture.Token);
             if (capture.IsCancellationRequested || closing) return;
             if (spoken.Length == 0)
             {
-                if (autoSend) StopVoiceChat();
-                DictationStatus.Text = "No se reconoció voz. Probá de nuevo.";
+                status.Text = "No se reconoció voz. Probá de nuevo.";
                 return;
             }
+            if (preview)
+            {
+                status.Text = $"Micrófono apagado · {spoken}";
+                return;
+            }
+            if (browser is null || page is null) return;
+            bool submit = autoSend && IsActive && !VoiceTurn.HasRepeatedOpening(spoken);
             var inserted = ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page
-                && await browser.ExecuteScriptAsync(OpenCodeStartup.InsertDictation(page, spoken, submit: autoSend)) == "true";
+                && await browser.ExecuteScriptAsync(OpenCodeStartup.InsertDictation(page, spoken, submit)) == "true";
             if (capture.IsCancellationRequested || closing) return;
             if (inserted)
             {
-                if (autoSend)
+                if (submit)
                 {
                     if (ReadReplies.IsChecked == true)
                     {
                         waitingVoiceReply = true;
-                        DictationStatus.Text = "Esperando respuesta…";
+                        status.Text = "Esperando respuesta…";
                     }
                     else
                     {
-                        StopVoiceChat();
-                        DictationStatus.Text = "Mensaje enviado.";
+                        status.Text = "Mensaje enviado.";
                     }
                 }
                 else
                 {
-                    DictationStatus.Text = "Revisá el texto en el chat antes de enviarlo.";
+                    status.Text = "Revisá el texto en el chat antes de enviarlo.";
                 }
             }
             else
             {
-                if (autoSend) StopVoiceChat();
-                DictationStatus.Text = "Copiá el texto dictado al chat.";
+                status.Text = "Copiá el texto dictado al chat.";
                 DictationDraft.Text = spoken;
                 DictationDraft.Visibility = Visibility.Visible;
             }
@@ -982,29 +1024,14 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             if (closing || capture.IsCancellationRequested) return;
-            var canFallback = ex.Message.Contains("Configuración de Windows", StringComparison.Ordinal)
-                || ex.Message.Contains("Privacidad y seguridad > Voz", StringComparison.Ordinal)
-                || ex.Message.Contains("Error de reconocimiento de voz", StringComparison.Ordinal);
-            if (canFallback && ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page)
-            {
-                Chat.Focus();
-                var script = autoSend ? OpenCodeStartup.StartVoiceSubmitWatcher(page) : OpenCodeStartup.FocusComposer(page);
-                var focused = await browser.ExecuteScriptAsync(script) == "true";
-                if (!closing && focused && WindowsDictation.OpenOnline(new System.Windows.Interop.WindowInteropHelper(this).Handle))
-                {
-                    DictationStatus.Text = autoSend
-                        ? "Escuchando con Windows (Win + H)… Se enviará al terminar."
-                        : "Se abrió el dictado de Windows (Win + H).";
-                    return;
-                }
-            }
-            if (autoSend) StopVoiceChat();
-            DictationStatus.Text = ex.Message;
+            status.Text = "Whisper local · " + ex.Message;
         }
         finally
         {
-            if (capture.IsCancellationRequested) DictationStatus.Text = "";
+            if (capture.IsCancellationRequested) status.Text = preview ? "Micrófono apagado" : "";
+            if (preview) TestMicrophone.Content = "Probar micrófono";
             dictation = null;
+            if (autoSend && !waitingVoiceReply) StopVoiceChat();
             DictateIcon.Data = MicGeometry;
             DictateButton.Background = IdleButtonBrush;
             DictateButton.ToolTip = "Dictar mensaje";
@@ -1086,23 +1113,6 @@ public partial class MainWindow : Window
         if (sender is not CoreWebView2 browser || !Uri.TryCreate(e.Source, UriKind.Absolute, out var source)
             || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != runtime.AgentPort) return;
         using var message = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
-        if (OpenCodeStartup.IsVoiceSubmitted(message.RootElement))
-        {
-            if (voiceChatActive && !closing)
-            {
-                if (ReadReplies.IsChecked == true)
-                {
-                    waitingVoiceReply = true;
-                    DictationStatus.Text = "Esperando respuesta…";
-                }
-                else
-                {
-                    StopVoiceChat();
-                    DictationStatus.Text = "Mensaje enviado.";
-                }
-            }
-            return;
-        }
         if (!OpenCodeStartup.TryRead(message.RootElement, out var id)) return;
 
         void Reply(string? error) => browser.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(
@@ -1169,6 +1179,12 @@ public partial class MainWindow : Window
                     { e.Response.UserName = "opencode"; e.Response.Password = runtime.AgentPassword; }
                     else e.Cancel = true;
                 };
+                Chat.CoreWebView2.PermissionRequested += (_, e) =>
+                {
+                    if (e.PermissionKind == CoreWebView2PermissionKind.Microphone)
+                        e.State = CoreWebView2PermissionState.Deny;
+                };
+                Chat.CoreWebView2.SourceChanged += (_, _) => { if (microphoneOpen) dictation?.Cancel(); };
                 Chat.CoreWebView2.NavigationStarting += (_, e) =>
                 {
                     File.AppendAllText(Path.Combine(paths.Logs, "browser-navigation.log"), DateTimeOffset.Now + " " + e.Uri + Environment.NewLine);
@@ -1254,6 +1270,7 @@ public partial class MainWindow : Window
     {
         if (exiting) return; e.Cancel = true;
         if (closing) return;
+        dictation?.Cancel();
         closing = true; RefreshControls();
         // Leave WPF's native Closing callback before dialogs, disposal or a second Close.
         _ = Dispatcher.BeginInvoke(new Action(async () => await FinishClosingAsync()));

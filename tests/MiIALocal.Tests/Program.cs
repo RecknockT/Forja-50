@@ -486,6 +486,34 @@ await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido di
     await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "approved-plan")), client);
     await new AgentSessions(client, runtime).ExecuteAsync("ses_approved", original, plan, CancellationToken.None);
 });
+await Test("Whisper: silencio, pausas, límite del turno y repeticiones", () =>
+{
+    var quiet = new short[VoiceTurn.Rate / 25];
+    var speech = Enumerable.Repeat((short)1200, quiet.Length).ToArray();
+    var turn = new VoiceTurn();
+    for (var i = 0; i < 199; i++) Assert(!turn.Append(quiet), "Se cortó la espera inicial.");
+    Assert(turn.Append(quiet) && turn.Finish().Length == 0, "Se transcribió silencio.");
+    turn = new VoiceTurn();
+    for (var i = 0; i < 10; i++) turn.Append(speech);
+    for (var i = 0; i < 40; i++) Assert(!turn.Append(quiet), "Se cortó una pausa entre frases.");
+    turn.Append(speech);
+    for (var i = 0; i < 49; i++) Assert(!turn.Append(quiet), "Se cortó una frase.");
+    Assert(turn.Append(quiet) && turn.Finish().Length > 0, "No se cerró el turno.");
+    turn = new VoiceTurn();
+    for (var i = 0; i < 624; i++) Assert(!turn.Append(speech), "Límite prematuro.");
+    Assert(turn.Append(speech) && turn.Finish().Length == 25 * VoiceTurn.Rate, "No se limitó la captura.");
+    Assert(VoiceTurn.HasRepeatedOpening("Bienvenido a casa, señor. Listo. Bienvenido a casa señor."), "Repetición omitida.");
+    Assert(!VoiceTurn.HasRepeatedOpening("Quiero revisar el proyecto y después ejecutar las pruebas."), "Falso positivo.");
+    return Task.CompletedTask;
+});
+await Test("Whisper: rechaza una descarga incompleta", async () =>
+{
+    var file = VoiceTurn.ModelPath(new AppPaths(Path.Combine(root, "whisper")));
+    using var client = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }));
+    await Throws<InvalidDataException>(() => new VerifiedDownloader(client, new DownloadOptions(ParallelThreshold: long.MaxValue))
+        .DownloadAsync(VoiceTurn.Model, file, null, default));
+    Assert(!File.Exists(file), "Se activó un modelo incompleto.");
+});
 await Test("Voz: JARVIS local por defecto y selección persistente sin credenciales", () =>
 {
     var paths = new AppPaths(Path.Combine(root, "reply-voices"));

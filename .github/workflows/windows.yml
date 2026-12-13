@@ -89,6 +89,15 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.43 · Dictado y charla con Whisper local
+
+            - Whisper Large v3 Turbo reconoce español en CPU sin recurrir al dictado de Windows. La primera descarga requiere confirmación y ocupa unos 574 MB.
+            - Probar micrófono permite revisar la transcripción sin abrir el chat ni enviar mensajes.
+            - Charlar escucha un turno por clic y envía el mensaje automáticamente. El micrófono se apaga antes de transcribir y permanece apagado después de la respuesta.
+            - Dictar mensaje deja el texto en el editor para revisarlo antes del envío.
+
+            Cambios de versiones anteriores
+
             0.4.42: Cuando el reconocedor en segundo plano de Windows devuelve Unknown en aplicaciones sin empaquetar, el dictado y Charlar pasan automáticamente a Win + H con envío automático al terminar de hablar.
 
             0.4.41: El dictado informa el motivo exacto si Windows devuelve error de micrófono, red, calidad de audio o idioma no compatible.
