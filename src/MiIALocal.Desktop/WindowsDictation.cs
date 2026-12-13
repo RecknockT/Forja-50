@@ -29,10 +29,44 @@ internal static class WindowsDictation
         $ErrorActionPreference = 'Stop'
         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
         try {
+            Add-Type -AssemblyName System.Runtime.WindowsRuntime
+            $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+                $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+            })[0]
+            function AwaitWinRt($op, $type) {
+                $netTask = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op))
+                $netTask.Wait(-1) | Out-Null
+                $netTask.Result
+            }
+            [Windows.Media.SpeechRecognition.SpeechRecognizer, Windows.Media.SpeechRecognition, ContentType=WindowsRuntime] | Out-Null
+            $winRtLangs = [Windows.Media.SpeechRecognition.SpeechRecognizer]::SupportedTopicLanguages | Where-Object { $_.LanguageTag -like 'es*' }
+            $uiTag = [Globalization.CultureInfo]::CurrentUICulture.Name
+            $winRtLang = $winRtLangs | Where-Object { $_.LanguageTag -eq $uiTag } | Select-Object -First 1
+            if (!$winRtLang) { $winRtLang = $winRtLangs | Select-Object -First 1 }
+            if ($winRtLang) {
+                $rec = New-Object Windows.Media.SpeechRecognition.SpeechRecognizer($winRtLang)
+                try {
+                    $rec.Timeouts.InitialSilenceTimeout = [TimeSpan]::FromSeconds(10)
+                    $rec.Timeouts.EndSilenceTimeout = [TimeSpan]::FromSeconds(1.2)
+                    $rec.Timeouts.BabbleTimeout = [TimeSpan]::FromSeconds(15)
+                    $comp = AwaitWinRt ($rec.CompileConstraintsAsync()) ([Windows.Media.SpeechRecognition.SpeechRecognitionCompilationResult])
+                    if ($comp.Status -eq 'Success') {
+                        try {
+                            $res = AwaitWinRt ($rec.RecognizeAsync()) ([Windows.Media.SpeechRecognition.SpeechRecognitionResult])
+                            if ($res.Status -eq 'Success' -and $res.Text) { [Console]::Write($res.Text) }
+                            exit 0
+                        } catch {
+                            if ($_.Exception.ToString() -match '0x80045509|privacy policy') { exit 4 }
+                            throw
+                        }
+                    }
+                } finally { $rec.Dispose() }
+            }
+
             Add-Type -AssemblyName System.Speech
             $recognizers = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
             $spanish = $recognizers | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq 'es' }
-            $recognizer = $spanish | Where-Object { $_.Culture.Name -eq [Globalization.CultureInfo]::CurrentUICulture.Name } | Select-Object -First 1
+            $recognizer = $spanish | Where-Object { $_.Culture.Name -eq $uiTag } | Select-Object -First 1
             if (!$recognizer) { $recognizer = $spanish | Select-Object -First 1 }
             if (!$recognizer) { exit 2 }
             $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($recognizer)
@@ -72,6 +106,7 @@ internal static class WindowsDictation
             {
                 0 => text,
                 2 => throw new InvalidOperationException("Instalá el reconocimiento de voz en español desde Configuración de Windows."),
+                4 => throw new InvalidOperationException("Activá el reconocimiento de voz en Configuración > Privacidad y seguridad > Voz."),
                 _ => throw new InvalidOperationException("Windows no pudo iniciar el dictado. Revisá el micrófono predeterminado y sus permisos."),
             };
         }

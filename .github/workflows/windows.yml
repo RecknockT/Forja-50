@@ -89,6 +89,8 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.40: El dictado y Charlar ahora detectan los paquetes de voz modernos de Windows 11 (Windows.Media.SpeechRecognition), además del reconocimiento clásico SAPI.
+
             0.4.39: El selector de voz incorpora la opción Ninguno y la barra del chat se simplifica con botones por icono: micrófono para dictar (con respaldo automático a Win + H si falta el paquete local), Charlar para conversar por voz de forma continua enviando automáticamente y leyendo las respuestas, lectura en voz alta y silenciar. La voz elegida al abrir la app se respeta en el chat sin duplicar controles.
 
             0.4.38: El selector de voz incorpora JARVIS (Fish Audio), Tomás (Azure Speech) y Claude (Piper local). Las voces en línea requieren credenciales y confirmación para enviar texto. Claude requiere Piper y el modelo de voz. Las muestras locales son opcionales y se guardan por separado. Consultá Primeros pasos para configurar cada proveedor.

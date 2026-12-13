@@ -981,7 +981,8 @@ public partial class MainWindow : Window
         {
             if (closing || capture.IsCancellationRequested) return;
             if (autoSend) StopVoiceChat();
-            if (!autoSend && ex.Message.Contains("Configuración de Windows", StringComparison.Ordinal)
+            if (!autoSend && (ex.Message.Contains("Configuración de Windows", StringComparison.Ordinal)
+                || ex.Message.Contains("Privacidad y seguridad > Voz", StringComparison.Ordinal))
                 && ReferenceEquals(Chat.CoreWebView2, browser) && Chat.Source == page)
             {
                 Chat.Focus();
