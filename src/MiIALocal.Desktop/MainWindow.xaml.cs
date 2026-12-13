@@ -57,7 +57,6 @@ public partial class MainWindow : Window
         [
             new("none", "Ninguno"),
             new("pocket-spanish-Assistant", "Estilo JARVIS · CPU", new PocketVoice(paths)),
-            new("tomas", "Tomás · Azure en línea"),
             new("claude", "Claude · Piper local")
         ];
         VoiceChoice.ItemsSource = voices;
@@ -745,7 +744,7 @@ public partial class MainWindow : Window
     private void ReadReplies_Changed(object sender, RoutedEventArgs e)
     {
         Silence();
-        if (ReadReplies.IsChecked == true && !AllowSpeech(false))
+        if (ReadReplies.IsChecked == true && !AllowSpeech())
         {
             DictationStatus.Text = VoiceStatus();
             ReadReplies.IsChecked = false;
@@ -770,7 +769,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { VoiceHint.Text = ex.Message; }
     }
 
-    private bool AllowSpeech(bool preview)
+    private bool AllowSpeech()
     {
         if (VoiceChoice.SelectedItem is not ReplyVoice voice || voice.Id == "none") return false;
         if (voice.Requirement is { } requirement)
@@ -778,17 +777,12 @@ public partial class MainWindow : Window
             MessageBox.Show(this, requirement, "Configurar voz", MessageBoxButton.OK, MessageBoxImage.Information);
             return false;
         }
-        if (voice.Service is null) return true;
-        var scope = preview ? "la frase de prueba" : "el texto de cada respuesta nueva mientras esté activa la lectura";
-        return MessageBox.Show(this, $"¿Enviar {scope} a {voice.Service} para generar audio? El nivel F0 incluye 500.000 caracteres mensuales. Forja no puede verificar tu plan. Si usás un recurso pago, puede haber cargos.",
-            "Voz en línea", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        return true;
     }
 
     private string VoiceStatus() => VoiceChoice.SelectedItem switch
     {
         ReplyVoice { Id: "none" } => "No se leerán las respuestas en voz alta.",
-        ReplyVoice { Id: "tomas" } v => (v.Requirement ?? "Síntesis en línea con Azure Speech.") +
-            " El nivel F0 incluye 500.000 caracteres por mes. Otros planes pueden generar cargos.",
         ReplyVoice { Requirement: { } requirement } => requirement,
         ReplyVoice { Id: "claude" } => "Piper local en CPU · Sin costo por uso.",
         _ => "Síntesis local en CPU · Efecto electrónico moderado."
@@ -823,7 +817,7 @@ public partial class MainWindow : Window
             VoiceHint.Text = $"Muestra grabada. {VoiceStatus()}";
             return;
         }
-        if (AllowSpeech(true)) _ = await SpeakAsync(selected.Pocket is not null ? PocketVoice.PreviewText
+        if (AllowSpeech()) _ = await SpeakAsync(selected.Pocket is not null ? PocketVoice.PreviewText
             : "Hola, soy tu asistente de Forja. ¿En qué trabajamos hoy?");
     }
 
@@ -903,11 +897,8 @@ public partial class MainWindow : Window
         }
         if (closing || dictation is not null || Chat.CoreWebView2 is null || Chat.Source is not { } page
             || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
-        if (VoiceChoice.SelectedItem is ReplyVoice { Id: not "none" } && ReadReplies.IsChecked != true)
-        {
-            ReadReplies.IsChecked = true;
-            if (ReadReplies.IsChecked != true) return;
-        }
+        // Input remains usable even if the selected local synthesizer isn't ready.
+        ReadReplies.IsChecked = VoiceChoice.SelectedItem is ReplyVoice { Id: not "none", Requirement: null };
         voiceChatActive = true;
         UpdateVoiceChatButton();
         await CaptureAndInsertAsync(autoSend: true);

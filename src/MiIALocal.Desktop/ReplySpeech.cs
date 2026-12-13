@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows.Media;
 using MiIALocal.Core;
 using System.Diagnostics;
@@ -9,13 +8,9 @@ namespace MiIALocal.Desktop;
 
 internal sealed record ReplyVoice(string Id, string Label, PocketVoice? Pocket = null)
 {
-    public string? Service => Id == "tomas" ? "Azure Speech" : null;
     public string? Requirement => Id switch
     {
         _ when Pocket is { Ready: false } => $"Pulsá Probar voz para preparar JARVIS (aprox. {Pocket.DownloadMB} MB).",
-        "tomas" when string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SPEECH_KEY"))
-            || !Regex.IsMatch(Environment.GetEnvironmentVariable("SPEECH_REGION") ?? "", @"\A[a-z0-9]+\z")
-            => "Tomás requiere SPEECH_KEY y SPEECH_REGION de Azure Speech.",
         "claude" when !File.Exists(Piper) || !File.Exists(Model) || !File.Exists(Model + ".json")
             => "Claude requiere PIPER_EXE y PIPER_CLAUDE_MODEL con el modelo ONNX y su archivo .onnx.json.",
         _ => null
@@ -31,12 +26,11 @@ internal sealed class ReplySpeech : IDisposable
     private SoundPlayer? player;
 
     private MediaPlayer? sample;
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false });
 
     public bool TryPreview(ReplyVoice voice, string root)
     {
-        if (voice.Id is not ("tomas" or "claude")) return false;
-        var file = Path.Combine(root, "muestras", voice.Id + (voice.Id == "tomas" ? ".wav" : ".mp3"));
+        if (voice.Id != "claude") return false;
+        var file = Path.Combine(root, "muestras", "claude.mp3");
         if (!File.Exists(file)) return false;
         Dispose();
         sample = new MediaPlayer();
@@ -52,8 +46,7 @@ internal sealed class ReplySpeech : IDisposable
         pending = request;
         try
         {
-            var audio = voice.Service is not null ? await AzureAsync(text, request.Token)
-                : await LocalAsync(voice.Pocket, text, request.Token);
+            var audio = await LocalAsync(voice.Pocket, text, request.Token);
             request.Token.ThrowIfCancellationRequested();
             player = new SoundPlayer(new MemoryStream(audio));
             player.Load();
@@ -61,22 +54,6 @@ internal sealed class ReplySpeech : IDisposable
             request.Token.ThrowIfCancellationRequested();
         }
         finally { if (pending == request) pending = null; }
-    }
-
-    private static async Task<byte[]> AzureAsync(string text, CancellationToken ct)
-    {
-        using var request = new HttpRequestMessage { Method = HttpMethod.Post };
-        var region = Environment.GetEnvironmentVariable("SPEECH_REGION")!;
-        if (!Regex.IsMatch(region, @"\A[a-z0-9]+\z")) throw new InvalidDataException();
-        request.RequestUri = new Uri($"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1");
-        request.Headers.Add("Ocp-Apim-Subscription-Key", Environment.GetEnvironmentVariable("SPEECH_KEY"));
-        request.Headers.Add("X-Microsoft-OutputFormat", "riff-24khz-16bit-mono-pcm");
-        request.Headers.UserAgent.ParseAdd("Forja50/1.0");
-        var escaped = System.Security.SecurityElement.Escape(text);
-        request.Content = new StringContent($"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='es-AR'><voice name='es-AR-TomasNeural'>{escaped}</voice></speak>", Encoding.UTF8, "application/ssml+xml");
-        using var response = await Client.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsByteArrayAsync(ct);
     }
 
     private static async Task<byte[]> LocalAsync(PocketVoice? voice, string text, CancellationToken ct)

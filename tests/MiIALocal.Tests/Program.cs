@@ -519,7 +519,9 @@ await Test("Voz: JARVIS local por defecto y selección persistente sin credencia
     var paths = new AppPaths(Path.Combine(root, "reply-voices"));
     var settings = paths.LoadSettings();
     Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "La voz predeterminada debe ser local.");
-    foreach (var id in new[] { "none", "tomas", "claude", "pocket-spanish-Assistant" })
+    settings.ReplyVoice = "tomas";
+    Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "Una voz retirada debe volver a JARVIS.");
+    foreach (var id in new[] { "none", "claude", "pocket-spanish-Assistant" })
     {
         settings.ReplyVoice = id;
         paths.SaveSettings(settings);
