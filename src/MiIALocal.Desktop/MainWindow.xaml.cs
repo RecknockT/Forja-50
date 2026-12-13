@@ -744,9 +744,11 @@ public partial class MainWindow : Window
     private void ReadReplies_Changed(object sender, RoutedEventArgs e)
     {
         Silence();
-        if (ReadReplies.IsChecked == true && !AllowSpeech())
+        if (ReadReplies.IsChecked == true && !CanReadReplies())
         {
-            DictationStatus.Text = VoiceStatus();
+            DictationStatus.Text = VoiceChoice.SelectedItem is ReplyVoice { Id: "claude" }
+                ? "Claude requiere Piper. Podés elegir JARVIS en Configuración avanzada."
+                : VoiceStatus();
             ReadReplies.IsChecked = false;
             return;
         }
@@ -769,16 +771,8 @@ public partial class MainWindow : Window
         catch (Exception ex) { VoiceHint.Text = ex.Message; }
     }
 
-    private bool AllowSpeech()
-    {
-        if (VoiceChoice.SelectedItem is not ReplyVoice voice || voice.Id == "none") return false;
-        if (voice.Requirement is { } requirement)
-        {
-            MessageBox.Show(this, requirement, "Configurar voz", MessageBoxButton.OK, MessageBoxImage.Information);
-            return false;
-        }
-        return true;
-    }
+    private bool CanReadReplies() =>
+        VoiceChoice.SelectedItem is ReplyVoice { Id: not "none", Requirement: null };
 
     private string VoiceStatus() => VoiceChoice.SelectedItem switch
     {
@@ -817,7 +811,8 @@ public partial class MainWindow : Window
             VoiceHint.Text = $"Muestra grabada. {VoiceStatus()}";
             return;
         }
-        if (AllowSpeech()) _ = await SpeakAsync(selected.Pocket is not null ? PocketVoice.PreviewText
+        VoiceHint.Text = VoiceStatus();
+        if (CanReadReplies()) _ = await SpeakAsync(selected.Pocket is not null ? PocketVoice.PreviewText
             : "Hola, soy tu asistente de Forja. ¿En qué trabajamos hoy?");
     }
 
@@ -898,7 +893,7 @@ public partial class MainWindow : Window
         if (closing || dictation is not null || Chat.CoreWebView2 is null || Chat.Source is not { } page
             || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
         // Input remains usable even if the selected local synthesizer isn't ready.
-        ReadReplies.IsChecked = VoiceChoice.SelectedItem is ReplyVoice { Id: not "none", Requirement: null };
+        ReadReplies.IsChecked = CanReadReplies();
         voiceChatActive = true;
         UpdateVoiceChatButton();
         await CaptureAndInsertAsync(autoSend: true);
@@ -996,7 +991,7 @@ public partial class MainWindow : Window
                     }
                     else
                     {
-                        status.Text = "Mensaje enviado.";
+                        status.Text = "Mensaje enviado · Respuesta solo en texto.";
                     }
                 }
                 else
