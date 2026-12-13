@@ -89,14 +89,20 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.44 · Respuestas con voces locales
+
+            - Forja retira Tomás y Azure Speech. Si tenías Tomás seleccionado, Forja pasa a JARVIS.
+            - Charlar permite enviar mensajes con Whisper aunque la voz elegida todavía no esté preparada. En ese caso, recibís la respuesta en texto.
+            - Claude sigue disponible con Piper local. Si falta configurarlo, Forja muestra un aviso dentro de la interfaz sin abrir una ventana.
+
+            Cambios de versiones anteriores
+
             0.4.43 · Dictado y charla con Whisper local
 
             - Whisper Large v3 Turbo reconoce español en CPU sin recurrir al dictado de Windows. La primera descarga requiere confirmación y ocupa unos 574 MB.
             - Probar micrófono permite revisar la transcripción sin abrir el chat ni enviar mensajes.
             - Charlar escucha un turno por clic y envía el mensaje automáticamente. El micrófono se apaga antes de transcribir y permanece apagado después de la respuesta.
             - Dictar mensaje deja el texto en el editor para revisarlo antes del envío.
-
-            Cambios de versiones anteriores
 
             0.4.42: Cuando el reconocedor en segundo plano de Windows devuelve Unknown en aplicaciones sin empaquetar, el dictado y Charlar pasan automáticamente a Win + H con envío automático al terminar de hablar.
 
