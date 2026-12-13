@@ -38,6 +38,34 @@ public sealed class PocketVoice(AppPaths paths)
         new FileInfo(Path.Combine(Folder, asset.FileName)) is { Exists: true } file && file.Length == asset.Bytes;
     public bool Ready => File.Exists(Executable) && File.Exists(Config) && Files.All(Present);
 
+    public static IEnumerable<string> SpeechParts(string text)
+    {
+        const int limit = 480;
+        for (int start = 0; start < text.Length;)
+        {
+            int end = Math.Min(start + limit, text.Length);
+            if (end < text.Length)
+            {
+                int space = -1;
+                for (int i = end; i > start + limit / 2; i--)
+                {
+                    if (!char.IsWhiteSpace(text[i])) continue;
+                    if (space < 0) space = i;
+                    if (text[i] == '\n' || text[i - 1] is '.' or '?' or '!')
+                    {
+                        space = i;
+                        break;
+                    }
+                }
+                if (space >= 0) end = space;
+                else if (char.IsHighSurrogate(text[end - 1])) end--;
+            }
+            var part = text[start..end].Trim();
+            if (part.Length > 0) yield return part;
+            start = end;
+        }
+    }
+
     public void ApplyStyle(byte[] wav)
     {
         // Native Pocket TTS emits mono PCM16 at 24 kHz. Leave other formats untouched.

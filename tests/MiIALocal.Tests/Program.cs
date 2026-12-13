@@ -568,6 +568,19 @@ await Test("Voz: JARVIS aplica el efecto moderado y conserva el encabezado WAV",
     Assert(BitConverter.ToInt16(a, 44 + 143 * 2) != 0, "Falta la reflexión metálica.");
     return Task.CompletedTask;
 });
+await Test("Voz: respuestas largas por frases y sin cortar pares Unicode", () =>
+{
+    var sentence = new string('a', 260) + ".";
+    var text = sentence + " " + string.Join(" ", Enumerable.Repeat("respuesta", 3500));
+    var parts = PocketVoice.SpeechParts(text).ToArray();
+    Assert(parts[0] == sentence && parts.All(p => p.Length is > 0 and <= 480)
+        && string.Join(" ", parts) == text, "La lectura larga perdió texto o no respetó el límite.");
+    var word = new string('z', 479) + "🎙" + new string('y', 600);
+    var chunks = PocketVoice.SpeechParts(word).ToArray();
+    Assert(string.Concat(chunks) == word && chunks.All(p => !char.IsHighSurrogate(p[^1])), "Se cortó un carácter Unicode.");
+    Assert(!PocketVoice.SpeechParts("  \n ").Any(), "No se debe sintetizar silencio.");
+    return Task.CompletedTask;
+});
 await Test("Voz: JARVIS de 6 capas rechaza motores corruptos", async () =>
 {
     var paths = new AppPaths(Path.Combine(root, "pocket"));
@@ -593,6 +606,27 @@ await Test("Voz: leer solo texto final nuevo del asistente", () =>
         Assert(AgentSessions.CompletedReply(skipped.RootElement, 90) is null, "Se leyó un mensaje incompleto o ajeno.");
     }
     return Task.CompletedTask;
+});
+await Test("Iniciar IA: Qwen4 se verifica antes de abrir OpenCode", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "inicio qwen"));
+    var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16303, 15000, "fixture");
+    var settings = new AppSettings { EngineMode = EngineMode.Qwen4, LicenseAccepted = true };
+    GpuProfiles.Apply(settings, gpu);
+    foreach (var file in new[] { paths.AgentExe, paths.GitExe, paths.NodeExe, QwenPlannerProfile.EnginePath(paths),
+        paths.ActiveModelPath(settings), QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings) }
+        .Concat(InklingProfile.CudaLibraries.Select(name => Path.Combine(paths.InklingCudaDirectory, name))))
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "incompleto");
+    }
+    using var http = new HttpClient();
+    await using var runtime = new RuntimeSupervisor(paths, http);
+    var states = new List<RuntimeState>();
+    runtime.StateChanged += (state, _) => states.Add(state);
+    await Throws<InvalidDataException>(() => runtime.StartAsync(settings, gpu, paths.Root, default));
+    Assert(states.SequenceEqual([RuntimeState.Loading, RuntimeState.Error]) && runtime.AgentPort == 0
+        && !runtime.ModelReady, "OpenCode no debe arrancar si falla la carga de Qwen4.");
 });
 await Test("Qwen4: agente único y 128K con su propio reparto de memoria", () =>
 {

@@ -37,7 +37,7 @@ Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.30
 
 ### Un solo chat en OpenCode
 
-Pulsá **Preparar IA** para descargar el modelo seleccionado. Con **Abrir OpenCode** podés abrir el chat sin cargar los pesos. Pedile al modelo que planifique y, cuando quieras avanzar, que ejecute el plan en el mismo chat.
+Pulsá **Preparar IA** para descargar el modelo seleccionado. Elegí el proyecto y pulsá **Iniciar IA**. Forja comprueba la VRAM, carga el modelo seleccionado y abre OpenCode cuando el motor está listo. **Detener** libera la memoria de la IA. Pedile al modelo que planifique y, cuando quieras avanzar, que ejecute el plan en el mismo chat.
 
 El reconocimiento usa [Whisper Large v3 Turbo Q5](https://huggingface.co/ggerganov/whisper.cpp) en CPU con [Whisper.net](https://github.com/sandrohanea/whisper.net). Al pulsar **Dictar mensaje** o **Charlar** por primera vez, confirmá la descarga de 574 MB. Tras verificarla, volvé a pulsar para hablar. Necesitás permiso de Windows para usar el micrófono, pero podés transcribir en español sin conexión ni paquetes de reconocimiento de Windows.
 

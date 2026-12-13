@@ -1,6 +1,6 @@
 using MiIALocal.Core;
 using System.Diagnostics;
-using System.Media;
+using NAudio.Wave;
 
 namespace MiIALocal.Desktop;
 
@@ -14,23 +14,55 @@ internal sealed record ReplyVoice(string Id, string Label, PocketVoice? Pocket =
 internal sealed class ReplySpeech : IDisposable
 {
     private CancellationTokenSource? pending;
-    private SoundPlayer? player;
+    private readonly SemaphoreSlim output = new(1, 1);
 
     public async Task SpeakAsync(ReplyVoice voice, string text)
     {
-        Dispose();
-        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        Stop();
+        using var request = new CancellationTokenSource();
         pending = request;
+        var ct = request.Token;
         try
         {
-            var audio = await LocalAsync(voice, text, request.Token);
-            request.Token.ThrowIfCancellationRequested();
-            player = new SoundPlayer(new MemoryStream(audio));
-            player.Load();
-            await Task.Run(player.PlaySync);
-            request.Token.ThrowIfCancellationRequested();
+            // Keep process startup, audio processing and driver calls off the WPF dispatcher.
+            await Task.Run(async () =>
+            {
+                await output.WaitAsync(ct);
+                try
+                {
+                    foreach (var part in PocketVoice.SpeechParts(text))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        using var synthesis = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        synthesis.CancelAfter(TimeSpan.FromSeconds(90));
+                        var audio = await LocalAsync(voice, part, synthesis.Token);
+                        await PlayAsync(audio, ct);
+                    }
+                }
+                finally { output.Release(); }
+            }, ct);
+            ct.ThrowIfCancellationRequested();
         }
         finally { if (pending == request) pending = null; }
+    }
+
+    private static async Task PlayAsync(byte[] audio, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var stream = new MemoryStream(audio, writable: false);
+        using var reader = new WaveFileReader(stream);
+        using var player = new WaveOutEvent { DesiredLatency = 120 };
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.PlaybackStopped += (_, e) =>
+        {
+            if (e.Exception is { } error) finished.TrySetException(error);
+            else finished.TrySetResult();
+        };
+        player.Init(reader);
+        ct.ThrowIfCancellationRequested();
+        player.Play();
+        try { await finished.Task.WaitAsync(reader.TotalTime + TimeSpan.FromSeconds(5), ct); }
+        finally { player.Stop(); }
     }
 
     private static async Task<byte[]> LocalAsync(ReplyVoice selected, string text, CancellationToken ct)
@@ -67,11 +99,6 @@ internal sealed class ReplySpeech : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        pending?.Cancel();
-        player?.Stop();
-        player?.Dispose();
-        player = null;
-    }
+    public void Stop() => pending?.Cancel();
+    public void Dispose() => Stop();
 }

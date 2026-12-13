@@ -89,6 +89,13 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.46 · Inicio de la IA y lectura de respuestas
+
+            - Iniciar IA comprueba la VRAM y carga el modelo seleccionado antes de abrir OpenCode. El primer mensaje ya no inicia la carga.
+            - La síntesis, el procesamiento de audio y la reproducción de JARVIS se ejecutan en segundo plano. Las respuestas largas se leen en fragmentos y se pueden interrumpir con Silenciar.
+
+            Cambios de versiones anteriores
+
             0.4.45 · Charla continua con JARVIS
 
             - Pulsá Charlar una vez. Forja apaga el micrófono al procesar tu mensaje y vuelve a escuchar cuando JARVIS termina de hablar. Pulsá Detener para terminar o cambiá de ventana.
@@ -96,8 +103,6 @@ jobs:
             - Se retiran Claude y Piper. Si tenías Claude seleccionado, Forja pasa a JARVIS. La opción Ninguno se conserva.
             - Probar voz usa el motor local de JARVIS. Si falta prepararlo, Forja pide confirmación antes de descargarlo.
             - Podés seguir dictando con Whisper y recibir las respuestas en texto.
-
-            Cambios de versiones anteriores
 
             0.4.44 · Respuestas con voces locales
 

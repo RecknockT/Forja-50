@@ -352,12 +352,12 @@ public partial class MainWindow : Window
         var available = !busy && !closing;
         StartButton.IsEnabled = available && compatible && provisioner.IsPrepared(settings) && Directory.Exists(settings.LastProject)
             && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted
-                && (LoadsOnDemand || hardware!.SelectedGpu!.FreeMiB >= GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu)));
+                && hardware!.SelectedGpu!.FreeMiB >= GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu));
         StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !provisioner.IsPrepared(settings) ? "Prepará los modelos y herramientas de programación."
             : !Directory.Exists(settings.LastProject) ? "Elegí la carpeta de tu proyecto."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
-            : !LoadsOnDemand && runtime.State != RuntimeState.Ready && hardware!.SelectedGpu!.FreeMiB < GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu) ? $"El perfil elegido requiere {GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu):N0} MiB de VRAM libre." : null;
-        StartButton.Content = runtime.State == RuntimeState.Ready ? "Abrir proyecto" : LoadsOnDemand ? "Abrir OpenCode" : "Iniciar IA";
+            : runtime.State != RuntimeState.Ready && hardware!.SelectedGpu!.FreeMiB < GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu) ? $"El perfil elegido requiere {GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu):N0} MiB de VRAM libre." : null;
+        StartButton.Content = runtime.State == RuntimeState.Ready ? "Abrir proyecto" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
         PrepareButton.IsEnabled = available && compatible && runtime.State != RuntimeState.Ready;
         var hasModelPartial = VerifiedDownloader.HasPartial(ReleaseProfile.ModelFor(settings.EngineMode), paths.ActiveModelPath(settings))
@@ -581,7 +581,7 @@ public partial class MainWindow : Window
     private void Advanced_Click(object sender, RoutedEventArgs e)
     {
         if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)) return;
-        if (RuntimeSupervisor.LoadsOnDemand(settings.EngineMode)) return;
+        if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Inkling) return;
          var dialog = new AdvancedSettingsWindow(settings) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         settings.Tuning = dialog.Result; settings.ContextTokens = dialog.ContextTokens;
@@ -670,7 +670,7 @@ public partial class MainWindow : Window
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnExited(object? sender, CoreWebView2BrowserProcessExitedEventArgs args) => exited.TrySetResult();
         environment.BrowserProcessExited += OnExited;
-        try { Chat.Dispose(); browserReady = false; openCodeStartupScript = null; await exited.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+        try { Chat.Dispose(); browserReady = false; await exited.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
         finally
         {
             environment.BrowserProcessExited -= OnExited;
@@ -708,7 +708,7 @@ public partial class MainWindow : Window
     private void Silence()
     {
         speechGeneration++;
-        speech.Dispose();
+        speech.Stop();
     }
 
     private void Silence_Click(object sender, RoutedEventArgs e)
@@ -1111,44 +1111,9 @@ public partial class MainWindow : Window
                 DetailLabel.Text = p.TransferDetails;
             });
             await provisioner.PrepareAsync(settings, progress, ct);
-            StatusLabel.Text = LoadsOnDemand ? "IA preparada. Elegí tu proyecto y pulsá Abrir OpenCode."
-                : "IA preparada. Elegí tu proyecto y pulsá Iniciar IA.";
+            StatusLabel.Text = "IA preparada. Elegí tu proyecto y pulsá Iniciar IA.";
         }); }
         finally { preparing = false; RefreshControls(); }
-    }
-    private string? openCodeStartupScript;
-
-    private bool LoadsOnDemand => settings.Mode == AppMode.Programming && RuntimeSupervisor.LoadsOnDemand(settings.EngineMode);
-
-    private async void OpenCodeMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
-    {
-        if (sender is not CoreWebView2 browser || !Uri.TryCreate(e.Source, UriKind.Absolute, out var source)
-            || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != runtime.AgentPort) return;
-        using var message = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
-        if (!OpenCodeStartup.TryRead(message.RootElement, out var id)) return;
-
-        void Reply(string? error) => browser.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(
-            new { kind = "forja-model-result", id, error }));
-
-        if (!LoadsOnDemand || busy || closing || runtime.State != RuntimeState.Ready)
-        {
-            Reply("Esperá a que Forja termine la operación en curso.");
-            return;
-        }
-        if (!runtime.ModelReady)
-        {
-            await RunOperationAsync(async ct =>
-            {
-                var detected = await HardwareDetector.DetectAsync(ct);
-                if (detected.Problem is { } problem) throw new InvalidOperationException(problem);
-                var gpu = detected.SelectedGpu!;
-                var minimum = GpuProfiles.MinimumFreeMiB(settings, gpu);
-                if (gpu.FreeMiB < minimum)
-                    throw new InvalidOperationException($"El modelo necesita {minimum:N0} MiB de VRAM libre. Hay {gpu.FreeMiB:N0} MiB disponibles.");
-                await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
-            });
-        }
-        if (!closing) Reply(runtime.ModelReady ? null : StatusLabel.Text);
     }
     private async void Start_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
     {
@@ -1168,12 +1133,10 @@ public partial class MainWindow : Window
         var gpu = hardware.SelectedGpu!;
         GpuProfiles.ValidateBackend(settings);
         var minimumFree = GpuProfiles.MinimumFreeMiB(settings, gpu);
-        if (!LoadsOnDemand && runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode != EngineMode.KvMem
+        if (runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode != EngineMode.KvMem
             ? $"Este perfil necesita al menos unos {minimumFree:N0} MiB libres antes de iniciar. Cerrá otras aplicaciones que usen la GPU y reintentá; no se cerrará ningún programa ajeno."
             : $"Este perfil pide al menos {minimumFree:N0} MiB libres para intentar el inicio. Cerrá otras aplicaciones que usen la GPU o elegí un perfil de menor contexto; no se cerrará ningún programa ajeno.");
-        var url = LoadsOnDemand
-            ? await runtime.OpenChatAsync(settings, gpu, settings.LastProject, ct)
-            : await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
+        var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
         await OpenChatAsync(url); DetailLabel.Text = "Proyecto: " + settings.LastProject;
     });
     private async Task OpenChatAsync(string url)
@@ -1207,18 +1170,10 @@ public partial class MainWindow : Window
                     if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Host != "127.0.0.1" || uri.Port != runtime.AgentPort) e.Cancel = true;
                 };
                 Chat.CoreWebView2.NavigationCompleted += (_, e) => File.AppendAllText(Path.Combine(paths.Logs, "browser-navigation.log"), $"Completed success={e.IsSuccess} status={e.HttpStatusCode} error={e.WebErrorStatus}" + Environment.NewLine);
-                Chat.CoreWebView2.WebMessageReceived += OpenCodeMessage;
                 Chat.CoreWebView2.NewWindowRequested += (_, e) => { e.Handled = true; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme == "https") OpenExternal(uri.AbsoluteUri); };
                 Chat.CoreWebView2.Settings.IsPasswordAutosaveEnabled = false;
                 Chat.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
                 browserReady = true;
-            }
-            if (LoadsOnDemand && openCodeStartupScript is null)
-                openCodeStartupScript = await Chat.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OpenCodeStartup.Script);
-            else if (!LoadsOnDemand && openCodeStartupScript is { } script)
-            {
-                Chat.CoreWebView2.RemoveScriptToExecuteOnDocumentCreated(script);
-                openCodeStartupScript = null;
             }
             Chat.CoreWebView2.Navigate(url); WelcomePane.Visibility = Visibility.Collapsed; SetChatVisible(true);
         }
