@@ -53,8 +53,16 @@ internal static class WindowsDictation
                     if ($comp.Status -eq 'Success') {
                         try {
                             $res = AwaitWinRt ($rec.RecognizeAsync()) ([Windows.Media.SpeechRecognition.SpeechRecognitionResult])
-                            if ($res.Status -eq 'Success' -and $res.Text) { [Console]::Write($res.Text) }
-                            exit 0
+                            switch ($res.Status.ToString()) {
+                                'Success' { if ($res.Text) { [Console]::Write($res.Text) }; exit 0 }
+                                'TimeoutExceeded' { exit 0 }
+                                'UserCanceled' { exit 0 }
+                                'MicrophoneUnavailable' { exit 5 }
+                                'NetworkFailure' { exit 6 }
+                                'AudioQualityFailure' { exit 7 }
+                                'TopicLanguageNotSupported' { break }
+                                default { [Console]::Write($res.Status.ToString()); exit 8 }
+                            }
                         } catch {
                             if ($_.Exception.ToString() -match '0x80045509|privacy policy') { exit 4 }
                             throw
@@ -107,6 +115,10 @@ internal static class WindowsDictation
                 0 => text,
                 2 => throw new InvalidOperationException("Instalá el reconocimiento de voz en español desde Configuración de Windows."),
                 4 => throw new InvalidOperationException("Activá el reconocimiento de voz en Configuración > Privacidad y seguridad > Voz."),
+                5 => throw new InvalidOperationException("Windows no detectó un micrófono disponible."),
+                6 => throw new InvalidOperationException("Sin conexión para el reconocimiento de voz en línea de Windows."),
+                7 => throw new InvalidOperationException("No se entendió el audio. Acercate al micrófono o subí su volumen."),
+                8 => throw new InvalidOperationException($"Error de reconocimiento de voz ({text})."),
                 _ => throw new InvalidOperationException("Windows no pudo iniciar el dictado. Revisá el micrófono predeterminado y sus permisos."),
             };
         }
