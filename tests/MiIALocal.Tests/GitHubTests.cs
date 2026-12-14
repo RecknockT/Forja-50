@@ -18,6 +18,12 @@ static class GitHubTests
             });
             assert(await connection.LoginAsync(default) == "fixture-user" && GitHubConnection.SavedAccount(paths)?.Login == "fixture-user", "No se confirmó la cuenta.");
             var environment = GitHubConnection.GitEnvironment(paths, "2");
+            var instructions = AgentConfiguration.InstructionsForGitHub(environment.Count != 0);
+            assert(instructions.Contains("git config --get credential.https://github.com.username")
+                && environment["GIT_CONFIG_KEY_4"] == "credential.https://github.com.username"
+                && environment["GIT_CONFIG_VALUE_4"] == "fixture-user"
+                && instructions.Contains("git ls-remote origin HEAD")
+                && !instructions.Contains("fixture-user"), "La IA debe poder verificar Git sin persistir la cuenta en sus instrucciones.");
             assert(environment["GIT_CONFIG_COUNT"] == "5" && environment["GIT_CONFIG_KEY_2"] == "credential.https://github.com.helper" && environment["GIT_CONFIG_VALUE_2"] == "", "No se aisló la cadena de helpers HTTPS.");
             assert(environment["GCM_CREDENTIAL_STORE"] == "dpapi" && environment["GCM_DPAPI_STORE_PATH"] == paths.GitHubCredentialStore && environment["GCM_INTERACTIVE"] == "never", "Se reutilizará el almacén de otra app o habrá prompts automáticos.");
             assert(!environment.ContainsKey("PATH") && !environment.Keys.Any(k => k.Contains("TOKEN")), "Se alteró PATH o se expuso un token.");
@@ -45,6 +51,7 @@ static class GitHubTests
             new GitHubConnection(paths).Disconnect(settings);
             assert(!Directory.Exists(paths.GitHubCredentialStore) && !File.Exists(paths.GitHubAccountFile) && File.Exists(paths.SettingsFile) && File.Exists(model), "Cerrar sesión borró datos ajenos.");
             assert(GitHubConnection.GitEnvironment(paths).Count == 0, "Se activó un helper sin sesión.");
+            assert(!AgentConfiguration.InstructionsForGitHub(false).Contains("tiene una cuenta de GitHub guardada"), "Se anunció una sesión desconectada.");
             Directory.CreateDirectory(paths.GitHubCredentialStore); settings.LastProject = paths.GitHubCredentialStore;
             try { new GitHubConnection(paths).Disconnect(settings); throw new Exception("Se borró una carpeta de proyecto."); } catch (IOException) { }
             foreach (var invalid in new[] { "", "-user", "user\nhelper", "ghp_fake_token", new string('a', 40) }) assert(!GitHubConnection.ValidLogin(invalid), "Se aceptó un identificador inválido.");

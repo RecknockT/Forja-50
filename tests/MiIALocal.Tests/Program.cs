@@ -347,6 +347,17 @@ await Test("Avanzada: parámetros reales, límite del agente y números con punt
     finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
     return Task.CompletedTask;
 });
+await Test("Actualizador: instalación silenciosa en la misma carpeta y reinicio de Forja", () =>
+{
+    var directory = Path.Combine(root, "Mi carpeta con espacios");
+    var installer = Path.Combine(root, "Forja 50 Setup.exe");
+    var start = AppUpdates.SilentSetup(installer, directory + Path.DirectorySeparatorChar);
+    Assert(start.FileName == installer && start.CreateNoWindow && !start.UseShellExecute, "No se inició el paquete verificado directamente.");
+    foreach (var arg in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/SP-", "/NORESTART",
+        "/NOCLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/FORJAUPDATE=" + Environment.ProcessId, "/DIR=" + directory })
+        Assert(start.ArgumentList.Contains(arg), "Falta " + arg);
+    return Task.CompletedTask;
+});
 await Test("Actualizador: versiones, canales, paquetes y origen", () =>
 {
     string Release(string version, bool preview = true, bool draft = false, string? url = null, string? digest = null) => System.Text.Json.JsonSerializer.Serialize(new {

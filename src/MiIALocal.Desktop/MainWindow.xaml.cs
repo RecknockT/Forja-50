@@ -43,6 +43,7 @@ public partial class MainWindow : Window
     private static readonly Brush ActiveTealBrush = new SolidColorBrush(Color.FromRgb(0x08, 0x7F, 0x70));
     private TaskCompletionSource? operationFinished;
     private string? pendingInstaller;
+    private AppUpdate? availableUpdate;
     private Func<bool>? closeConfirmationForTest;
     private bool preparing, preparationPaused;
     private bool busy, closing, exiting, browserReady, synchronizingProfile = true, populatingContext, populatingMode;
@@ -625,14 +626,15 @@ public partial class MainWindow : Window
         synchronizingProfile = false;
         paths.SaveSettings(settings); UpdateConfigurationSummary();
     }
-    private async Task RunOperationAsync(Func<CancellationToken, Task> action)
+    private Task RunOperationAsync(Func<CancellationToken, Task> action) => RunOperationAsync(action, false);
+    private async Task RunOperationAsync(Func<CancellationToken, Task> action, bool updating)
     {
         if (!preparing && !visualPane.IsPreparing) preparationPaused = false;
         if (busy || closing) return; busy = true; operation = new(); operationFinished = new(TaskCreationOptions.RunContinuationsAsynchronously); Progress.Visibility = Visibility.Visible; Progress.IsIndeterminate = true; RefreshControls();
         try
         {
             await action(operation.Token);
-            if (settings.Mode == AppMode.Visual) DetailLabel.Text = visualPane.IsReady ? "La IA está lista para tu próxima creación." : "Podés iniciar la IA desde el botón de arriba a la derecha.";
+            if (!updating && settings.Mode == AppMode.Visual) DetailLabel.Text = visualPane.IsReady ? "La IA está lista para tu próxima creación." : "Podés iniciar la IA desde el botón de arriba a la derecha.";
         }
         catch (OperationCanceledException)
         {
@@ -1193,18 +1195,27 @@ public partial class MainWindow : Window
     {
         await RunOperationAsync(async ct =>
         {
-            StatusLabel.Text = "Buscando actualizaciones...";
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var portable = File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"));
-            var update = await AppUpdates.CheckAsync(http, ReleaseProfile.Version, portable, timeout.Token);
-            if (update is null) { StatusLabel.Text = "Ya tenés la última versión disponible: " + ReleaseProfile.Version; return; }
-            if (MessageBox.Show(this, $"Está disponible {update.Version}. ¿Descargarla?\n\nLa descarga se verifica con SHA-256. Tus modelos, chats y ajustes se conservan.\n" + (portable ? "La edición portable se reemplaza manualmente." : "Al terminar se detendrá la IA y se abrirá el instalador."), "Actualizar Forja 50", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (availableUpdate is not { } update)
+            {
+                StatusLabel.Text = "Buscando actualizaciones...";
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                availableUpdate = await AppUpdates.CheckAsync(http, ReleaseProfile.Version, portable, timeout.Token);
+                if (availableUpdate is null) { StatusLabel.Text = "Ya tenés la última versión disponible: " + ReleaseProfile.Version; return; }
+                UpdateButton.Content = portable ? "Descargar portable" : "Actualizar y reiniciar";
+                StatusLabel.Text = $"Forja {availableUpdate.Version} disponible. Pulsá «{UpdateButton.Content}».";
+                DetailLabel.Text = portable ? "El ZIP se reemplaza manualmente."
+                    : "Se detendrá la IA y se reiniciará Forja. Tus modelos, chats y ajustes se conservan.";
+                return;
+            }
+            StatusLabel.Text = $"Descargando Forja {update.Version}…";
             var destination = Path.Combine(paths.Root, "updates", update.Asset.FileName);
             await new VerifiedDownloader(http).DownloadAsync(update.Asset, destination, new Progress<PreparationProgress>(p =>
             {
-                if (ct.IsCancellationRequested || closing) return;
-                StatusLabel.Text = p.Stage; Progress.IsIndeterminate = p.Percentage is null;
+                if (ct.IsCancellationRequested || closing || pendingInstaller != null) return;
+                StatusLabel.Text = p.Percentage is { } percent ? $"Actualizando Forja · {percent:0}%" : p.Stage;
+                Progress.IsIndeterminate = p.Percentage is null;
                 DetailLabel.Text = p.TransferDetails;
                 if (p.Percentage is { } value) Progress.Value = value;
             }), ct);
@@ -1217,11 +1228,12 @@ public partial class MainWindow : Window
             }
             else
             {
-                await runtime.StopAsync();
-                SetChatVisible(false); WelcomePane.Visibility = Visibility.Visible;
+                if (closing) return;
+                StatusLabel.Text = "Actualización verificada. Reiniciando Forja…";
+                DetailLabel.Text = "Forja se abrirá al terminar.";
                 pendingInstaller = destination;
             }
-        });
+        }, updating: true);
         if (pendingInstaller is not null && !closing) Close();
     }
     private void Versions_Click(object sender, RoutedEventArgs e) => OpenExternal(AppUpdates.ReleasesUrl);
@@ -1248,9 +1260,9 @@ public partial class MainWindow : Window
     }
     private async Task FinishClosingAsync()
     {
-        var confirmed = closeConfirmationForTest?.Invoke() ?? MessageBox.Show(this,
+        var confirmed = pendingInstaller != null || (closeConfirmationForTest?.Invoke() ?? MessageBox.Show(this,
             "¿Querés cerrar Forja? Se detendrá la IA, se liberará su memoria y se pausarán las descargas. Tus proyectos y chats se conservan.",
-            "Cerrar Forja 50", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+            "Cerrar Forja 50", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes);
         if (!confirmed)
         { pendingInstaller = null; closing = false; RefreshControls(); return; }
         dictation?.Cancel(); operation?.Cancel(); healthTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel();
@@ -1262,6 +1274,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            pendingInstaller = null;
             LogError(ex); closing = false; healthTimer.Start(); RefreshControls();
             StatusLabel.Text = "No se pudo terminar de detener la IA. Revisá Diagnóstico y volvé a intentar cerrar.";
             return;
@@ -1271,9 +1284,8 @@ public partial class MainWindow : Window
         {
             try
             {
-                var start = new ProcessStartInfo(installer) { UseShellExecute = true };
-                start.ArgumentList.Add("/DIR=" + AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
-                Process.Start(start);
+                using var setup = Process.Start(AppUpdates.SilentSetup(installer, AppContext.BaseDirectory))
+                    ?? throw new InvalidOperationException("No se pudo iniciar la actualización.");
             }
             catch (Exception ex)
             {

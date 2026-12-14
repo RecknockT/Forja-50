@@ -8,6 +8,24 @@ public sealed record AppUpdate(string Version, string ReleaseUrl, DownloadAsset 
 
 public static class AppUpdates
 {
+    public static System.Diagnostics.ProcessStartInfo SilentSetup(string installer, string directory)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(installer)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(installer)!,
+            ArgumentList =
+            {
+                "/VERYSILENT", "/SUPPRESSMSGBOXES", "/SP-", "/NORESTART",
+                "/NOCLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS",
+                "/FORJAUPDATE=" + Environment.ProcessId,
+                "/DIR=" + Path.TrimEndingDirectorySeparator(directory)
+            }
+        };
+        return start;
+    }
+
     public const string ReleasesUrl = "https://github.com/RecknockT/Forja-50/releases";
     public const string LegacyReleasesUrl = "https://github.com/RecknockT/Mi-IA-Local/releases";
     public const string ApiUrl = "https://api.github.com/repos/RecknockT/Forja-50/releases?per_page=100";

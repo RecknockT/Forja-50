@@ -81,7 +81,8 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             SetState(RuntimeState.Loading, "Modelo listo. Abriendo OpenCode…");
             AgentPort = FreePort(); AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var instruction = Path.Combine(paths.Root, "instrucciones.md");
-            AppPaths.AtomicWrite(instruction, AgentConfiguration.Instructions);
+            var gitEnvironment = GitHubConnection.GitEnvironment(paths);
+            AppPaths.AtomicWrite(instruction, AgentConfiguration.InstructionsForGitHub(gitEnvironment.Count != 0));
             var agentTuning = inkling || qwen4 ? new EngineTuning() : settings.Tuning;
             var agentModelName = qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
             var agentModelId = qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
@@ -97,7 +98,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 ["OPENCODE_DISABLE_SHARE"] = "true", ["DO_NOT_TRACK"] = "1", ["OTEL_SDK_DISABLED"] = "true",
                 ["PATH"] = Path.GetDirectoryName(paths.GitExe) + ";" + Path.GetDirectoryName(paths.NodeExe) + ";" + Environment.GetEnvironmentVariable("PATH")
             };
-            foreach (var (key, value) in GitHubConnection.GitEnvironment(paths)) environment[key] = value;
+            foreach (var (key, value) in gitEnvironment) environment[key] = value;
             agent = OwnedProcess.Start(paths.AgentExe, ["serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString(), "--pure"], selectedProject, NewLog("agente"), environment);
             var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
             await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/global/health"), auth, TimeSpan.FromMinutes(1), ct);

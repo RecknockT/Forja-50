@@ -21,6 +21,8 @@ La 3090 tiene opciones KVMem de 128K, 64K y 32K. Al cambiar desde los valores de
 
 ## Cuenta de GitHub
 
+Forja usa Git por HTTPS para acceder a repositorios. GitHub CLI (`gh`) dentro de OpenCode tiene su propia sesión. Si `gh auth status` indica que falta iniciar sesión, Git todavía puede funcionar. Podés pedirle a la IA que compruebe la cuenta configurada y la lectura del remoto con `git ls-remote origin HEAD`. Esa consulta no cambia archivos ni comprueba permisos de escritura.
+
 Con la IA detenida, abrí **Cuenta de GitHub**. **Conectar con GitHub** prepara Git portable y Git Credential Manager oficiales (sin modelos de IA) y abre la autorización en tu navegador. Completá vos el inicio de sesión y los permisos en GitHub. Forja no pide tu contraseña. El apartado muestra la cuenta guardada localmente; GitHub verifica permisos y vigencia al operar sobre cada repositorio.
 
 La sesión se guarda cifrada mediante Windows DPAPI en `github-auth`; `github-account.json` contiene únicamente el nombre público de cuenta. Se usa un almacén separado de otros programas. El agente recibe la configuración del gestor para GitHub por HTTPS, sin inyectar un token en su configuración ni guardarlo en registros. No se modifica tu configuración global de Git. Si no conectás una cuenta de Forja, conserva la autenticación externa que ya uses.
@@ -57,7 +59,9 @@ En una RTX 5080 con video en el navegador, la prueba de 128K procesó 126.291 to
 
 Si usabas Qwen 27B con NInfer nativo, la aplicación pasa a Qwen4 a 96K y vuelve a pedirte que revises su licencia. Los archivos anteriores se conservan y podés administrar su espacio desde Forja.
 
-Si la descarga actual está trabada, pulsá Cancelar o Pausar y esperá a que se detenga antes de actualizar. Después usá **Buscar actualizaciones**. El actualizador verifica el paquete antes de abrir el instalador; en portable descarga el ZIP y explica cómo conservar `datos`.
+Si hay una descarga en curso, pulsá **Cancelar** o **Pausar** y esperá a que se detenga. Pulsá **Buscar actualizaciones**. Si hay una versión nueva, guardá tu trabajo y elegí **Actualizar y reiniciar**. Forja muestra el progreso de descarga, verifica el paquete con SHA-256 y detiene la IA. Se cierra unos instantes mientras actualiza en la misma carpeta y se vuelve a abrir automáticamente. Se conservan tus modelos, chats, ajustes y la elección del acceso directo. La instalación inicial sigue permitiendo elegir la carpeta.
+
+En la edición portable, **Descargar portable** guarda el ZIP verificado y muestra cómo conservar la carpeta `datos`. El reemplazo del portable sigue siendo manual.
 
 ## Datos y diagnóstico
 

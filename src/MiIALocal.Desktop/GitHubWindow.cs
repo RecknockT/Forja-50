@@ -64,7 +64,9 @@ public sealed class GitHubWindow : Window
         var accounts = await connection.AccountsAsync(ct);
         hasSession = accounts.Count != 0;
         account.Text = hasSession ? "Cuenta guardada: " + string.Join(", ", accounts) : "Sin cuenta conectada";
-        status.Text = hasSession ? "Sesión local guardada. GitHub verificará los permisos al acceder a cada repositorio. Para cambiar de cuenta, cerrá esta sesión primero." : "Al conectar se descargarán Git y su gestor de sesión si faltan. No hace falta preparar ni iniciar la IA.";
+        status.Text = hasSession
+            ? "Cuenta guardada para Git por HTTPS. GitHub verifica el acceso a cada repositorio al usarlo. La herramienta gh de OpenCode tiene una sesión independiente."
+            : "Al conectar se descargarán Git y su gestor de sesión si faltan. No hace falta preparar ni iniciar la IA.";
     }
     private Task RunAsync(Func<CancellationToken, Task> action)
     {

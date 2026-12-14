@@ -6,7 +6,7 @@
   #define SetupOutput "..\artifacts"
 #endif
 #ifndef AppVersionText
-  #define AppVersionText "0.4.46-dev"
+  #define AppVersionText "0.4.47-dev"
 #endif
 [Setup]
 AppId={{9AD610A8-C95C-460B-B5BD-2F45CC736DC0}
@@ -52,9 +52,9 @@ Type: dirifempty; Name: "{userprograms}\Mi IA Local"
 Type: files; Name: "{autodesktop}\Mi IA Local.lnk"
 [Icons]
 Name: "{group}\Forja 50"; Filename: "{app}\Forja 50.exe"
-Name: "{autodesktop}\Forja 50"; Filename: "{app}\Forja 50.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Forja 50"; Filename: "{app}\Forja 50.exe"; Check: CreateDesktopShortcut
 [Run]
-Filename: "{app}\Forja 50.exe"; Flags: nowait skipifsilent; Check: LaunchAfterInstall
+Filename: "{app}\Forja 50.exe"; Flags: nowait; Check: LaunchAfterInstall
 ; La limpieza siempre es optativa. La desinstalación silenciosa conserva los datos.
 [Code]
 var
@@ -63,6 +63,32 @@ var
   LaunchCheck: TNewCheckBox;
   DownloadHint: TNewStaticText;
   PreviousInstallDir: String;
+  AppUpdate: Boolean;
+
+function OpenProcess(Access: LongWord; Inherit: Boolean; ProcessId: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Timeout: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function InitializeSetup: Boolean;
+var
+  ParentId: Integer;
+  Parent: THandle;
+begin
+  Result := True;
+  ParentId := StrToIntDef(ExpandConstant('{param:FORJAUPDATE|0}'), 0);
+  AppUpdate := WizardSilent and (ParentId > 0);
+  if not AppUpdate then Exit;
+  { Only wait for the instance that requested this update. Never close other apps. }
+  Parent := OpenProcess($00100000, False, ParentId);
+  if Parent <> 0 then
+  begin
+    Result := WaitForSingleObject(Parent, 30000) = 0;
+    CloseHandle(Parent);
+  end;
+end;
 
 function RegisteredInstallDir: String;
 begin
@@ -124,6 +150,8 @@ begin
   DesktopShortcutCheck.Height := ScaleY(22);
   DesktopShortcutCheck.Caption := 'Crear un acceso directo en el escritorio';
   DesktopShortcutCheck.Checked := True;
+  if AppUpdate then
+    DesktopShortcutCheck.Checked := FileExists(ExpandConstant('{autodesktop}\Forja 50.lnk'));
   DesktopShortcutCheck.TabOrder := WizardForm.DirBrowseButton.TabOrder + 1;
 
   LaunchCheck := TNewCheckBox.Create(WizardForm);
@@ -176,7 +204,13 @@ end;
 
 function LaunchAfterInstall: Boolean;
 begin
-  Result := not WizardSilent and LaunchCheck.Checked;
+  Result := AppUpdate or ((not WizardSilent) and LaunchCheck.Checked);
+end;
+
+function CreateDesktopShortcut: Boolean;
+begin
+  if AppUpdate then Result := DesktopShortcutCheck.Checked
+  else Result := WizardIsTaskSelected('desktopicon');
 end;
 
 function InitializeUninstall: Boolean;

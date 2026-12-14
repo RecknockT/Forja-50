@@ -50,6 +50,16 @@ public static class AgentConfiguration
             ["agent"] = new { build = new { temperature = tuning.AgentTemperature }, plan = new { disable = true } }
         });
     }
+    public static string InstructionsForGitHub(bool configured) => Instructions + "\n" +
+        (configured
+            ? "Forja tiene una cuenta de GitHub guardada y configuró Git por HTTPS para esta sesión. Consultá el nombre público con `git config --get credential.https://github.com.username`."
+            : "Forja no configuró una cuenta de GitHub para esta sesión. Puede existir una autenticación externa de Git o SSH.") + "\n" +
+        """
+        GitHub CLI (gh) tiene una sesión independiente. No deduzcas el estado de Forja de gh auth status, de user.name ni de user.email.
+        Si preguntan por el acceso al proyecto de GitHub, comprobá la lectura con git ls-remote origin HEAD si existe ese remoto. Distinguí cuenta guardada, lectura y permiso de escritura. Un repo público puede leerse sin sesión. No pruebes con push.
+        No muestres tokens, credenciales, URLs con claves ni el entorno completo. No solicites otro inicio de sesión por un fallo de gh si Git funciona.
+        """;
+
     public const string Instructions = """
         Respondé en español claro. Antes de modificar el proyecto leé sus instrucciones AGENTS.md y las referencias que indiquen.
         Si el pedido es solo planificar, devolvé el plan sin modificar archivos del proyecto.
