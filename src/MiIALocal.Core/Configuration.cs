@@ -10,7 +10,7 @@ public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
 {
-    public const string Version = "0.4.47-dev";
+    public const string Version = "0.4.48-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -61,7 +61,7 @@ public sealed class AppSettings
     public string ReplyVoice
     {
         get;
-        set => field = value is "none" ? value : "pocket-spanish-Assistant";
+        set => field = value is "none" or QwenVoice.Deep or QwenVoice.Warm ? value : "pocket-spanish-Assistant";
     } = "pocket-spanish-Assistant";
     public EngineTuning Tuning { get; set; } = new();
     public bool UseRecommendedProfile { get; set; } = true;

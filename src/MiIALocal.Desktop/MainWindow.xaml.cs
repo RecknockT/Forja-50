@@ -58,10 +58,13 @@ public partial class MainWindow : Window
             if (conversation.Active) EndConversation();
         };
         Closed += (_, _) => { replyTimer.Stop(); speech.Dispose(); };
+        var qwenVoice = new QwenVoice(paths);
         ReplyVoice[] voices =
         [
             new("none", "Ninguno"),
-            new("pocket-spanish-Assistant", "Estilo JARVIS · CPU", new PocketVoice(paths))
+            new("pocket-spanish-Assistant", "Estilo JARVIS · CPU", new PocketVoice(paths)),
+            new(QwenVoice.Deep, "Relator grave · Qwen3", Qwen: qwenVoice),
+            new(QwenVoice.Warm, "Narradora cálida · Qwen3", Qwen: qwenVoice)
         ];
         VoiceChoice.ItemsSource = voices;
         VoiceChoice.SelectedItem = voices.FirstOrDefault(v => v.Id == settings.ReplyVoice)
@@ -733,6 +736,7 @@ public partial class MainWindow : Window
     private void StopVoiceChat()
     {
         conversation.Stop();
+        speech.Dispose();
         dictation?.Cancel();
         UpdateVoiceChatButton();
     }
@@ -753,7 +757,7 @@ public partial class MainWindow : Window
         VoiceChatLabel.Text = conversation.Active ? "Detener" : "Charlar";
         VoiceChatButton.ToolTip = conversation.Active
             ? "Detener charla por voz"
-            : "Con JARVIS, vuelve a escuchar después de cada respuesta. Pulsá Detener para terminar.";
+            : "Con una voz preparada, vuelve a escuchar después de cada respuesta. Pulsá Detener para terminar.";
     }
 
     private void ReadReplies_Changed(object sender, RoutedEventArgs e)
@@ -791,6 +795,7 @@ public partial class MainWindow : Window
     {
         ReplyVoice { Id: "none" } => "No se leerán las respuestas en voz alta.",
         ReplyVoice { Requirement: { } requirement } => requirement,
+        ReplyVoice { Qwen: not null } => "Qwen3-TTS VoiceDesign · CPU · 6 hilos · Lectura progresiva sin conexión.",
         _ => "Síntesis local en CPU · Efecto electrónico moderado."
     };
 
@@ -799,26 +804,31 @@ public partial class MainWindow : Window
         if (busy || closing || dictation is not null) return;
         Silence();
         if (VoiceChoice.SelectedItem is not ReplyVoice selected || selected.Id == "none") return;
-        if (selected.Pocket is { Ready: false } voice)
+        if (selected.Requirement is not null)
         {
-            if (MessageBox.Show(this, $"¿Preparar JARVIS con Pocket TTS (aprox. {voice.DownloadMB} MB pendientes)? Los archivos se guardan en {paths.Runtime}. La síntesis funciona en CPU.",
+            var description = selected.Qwen is { } profile
+                ? $"las dos voces de Qwen3-TTS VoiceDesign con ONNX INT4 y Python aislado (aprox. {profile.DownloadMB} MB)"
+                : $"JARVIS con Pocket TTS (aprox. {selected.Pocket!.DownloadMB} MB pendientes)";
+            if (MessageBox.Show(this, $"¿Preparar {description}? Los archivos se guardan en {paths.Runtime}. La síntesis funciona en CPU.",
                 "Preparar voz local", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             await RunOperationAsync(async ct =>
             {
-                await provisioner.PreparePocketAsync(voice, new Progress<PreparationProgress>(p =>
+                var progress = new Progress<PreparationProgress>(p =>
                 {
                     if (closing || ct.IsCancellationRequested) return;
                     StatusLabel.Text = p.Stage;
                     DetailLabel.Text = p.TransferDetails;
                     Progress.IsIndeterminate = p.Percentage is null;
                     if (p.Percentage is { } percent) Progress.Value = percent;
-                }), ct);
-                StatusLabel.Text = "Voz preparada · JARVIS";
+                });
+                if (selected.Qwen is { } qwen) await qwen.PrepareAsync(new VerifiedDownloader(http), progress, ct);
+                else await provisioner.PreparePocketAsync(selected.Pocket!, progress, ct);
+                StatusLabel.Text = "Voz preparada · " + selected.Label;
             });
-            if (closing || !voice.Ready || !ReferenceEquals(VoiceChoice.SelectedItem, selected)) return;
+            if (closing || selected.Requirement is not null || !ReferenceEquals(VoiceChoice.SelectedItem, selected)) return;
         }
         VoiceHint.Text = VoiceStatus();
-        if (CanReadReplies()) _ = await SpeakAsync(PocketVoice.PreviewText);
+        if (CanReadReplies()) _ = await SpeakAsync(selected.Qwen is null ? PocketVoice.PreviewText : QwenVoice.Preview);
     }
 
     private async Task<bool> SpeakAsync(string text)
@@ -827,7 +837,7 @@ public partial class MainWindow : Window
         var generation = speechGeneration;
         try
         {
-            await speech.SpeakAsync(voice, text);
+            await speech.SpeakAsync(voice, text, conversation.Active);
             return generation == speechGeneration && !closing;
         }
         catch (OperationCanceledException) when (generation != speechGeneration || closing) { return false; }

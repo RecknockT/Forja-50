@@ -89,13 +89,18 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.48 · Dos voces locales de Qwen3-TTS
+
+            - Elegí Relator grave o Narradora cálida y pulsá Probar voz. Las dos opciones comparten una descarga verificada de unos 2,3 GB. JARVIS sigue como voz predeterminada.
+            - VoiceDesign INT4 genera audio por bloques en CPU con seis hilos. Durante la charla, el motor se mantiene cargado entre turnos.
+
+            Cambios de versiones anteriores
+
             0.4.47 · Actualización silenciosa y cuenta de GitHub
 
             - Desde esta versión, elegí Buscar actualizaciones y luego Actualizar y reiniciar. Forja verifica la descarga, actualiza en la misma carpeta y vuelve a abrirse sin mostrar el instalador. Conserva la elección del acceso directo.
             - Al pasar desde una versión anterior todavía puede aparecer el asistente. La primera instalación mantiene sus opciones y el portable se sigue actualizando manualmente.
             - La IA recibe instrucciones para comprobar la cuenta de Git por HTTPS y el acceso de lectura al repositorio por separado de la sesión de GitHub CLI.
-
-            Cambios de versiones anteriores
 
             0.4.46 · Inicio de la IA y lectura de respuestas
 

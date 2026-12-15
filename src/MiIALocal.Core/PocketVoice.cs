@@ -38,9 +38,9 @@ public sealed class PocketVoice(AppPaths paths)
         new FileInfo(Path.Combine(Folder, asset.FileName)) is { Exists: true } file && file.Length == asset.Bytes;
     public bool Ready => File.Exists(Executable) && File.Exists(Config) && Files.All(Present);
 
-    public static IEnumerable<string> SpeechParts(string text)
+    public static IEnumerable<string> SpeechParts(string text, int limit = 480)
     {
-        const int limit = 480;
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 2);
         for (int start = 0; start < text.Length;)
         {
             int end = Math.Min(start + limit, text.Length);

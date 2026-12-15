@@ -554,13 +554,27 @@ await Test("Voz: JARVIS local por defecto y selección persistente sin credencia
     Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "Claude debe migrar a JARVIS.");
     settings.ReplyVoice = "tomas";
     Assert(settings.ReplyVoice == "pocket-spanish-Assistant", "Una voz retirada debe volver a JARVIS.");
-    foreach (var id in new[] { "none", "pocket-spanish-Assistant" })
+    foreach (var id in new[] { "none", "pocket-spanish-Assistant", QwenVoice.Deep, QwenVoice.Warm })
     {
         settings.ReplyVoice = id;
         paths.SaveSettings(settings);
         Assert(paths.LoadSettings().ReplyVoice == id, "No se conservó la voz seleccionada.");
     }
     return Task.CompletedTask;
+});
+await Test("Voz: Qwen3-TTS rechaza paquetes falsos y respeta la cancelación", async () =>
+{
+    var profile = new QwenVoice(new AppPaths(Path.Combine(root, "voz qwen")));
+    Assert(!profile.Ready && profile.DownloadMB is > 2200 and < 2400, "Tamaño o estado inicial incorrecto.");
+    using var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[11133606]) }));
+    await Throws<InvalidDataException>(() => profile.PrepareAsync(new VerifiedDownloader(http), null, default));
+    Assert(!File.Exists(profile.Executable) && !profile.Ready, "Se activó un paquete inválido.");
+    using var worker = new QwenVoiceWorker();
+    await Throws<OperationCanceledException>(() => worker.GenerateAsync(profile, "missing.py",
+        QwenVoice.Deep, "prueba", (_, _) => Task.CompletedTask, new CancellationToken(true)));
+    var text = string.Join(" ", Enumerable.Repeat(QwenVoice.Preview, 10));
+    var parts = PocketVoice.SpeechParts(text, 180).ToArray();
+    Assert(parts.All(p => p.Length <= 180) && string.Join(" ", parts) == text, "Se perdió texto al segmentar la respuesta.");
 });
 await Test("Voz: JARVIS aplica el efecto moderado y conserva el encabezado WAV", () =>
 {
