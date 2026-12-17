@@ -36,7 +36,7 @@ public sealed class StorageCleanup(AppPaths paths, AppSettings settings)
                 if (suffix == ".part" || suffix.StartsWith(".chunks-", StringComparison.Ordinal) || suffix.StartsWith(".invalid-", StringComparison.Ordinal) || suffix.StartsWith(".part.invalid-", StringComparison.Ordinal)) partials.Add(candidate);
             }
         }
-        var configuration = new List<string> { paths.Logs, Path.Combine(paths.Root, "basalt.json") };
+        var configuration = new List<string> { paths.Logs, Path.Combine(paths.Root, "basalt.json"), Path.Combine(paths.Root, "instrucciones.md") };
         foreach (var file in Directory.EnumerateFiles(paths.Root, "settings*.json"))
             if (Path.GetFileName(file) == "settings.json" || Path.GetFileName(file).StartsWith("settings.invalid-", StringComparison.Ordinal) || Path.GetFileName(file).StartsWith("settings.json.before-native-", StringComparison.Ordinal)) configuration.Add(file);
         return [
@@ -45,7 +45,7 @@ public sealed class StorageCleanup(AppPaths paths, AppSettings settings)
                     : new[] { Entry(category, "Sin modelos para eliminar", [], ct) }),
             Entry(StorageCategory.Components, "Motores y herramientas instalados", [paths.Runtime], ct),
             Entry(StorageCategory.Downloads, "Caché y descargas incompletas", new[] { paths.Downloads, Path.Combine(paths.Root, "updates") }.Concat(partials), ct),
-            Entry(StorageCategory.Conversations, "Conversaciones e historial de trabajos", new[] { "agent-data", "agent-state", "agent-cache", "agent-config", "planner-data", "planner-state", "planner-cache", "planner-config", "instrucciones-planificador.md", "browser", "opencode.json", "instrucciones.md", "visual/jobs", "visual/user" }.Select(p => Path.Combine(paths.Root, p)), ct),
+            Entry(StorageCategory.Conversations, "Conversaciones e historial de trabajos", new[] { "agent-data", "agent-state", "agent-cache", "agent-config", "planner-data", "planner-state", "planner-cache", "planner-config", "instrucciones-planificador.md", "browser", "opencode.json", "visual/jobs", "visual/user" }.Select(p => Path.Combine(paths.Root, p)), ct),
             Entry(StorageCategory.Settings, "Configuración y registros", configuration, ct),
             Entry(StorageCategory.GitHub, "Sesión de GitHub de Forja", [paths.GitHubCredentialStore, paths.GitHubAccountFile], ct)
         ];

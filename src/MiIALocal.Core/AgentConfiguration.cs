@@ -3,6 +3,8 @@ using System.Text.Json;
 
 namespace MiIALocal.Core;
 
+public enum PermissionMode { Automatic, Supervised, Full }
+
 public static class AgentConfiguration
 {
     public static string ProjectUrl(int port, string project)
@@ -25,15 +27,17 @@ public static class AgentConfiguration
     {
         if (source is not { IsAbsoluteUri: true } || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != port)
             return null;
-        var prefix = new Uri(ProjectUrl(port, project)).AbsolutePath + "/";
+        var prefix = string.IsNullOrWhiteSpace(project) ? ChatPath(port) : new Uri(ProjectUrl(port, project)).AbsolutePath + "/";
         if (!source.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
             prefix = ChatPath(port);
         if (!source.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal)) return null;
         var id = source.AbsolutePath[prefix.Length..];
-        return id.StartsWith("ses_", StringComparison.Ordinal) && id.Length is > 4 and <= 100
-            && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? id : null;
+        return ValidSessionId(id) ? id : null;
     }
-    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local")
+    public static bool ValidSessionId(string id) => id.StartsWith("ses_", StringComparison.Ordinal) && id.Length is > 4 and <= 100
+        && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+
+    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", PermissionMode permissions = PermissionMode.Automatic)
     {
         tuning ??= new();
         var model = new { name = modelName, tool_call = true, limit = new { context = contextTokens, output = tuning.MaxOutput } };
@@ -45,11 +49,41 @@ public static class AgentConfiguration
             ["shell"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
             ["instructions"] = new[] { instructionFile },
             ["provider"] = new { local = new { npm = "@ai-sdk/openai-compatible", name = "Forja 50", options = new { baseURL = $"http://127.0.0.1:{modelPort}/v1", apiKey, timeout = 180000, chunkTimeout = 90000 }, models = new Dictionary<string, object> { [modelId] = model } } },
-            ["permission"] = new { external_directory = "ask", doom_loop = "ask", task = "deny", bash = new Dictionary<string, string> { ["*"] = "allow", ["git push*"] = "ask", ["git reset --hard*"] = "ask", ["git clean*"] = "ask", ["git branch -D*"] = "ask", ["Remove-Item*"] = "ask", ["rm *"] = "ask", ["del *"] = "ask", ["rmdir *"] = "ask" } },
+            ["permission"] = Rules(permissions),
             ["compaction"] = new { auto = true, prune = true },
             ["agent"] = new { build = new { temperature = tuning.AgentTemperature }, plan = new { disable = true } }
         });
     }
+    private static object Rules(PermissionMode mode)
+    {
+        if (mode == PermissionMode.Full)
+            return new Dictionary<string, string> { ["*"] = "allow", ["task"] = "deny", ["doom_loop"] = "ask" };
+
+        var automatic = mode == PermissionMode.Automatic;
+        var commands = new Dictionary<string, string> { ["*"] = automatic ? "allow" : "ask" };
+        if (automatic)
+        {
+            // OpenCode compara patrones en orden y aplica la última coincidencia.
+            foreach (var pattern in new[]
+            {
+                "*git *push*", "*git *reset*--hard*", "*git *clean*", "*git *branch *-D*", "*git *branch *--delete*",
+                "*git *rm *", "*git *restore *", "*git *checkout *-- *", "*git *switch *--discard-changes*",
+                "*Remove-Item*", "*remove-item*", "*rm *", "*rd *", "*ri *", "*erase *", "*del *",
+                "*rmdir *", "*Unlink *", "*unlink *", "*Clear-Content*", "*[IO.File]::Delete*", "*gh repo delete*"
+            }) commands[pattern] = "ask";
+        }
+        return new
+        {
+            read = new Dictionary<string, string> { ["*"] = "allow", ["*.env"] = "ask", ["*.env.*"] = "ask", ["*.env.example"] = "allow" },
+            glob = "allow", grep = "allow", list = "allow", edit = automatic ? "allow" : "ask",
+            external_directory = "ask", doom_loop = "ask", task = "deny", bash = commands, powershell = commands
+        };
+    }
+
+    public static string ComposeInstructions(bool configured, string custom) =>
+        InstructionsForGitHub(configured) + (string.IsNullOrWhiteSpace(custom) ? "" :
+            "\n\nPreferencias del usuario para todos los chats de Forja\n" + custom.Trim());
+
     public static string InstructionsForGitHub(bool configured) => Instructions + "\n" +
         (configured
             ? "Forja tiene una cuenta de GitHub guardada y configuró Git por HTTPS para esta sesión. Consultá el nombre público con `git config --get credential.https://github.com.username`."

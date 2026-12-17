@@ -89,6 +89,13 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.51 · Permisos, proyectos, historial e instrucciones personales
+
+            - Automático es el modo inicial. Supervisado pide autorización para editar y ejecutar comandos. Acceso total requiere confirmación y termina al detener la IA.
+            - Iniciá sin elegir una carpeta. Desde OpenCode podés abrir proyectos, volver a los recientes y crear chats sin recargar el modelo.
+            - Forja recupera el último chat elegido por carpeta y permite consultar el historial local.
+            - Usá Editar en Instrucciones para todos los chats. Las preferencias se aplican desde el próximo mensaje de OpenCode.
+
             0.4.50 · Basalt y MTP en RTX 50
 
             - Qwen4 NVFP4 con Basalt 0.8.0 y MTP es el perfil principal de RTX 50. Elegí un SSD y pulsá Preparar IA para descargar el modelo de 34,4 GB o importá el archivo .basalt verificado.

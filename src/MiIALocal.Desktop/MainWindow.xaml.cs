@@ -75,7 +75,14 @@ public partial class MainWindow : Window
             { if (closing) return; StatusLabel.Text = p.Stage.Split(" · hasta", StringSplitOptions.None)[0]; Progress.IsIndeterminate = p.Percentage is null; if (p.Percentage is { } percent) Progress.Value = percent; DetailLabel.Text = p.Stage.StartsWith("Generando") ? "Tu creación se está procesando en este equipo." : p.TransferDetails; });
         VisualContainer.Children.Add(visualPane);
         LicenseCheck.IsChecked = settings.LicenseAccepted;
-        runtime.StateChanged += (_, message) => Dispatcher.Invoke(() => { StatusLabel.Text = message; UpdateConfigurationSummary(); });
+        runtime.StateChanged += (state, message) => Dispatcher.Invoke(() =>
+        {
+            if (state is RuntimeState.Stopped or RuntimeState.Error && PermissionChoice.SelectedIndex == (int)PermissionMode.Full)
+                PermissionChoice.SelectedIndex = (int)PermissionMode.Automatic;
+            StatusLabel.Text = message;
+            UpdateConfigurationSummary();
+        });
+        PermissionChoice.SelectedIndex = (int)settings.Permissions;
         UpdateProject(); ApplyModeToUi();
         ApplyWorkspaceToUi();
         Loaded += async (_, _) =>
@@ -220,12 +227,12 @@ public partial class MainWindow : Window
                 await Task.Delay(1000);
                 try { body = System.Text.Json.JsonSerializer.Deserialize<string>(await Chat.CoreWebView2.ExecuteScriptAsync("document.body ? document.body.innerText : ''").WaitAsync(TimeSpan.FromSeconds(5))) ?? ""; }
                 catch (TimeoutException) { continue; }
-                if (body.Contains("Qwen 27B") && (body.Contains("Nueva sesión") || body.Contains("New session") || body.Contains("Pregunta lo que quieras"))) break;
+                if ((body.Contains("Qwen") || body.Contains("Inkling")) && (body.Contains("Nueva sesión") || body.Contains("New session") || body.Contains("Pregunta lo que quieras"))) break;
             }
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-visible.txt"), body);
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-location.txt"), Chat.Source?.AbsoluteUri ?? "sin dirección");
             await using (var capture = File.Create(Path.Combine(folder, "chat.png"))) await Chat.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, capture).WaitAsync(TimeSpan.FromSeconds(10));
-            if (!body.Contains("Qwen 27B") || body.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("El chat no mostró el modelo local autenticado.");
+            if (!(body.Contains("Qwen") || body.Contains("Inkling")) || body.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("El chat no mostró el modelo local autenticado.");
             AppPaths.AtomicWrite(Path.Combine(folder, "resultado.json"), System.Text.Json.JsonSerializer.Serialize(new { status = "PASS", gpu = gpu.Name, context = settings.ContextTokens, bodyCharacters = body.Length, date = DateTimeOffset.Now }, AppPaths.JsonOptions));
         }
         catch (Exception ex)
@@ -334,7 +341,7 @@ public partial class MainWindow : Window
             ApplyHardwareProfile();
             GpuLabel.Text = hardware.SelectedGpu?.Profile ?? hardware.Gpus.FirstOrDefault()?.Name ?? "No se detectó una placa NVIDIA";
             RamLabel.Text = $"{hardware.RamGiB:0.0} GiB de RAM · Windows {Environment.OSVersion.Version.Build}";
-            StatusLabel.Text = hardware.Problem ?? (settings.Mode == AppMode.Visual ? visualPane.IsPrepared ? "Modelos listos. Pulsá Iniciar IA arriba a la derecha." : "Descargá los modelos para empezar a crear." : provisioner.IsPrepared(settings) ? "Tu IA está preparada. Elegí un proyecto e iniciá." : "Equipo compatible con el perfil. Prepará la IA para empezar.");
+            StatusLabel.Text = hardware.Problem ?? (settings.Mode == AppMode.Visual ? visualPane.IsPrepared ? "Modelos listos. Pulsá Iniciar IA arriba a la derecha." : "Descargá los modelos para empezar a crear." : provisioner.IsPrepared(settings) ? "Tu IA está preparada. Iniciá y elegí un proyecto en OpenCode." : "Equipo compatible con el perfil. Prepará la IA para empezar.");
             DetailLabel.Text = hardware.Problem is null
                 ? $"{hardware.SelectedGpu!.Profile} · contexto {settings.ContextTokens / 1024}K · {(hardware.SelectedGpu.IsRtx3090 ? "perfil pendiente de validación física" : "perfil de desarrollo") }"
                 : "La descarga permanece deshabilitada en equipos fuera del alcance.";
@@ -367,14 +374,13 @@ public partial class MainWindow : Window
     {
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
         var available = !busy && !closing;
-        StartButton.IsEnabled = available && compatible && provisioner.IsPrepared(settings) && Directory.Exists(settings.LastProject)
+        StartButton.IsEnabled = available && compatible && provisioner.IsPrepared(settings)
             && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted
                 && hardware!.SelectedGpu!.FreeMiB >= GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu));
         StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !provisioner.IsPrepared(settings) ? "Prepará los modelos y herramientas de programación."
-            : !Directory.Exists(settings.LastProject) ? "Elegí la carpeta de tu proyecto."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
             : runtime.State != RuntimeState.Ready && hardware!.SelectedGpu!.FreeMiB < GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu) ? $"El perfil elegido requiere {GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu):N0} MiB de VRAM libre." : null;
-        StartButton.Content = runtime.State == RuntimeState.Ready ? "Abrir proyecto" : "Iniciar IA";
+        StartButton.Content = runtime.State == RuntimeState.Ready ? "Volver al chat" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
         PrepareButton.IsEnabled = available && compatible && runtime.State != RuntimeState.Ready;
         var hasModelPartial = VerifiedDownloader.HasPartial(ReleaseProfile.ModelFor(settings.EngineMode), paths.ActiveModelPath(settings))
@@ -382,6 +388,16 @@ public partial class MainWindow : Window
                 QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings)));
         PrepareButton.Content = preparationPaused || hasModelPartial ? "Reanudar preparación" : "Preparar IA";
         ProjectButton.IsEnabled = available;
+        ChatNavigation.IsEnabled = ChatGroups.IsEnabled = available && runtime.State == RuntimeState.Ready;
+        if (!runtime.ProcessesHealthy && !busy && ChatSidebar.Visibility != Visibility.Visible && recentChats.Length > 0)
+        {
+            recentChats = [];
+            ChatGroups.Children.Clear();
+            collapsedFolders.Clear();
+            ChatSearch.Clear();
+        }
+        EditInstructions.IsEnabled = available;
+        PermissionChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
         ContextChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
         AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4 or EngineMode.Basalt);
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
@@ -689,7 +705,7 @@ public partial class MainWindow : Window
             StatusLabel.Text = preparationPaused ? settings.Mode == AppMode.Visual ? "Descarga pausada. Abrí Modelos y descargas para continuar." : "Preparación pausada. Pulsá Preparar / reanudar para continuar." : settings.Mode == AppMode.Visual ? "Acción visual cancelada. Las creaciones anteriores se conservan." : "Acción cancelada. La descarga parcial se conserva para reanudar.";
             if (settings.Mode == AppMode.Visual) DetailLabel.Text = visualPane.IsReady ? "La IA sigue disponible para tu próximo pedido." : "Tus archivos se conservan. Podés volver a iniciar la IA cuando quieras.";
         }
-        catch (Exception ex) { LogError(ex); StatusLabel.Text = ex.Message; DetailLabel.Text = "Podés revisar Diagnóstico y reintentar. No se muestra un error de una operación anterior."; }
+        catch (Exception ex) { LogError(ex); StatusPanel.Visibility = Visibility.Visible; StatusLabel.Text = ex.Message; DetailLabel.Text = "Podés revisar Diagnóstico y reintentar. No se muestra un error de una operación anterior."; }
         finally { operation.Dispose(); operation = null; busy = false; Progress.Visibility = Visibility.Collapsed; RefreshControls(); operationFinished.TrySetResult(); }
     }
     private void Storage_Click(object sender, RoutedEventArgs e)
@@ -709,6 +725,7 @@ public partial class MainWindow : Window
             ApplyHardwareProfile();
         }
         SetChatVisible(false); WelcomePane.Visibility = Visibility.Visible;
+        PermissionChoice.SelectedIndex = (int)settings.Permissions;
         UpdateProject(); ApplyModeToUi(); ApplyWorkspaceToUi(); RefreshControls();
         StatusLabel.Text = "Limpieza completada. Forja sigue abierta; podés preparar la IA de nuevo.";
         DetailLabel.Text = settingsDeleted ? "Se restauraron los ajustes iniciales. Los archivos de tus proyectos se conservaron." : "Se eliminaron solo las categorías confirmadas.";
@@ -753,6 +770,7 @@ public partial class MainWindow : Window
             DictationDraft.Visibility = Visibility.Collapsed;
         }
         Chat.Visibility = ChatHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SetChatLayout(visible);
     }
 
     private void Silence()
@@ -1135,12 +1153,20 @@ public partial class MainWindow : Window
         ProjectName.Text = string.IsNullOrWhiteSpace(settings.LastProject) ? "Elegí dónde trabajar" : Path.GetFileName(settings.LastProject.TrimEnd(Path.DirectorySeparatorChar));
         ProjectPathLabel.Text = string.IsNullOrWhiteSpace(settings.LastProject) ? "Tus archivos permanecen en su carpeta original." : settings.LastProject;
     }
-    private void ChooseProject_Click(object sender, RoutedEventArgs e)
+    private async void ChooseProject_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog { Title = "Elegí la carpeta de tu repositorio", Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
-        settings.LastProject = dialog.FolderName; paths.SaveSettings(settings); UpdateProject(); RefreshControls();
-        if (runtime.State == RuntimeState.Ready) DetailLabel.Text = "Pulsá Abrir proyecto para cambiar el chat al proyecto seleccionado.";
+        if (runtime.History is { } history)
+            await NavigateChatAsync(ct => history.ResumeAsync(dialog.FolderName, ct));
+        else
+        {
+            settings.LastProject = dialog.FolderName;
+            paths.SaveSettings(settings);
+            UpdateProject();
+            RefreshControls();
+        }
+
     }
     private void ChooseModelDirectory_Click(object sender, RoutedEventArgs e)
     {
@@ -1193,12 +1219,18 @@ public partial class MainWindow : Window
                 DetailLabel.Text = p.TransferDetails;
             });
             await provisioner.PrepareAsync(settings, progress, ct);
-            StatusLabel.Text = "IA preparada. Elegí tu proyecto y pulsá Iniciar IA.";
+            StatusLabel.Text = "IA preparada. Pulsá Iniciar IA y elegí un proyecto en OpenCode.";
         }); }
         finally { preparing = false; RefreshControls(); }
     }
     private async void Start_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
     {
+        if (settings.Mode == AppMode.Programming && runtime.ProcessesHealthy && Chat.Source is not null)
+        {
+            WelcomePane.Visibility = Visibility.Collapsed;
+            SetChatVisible(true);
+            return;
+        }
         hardware = await HardwareDetector.DetectAsync(ct); if (hardware.Problem is { } problem) throw new InvalidOperationException(problem);
         if (settings.Mode == AppMode.Visual)
         {
@@ -1218,8 +1250,10 @@ public partial class MainWindow : Window
         if (runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode != EngineMode.KvMem
             ? $"Este perfil necesita al menos unos {minimumFree:N0} MiB libres antes de iniciar. Cerrá otras aplicaciones que usen la GPU y reintentá; no se cerrará ningún programa ajeno."
             : $"Este perfil pide al menos {minimumFree:N0} MiB libres para intentar el inicio. Cerrá otras aplicaciones que usen la GPU o elegí un perfil de menor contexto; no se cerrará ningún programa ajeno.");
-        var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct);
-        await OpenChatAsync(url); DetailLabel.Text = "Proyecto: " + settings.LastProject;
+        var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct, (PermissionMode)PermissionChoice.SelectedIndex);
+        UpdateProject();
+        await OpenChatAsync(url);
+        DetailLabel.Text = url == runtime.History?.Home ? "Elegí un proyecto en OpenCode o abrí uno reciente." : "Proyecto: " + settings.LastProject;
     });
     private async Task OpenChatAsync(string url)
     {
@@ -1243,6 +1277,7 @@ public partial class MainWindow : Window
                 };
                 Chat.CoreWebView2.SourceChanged += (_, _) =>
                 {
+                    _ = SyncNativeChatAsync();
                     if (microphoneOpen) dictation?.Cancel();
                     if (conversation.Waiting && !conversation.AcceptSession(CurrentSession())) EndConversation();
                 };
@@ -1257,6 +1292,7 @@ public partial class MainWindow : Window
                 Chat.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
                 browserReady = true;
             }
+            ActiveChat.Text = "OpenCode";
             Chat.CoreWebView2.Navigate(url); WelcomePane.Visibility = Visibility.Collapsed; SetChatVisible(true);
         }
         catch (WebView2RuntimeNotFoundException)

@@ -13,7 +13,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.4.50-dev";
+    public const string Version = "0.4.51-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -72,6 +72,8 @@ public sealed class AppSettings
     public EngineTuning Tuning { get; set; } = new();
     public bool UseRecommendedProfile { get; set; } = true;
     public string HardwareProfileId { get; set; } = "";
+    public PermissionMode Permissions { get; set; } = PermissionMode.Automatic;
+    public string CustomInstructions { get; set; } = "";
     public string LastProject { get; set; } = "";
     public string ModelDirectory { get; set; } = "models";
     public string ImportedModel { get; set; } = "";
@@ -148,6 +150,9 @@ public sealed class AppPaths
             if (!document.RootElement.EnumerateObject().Any(p => p.Name.Equals(nameof(AppSettings.UseRecommendedProfile), StringComparison.OrdinalIgnoreCase))) settings.UseRecommendedProfile = false;
             // Preserve the old backend and manual tuning when loading a pre-selector installation.
             if (!document.RootElement.EnumerateObject().Any(p => p.Name.Equals(nameof(AppSettings.EngineMode), StringComparison.OrdinalIgnoreCase))) settings.EngineMode = EngineMode.KvMem;
+            // El acceso total sólo se concede para una ejecución, nunca desde un archivo.
+            if (settings.Permissions != PermissionMode.Supervised) settings.Permissions = PermissionMode.Automatic;
+            settings.CustomInstructions ??= "";
             settings.Tuning ??= new();
             settings.Visual ??= new();
             if (!Enum.IsDefined(settings.Mode)) settings.Mode = AppMode.Programming;

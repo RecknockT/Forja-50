@@ -479,6 +479,77 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
     return Task.CompletedTask;
 });
+await Test("Permisos por ejecución e instrucciones globales de OpenCode", () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "preferences"));
+    var settings = paths.LoadSettings();
+    Assert(settings.Permissions == PermissionMode.Automatic, "Un perfil nuevo debe ser automático.");
+    settings.CustomInstructions = "Respondé en español.\nComprobá las pruebas.";
+    settings.Permissions = PermissionMode.Supervised;
+    paths.SaveSettings(settings);
+    var saved = paths.LoadSettings();
+    Assert(saved.Permissions == PermissionMode.Supervised && saved.CustomInstructions == settings.CustomInstructions,
+        "Deben persistir las instrucciones y el modo supervisado.");
+    settings.Permissions = PermissionMode.Full;
+    paths.SaveSettings(settings);
+    Assert(paths.LoadSettings().Permissions == PermissionMode.Automatic, "Nunca restaurar acceso total desde disco.");
+    foreach (var mode in Enum.GetValues<PermissionMode>())
+    {
+        var config = AgentConfiguration.Build(8080, "test", "instrucciones.md", permissions: mode);
+        using var doc = System.Text.Json.JsonDocument.Parse(config);
+        var rules = doc.RootElement.GetProperty("permission");
+        if (mode == PermissionMode.Full)
+        {
+            Assert(rules.GetProperty("*").GetString() == "allow", "El acceso total debe ser explícito.");
+            continue;
+        }
+        var expected = mode == PermissionMode.Automatic ? "allow" : "ask";
+        Assert(rules.GetProperty("edit").GetString() == expected && rules.GetProperty("bash").GetProperty("*").GetString() == expected,
+            "El modo debe controlar ediciones y terminal.");
+        Assert(rules.GetProperty("external_directory").GetString() == "ask", "Los archivos externos requieren permiso.");
+        if (mode == PermissionMode.Automatic)
+            Assert(rules.GetProperty("bash").GetProperty("*git *push*").GetString() == "ask"
+                && rules.GetProperty("bash").GetProperty("*Remove-Item*").GetString() == "ask", "Faltan controles sensibles.");
+    }
+    Assert(AgentConfiguration.ComposeInstructions(false, saved.CustomInstructions).EndsWith(saved.CustomInstructions)
+        && AgentConfiguration.ComposeInstructions(true, "").Equals(AgentConfiguration.InstructionsForGitHub(true)),
+        "Las preferencias son adicionales y se pueden borrar.");
+    return Task.CompletedTask;
+});
+await Test("OpenCode sin proyecto, selección, historial por carpeta y recuperación con otro puerto", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "chats"));
+    var dir = Directory.CreateDirectory(Path.Combine(paths.Root, "Mis proyectos á")).FullName;
+    var other = Directory.CreateDirectory(Path.Combine(paths.Root, "Otro")).FullName;
+    object Row(string id, string folder, int updated, long? archived = null, string? parentID = null) =>
+        new { id, directory = folder, title = "Chat", time = new { updated, archived }, parentID };
+    var rows = new[] { Row("ses_otro", other, 9), Row("ses_a", dir, 2), Row("ses_b", dir, 3),
+        Row("ses_archivado", dir, 7, 1), Row("ses_hijo", dir, 6, null, "ses_b") };
+    var deleted = false;
+    using var http = new HttpClient(new Handler(request =>
+    {
+        Assert(request.RequestUri!.IsLoopback && request.Headers.Authorization?.Scheme == "Basic", "Requiere autenticación local.");
+        var path = request.RequestUri.AbsolutePath;
+        if (path == "/session/ses_a" && deleted) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (request.Method == HttpMethod.Post)
+            Assert(Uri.UnescapeDataString(request.RequestUri.Query) == "?directory=" + dir, "El proyecto necesita su ruta exacta.");
+        object body = request.Method == HttpMethod.Post ? rows[1] : path == "/session/ses_a" ? rows[1] : rows;
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
+    }));
+    var first = new ChatHistory(paths, http, 18101, "test");
+    Assert(await first.ResumeAsync("", default) == first.Home, "La IA debe abrir sin proyecto.");
+    var chats = await first.ListAsync(dir, default);
+    Assert(chats.Length == 2 && chats[0].Id == "ses_b", "El historial debe aislar carpetas y ocultar archivados y subagentes.");
+    Assert(await first.NewAsync(dir, default) == AgentConfiguration.ChatUrl(18101, "ses_a"), "Crear chat en la carpeta elegida.");
+    first.Remember(chats[1]);
+    var next = new ChatHistory(paths, http, 18102, "test");
+    Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_a"), "Reabrir el chat elegido con el puerto actual.");
+    Assert(await next.ResumeAsync(other, default) == AgentConfiguration.ChatUrl(18102, "ses_otro"), "No mezclar proyectos.");
+    deleted = true;
+    Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_b"), "Si se borró el chat, usar el más reciente.");
+    Assert(AgentConfiguration.SessionId(new Uri(AgentConfiguration.ChatUrl(18102, "ses_a")), 18102, "") == "ses_a",
+        "La primera sesión abierta en OpenCode debe reconocerse incluso sin una carpeta inicial.");
+});
 await Test("Replanificación: identifica el chat del proyecto y conserva evidencia legible", () =>
 {
     var project = Path.Combine(root, "proyecto");

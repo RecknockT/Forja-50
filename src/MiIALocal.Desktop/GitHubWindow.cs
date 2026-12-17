@@ -39,7 +39,7 @@ public sealed class GitHubWindow : Window
         panel.Children.Add(account); panel.Children.Add(status); panel.Children.Add(progress);
         var actions = new WrapPanel(); foreach (var button in new[] { connect, disconnect, refresh, cancel }) actions.Children.Add(button); panel.Children.Add(actions);
         panel.Children.Add(new TextBlock { Text = "La autorización se completa en tu navegador. Forja no pide tu contraseña. Las credenciales se guardan cifradas por Windows, separadas de otras aplicaciones.", TextWrapping = TextWrapping.Wrap, Foreground = Color("#9FB1BD"), Margin = new(0, 24, 0, 0) });
-        panel.Children.Add(new TextBlock { Text = "Conectar no sube archivos. El agente mantiene la solicitud de permiso para git push. Si tu repositorio usa SSH, conserva su autenticación SSH.", TextWrapping = TextWrapping.Wrap, Foreground = Color("#9FB1BD"), Margin = new(0, 12, 0, 0) });
+        panel.Children.Add(new TextBlock { Text = "Conectar no sube archivos. Automático y Supervisado piden permiso para git push. Si tu repositorio usa SSH, conserva su autenticación SSH.", TextWrapping = TextWrapping.Wrap, Foreground = Color("#9FB1BD"), Margin = new(0, 12, 0, 0) });
         connect.Click += async (_, _) => await RunAsync(async ct =>
         {
             status.Text = "Preparando Git y el gestor de sesión. No se descargarán modelos de IA.";

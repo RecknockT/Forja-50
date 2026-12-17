@@ -2,6 +2,8 @@
 
 # Forja 50
 
+[Permisos, proyectos, historial e instrucciones para todos los chats](docs/PRIMEROS-PASOS.md#permisos-proyectos-e-instrucciones)
+
 Aplicación de Windows 11 para trabajar con archivos, terminal y Git usando IA local. RTX 5070 Ti y RTX 5080 de escritorio (16 GB), o RTX 3090 (24 GB), con 32 GB de RAM.
 
 La versión en desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Git. En RTX 50 el perfil principal es Qwen4 NVFP4 con Basalt y MTP. En RTX 3090 se usa Qwen4 GSQ-RCO IQ3_XXS con KVMem PolyStrata sm86. Como alternativa podés elegir Inkling 2 Mini en RTX 50 o Swift en la RTX 3090. **Iniciar IA** carga el modelo seleccionado antes de abrir OpenCode. El modelo elegido planifica y ejecuta desde un único chat. En 128K la voz queda desactivada para reservar RAM. Con un contexto menor admite dictado local con Whisper en CPU por turnos y lectura de respuestas con Estilo JARVIS por defecto o dos voces opcionales de Qwen3-TTS en CPU. [Configuración de voz](docs/PRIMEROS-PASOS.md#un-solo-chat-en-opencode). El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full para crear y editar, Gemma 4 12B INT8 como asistente opcional y Wan 2.2 A14B opcional (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.

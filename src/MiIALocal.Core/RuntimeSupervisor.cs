@@ -9,7 +9,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private OwnedProcess? model, agent;
-    private string project = "";
+    public ChatHistory? History { get; private set; }
     private string modelKey = "";
     private string loadedProfile = "";
     private string agentProfile = "";
@@ -20,7 +20,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     public event Action<RuntimeState, string>? StateChanged;
     private void SetState(RuntimeState state, string text) { State = state; StateChanged?.Invoke(state, text); }
 
-    public async Task<string> StartAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct)
+    public async Task<string> StartAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct, PermissionMode? permissions = null)
     {
         await gate.WaitAsync(ct);
         try
@@ -47,10 +47,17 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var context = settings.ContextTokens;
             var profileKey = string.Join(':', settings.EngineMode, settings.ContextTokens, gpu.Index, modelPath, engineExe,
                 inkling ? draftPath : qwen4 ? "" : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
-            selectedProject = Path.GetFullPath(selectedProject);
-            if (!Directory.Exists(selectedProject)) throw new DirectoryNotFoundException("Elegí una carpeta de proyecto válida.");
-            if (ProcessesHealthy && agentProfile == profileKey && project == selectedProject)
-                return AgentConfiguration.ProjectUrl(AgentPort, project);
+            var mode = permissions ?? settings.Permissions;
+            var agentKey = profileKey + ":" + mode;
+            selectedProject = Directory.Exists(selectedProject) ? Path.GetFullPath(selectedProject) : "";
+            if (ProcessesHealthy && agentProfile == agentKey)
+                return await History!.ResumeAsync(selectedProject, ct);
+            var workingDirectory = selectedProject;
+            if (workingDirectory.Length == 0)
+            {
+                workingDirectory = Path.Combine(paths.Root, "workspace");
+                Directory.CreateDirectory(workingDirectory);
+            }
             if (!new Provisioner(paths, new VerifiedDownloader(client)).IsPrepared(settings)) throw new InvalidOperationException("Primero prepará la IA o importá tu modelo descargado.");
             SetState(RuntimeState.Loading, $"Cargando {(qwen4 ? "Qwen4" : inkling ? "Inkling" : "Qwen")} en tu placa...");
             if (agent is not null) { await agent.DisposeAsync(); agent = null; }
@@ -105,7 +112,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             AgentPort = FreePort(); AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var instruction = Path.Combine(paths.Root, "instrucciones.md");
             var gitEnvironment = GitHubConnection.GitEnvironment(paths);
-            AppPaths.AtomicWrite(instruction, AgentConfiguration.InstructionsForGitHub(gitEnvironment.Count != 0));
+            AppPaths.AtomicWrite(instruction, AgentConfiguration.ComposeInstructions(gitEnvironment.Count != 0, settings.CustomInstructions));
             var agentTuning = inkling || qwen4 ? new EngineTuning() : settings.Tuning;
             var agentModelName = basalt ? BasaltProfile.ModelName : qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
             var agentModelId = qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
@@ -115,21 +122,22 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 ["XDG_DATA_HOME"] = Path.Combine(paths.Root, "agent-data"), ["XDG_STATE_HOME"] = Path.Combine(paths.Root, "agent-state"),
                 ["XDG_CACHE_HOME"] = Path.Combine(paths.Root, "agent-cache"), ["XDG_CONFIG_HOME"] = Path.Combine(paths.Root, "agent-config"),
                 ["OPENCODE_CONFIG_CONTENT"] = AgentConfiguration.Build(ModelPort, modelKey, instruction, context, agentTuning,
-                    agentModelName, agentModelId),
+                    agentModelName, agentModelId, mode),
                 ["OPENCODE_SERVER_PASSWORD"] = AgentPassword, ["OPENCODE_SERVER_USERNAME"] = "opencode",
                 ["OPENCODE_DISABLE_AUTOUPDATE"] = "true", ["OPENCODE_DISABLE_LSP_DOWNLOAD"] = "true", ["OPENCODE_DISABLE_DEFAULT_PLUGINS"] = "true",
                 ["OPENCODE_DISABLE_SHARE"] = "true", ["DO_NOT_TRACK"] = "1", ["OTEL_SDK_DISABLED"] = "true",
                 ["PATH"] = Path.GetDirectoryName(paths.GitExe) + ";" + Path.GetDirectoryName(paths.NodeExe) + ";" + Environment.GetEnvironmentVariable("PATH")
             };
             foreach (var (key, value) in gitEnvironment) environment[key] = value;
-            agent = OwnedProcess.Start(paths.AgentExe, ["serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString(), "--pure"], selectedProject, NewLog("agente"), environment);
+            agent = OwnedProcess.Start(paths.AgentExe, ["serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString(), "--pure"], workingDirectory, NewLog("agente"), environment);
             var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
             await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/global/health"), auth, TimeSpan.FromMinutes(1), ct);
-            project = selectedProject;
-            agentProfile = profileKey;
-            settings.LastProject = project; paths.SaveSettings(settings);
+            agentProfile = agentKey;
+            History = new ChatHistory(paths, client, AgentPort, AgentPassword);
+            settings.LastProject = selectedProject;
+            paths.SaveSettings(settings);
             SetState(RuntimeState.Ready, $"IA lista. {agentModelName} está cargado.");
-            return AgentConfiguration.ProjectUrl(AgentPort, project);
+            return await History.ResumeAsync(selectedProject, ct);
         }
         catch (Exception ex)
         {
@@ -148,6 +156,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     }
     private async Task StopOwnedAsync()
     {
+        History = null;
         var previousAgent = agent; agent = null;
         var previousModel = model; model = null;
         try { if (previousAgent is not null) await previousAgent.DisposeAsync(); }

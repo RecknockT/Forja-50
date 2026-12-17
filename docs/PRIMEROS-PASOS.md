@@ -7,7 +7,7 @@ Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio
 3. Elegí un SSD para el archivo de Basalt (34,4 GB). Si ya lo tenés, pulsá **Usar modelo ya descargado** y elegí el archivo .basalt. El respaldo y el perfil de RTX 3090 usan dos archivos GGUF (37,3 GB en total). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
-6. Elegí la carpeta de tu repositorio local con **Elegir proyecto**. No se copia tu repositorio.
+6. Podés elegir el repositorio antes de iniciar o abrirlo directamente en OpenCode. Forja trabaja sobre la carpeta original.
 7. Cuando quieras hacer la prueba, cerrá otras aplicaciones que usen mucha VRAM y pulsá **Iniciar IA**. La IA no arranca automáticamente al instalar, descargar o configurar.
 8. **Detener** libera la memoria usada por la IA. Al cerrar Forja aparece una confirmación con **No** como opción inicial. **Sí** pausa descargas, detiene sus procesos propios y cierra la aplicación. **No** mantiene la aplicación y sus operaciones activas. Los archivos y chats se conservan.
 
@@ -29,7 +29,7 @@ La sesión se guarda cifrada mediante Windows DPAPI en `github-auth`; `github-ac
 
 **Cerrar sesión** elimina la sesión local de Forja; no revoca la autorización de la aplicación en GitHub ni cierra otras herramientas. También aparece como categoría independiente en Administrar almacenamiento y en la limpieza antes de desinstalar. Para cambiar de cuenta, cerrá la sesión y conectá de nuevo. La sesión portable está vinculada al usuario de Windows que la creó: en otro usuario/PC hay que autorizar de nuevo.
 
-Esto no cambia el autor/correo de los commits ni las claves SSH. Los repositorios SSH mantienen su método de autenticación. Conectar no crea repositorios ni sube archivos; el agente conserva su solicitud de permiso para `git push`.
+Esto no cambia el autor/correo de los commits ni las claves SSH. Los repositorios SSH mantienen su método de autenticación. Conectar no crea repositorios ni sube archivos. Automático y Supervisado solicitan permiso para `git push`.
 
 ## Si venís de una versión anterior
 
@@ -37,9 +37,23 @@ En RTX 50, el perfil automático pasa a Qwen4 con Basalt. Si necesitás el respa
 
 Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.304 tokens, mínimo provisional de 14.750 MiB libres) o **128K** (131.072 tokens, mínimo de 15.150 MiB libres). Ambas opciones son experimentales, usan caché Q8 para K y Q4 para V, y comparten los archivos de 64K. La validación física en RTX 5070 Ti sigue pendiente.
 
+### Permisos, proyectos e instrucciones
+
+Con la IA detenida elegí el modo en **Permisos**. Se aplica a todos los proyectos que abras durante esa ejecución.
+
+- **Automático** es el predeterminado. Permite ediciones y comandos habituales de desarrollo. Pide confirmación para rutas externas y comandos reconocidos de borrado, descarte y publicación con Git.
+- **Supervisado** permite consultar archivos y pregunta antes de editar o ejecutar comandos.
+- **Acceso total** requiere confirmación y vuelve a Automático al detener la IA. Permite borrar, publicar y acceder fuera del proyecto sin preguntar.
+
+Las reglas de OpenCode se aplican por herramienta y patrón de comando. Un script, un instalador o una edición pueden modificar o borrar archivos. Para repositorios desconocidos usá Supervisado y revisá los comandos antes de aceptarlos.
+
+**Instrucciones para todos los chats → Editar** permite guardar hasta 6.000 caracteres en la configuración local. Las instrucciones se incluyen desde el siguiente mensaje de OpenCode, incluso en chats anteriores. Para quitarlas, vaciá el campo y guardá. Evitá incluir credenciales. Los permisos se controlan por separado.
+
+Podés iniciar la IA sin proyecto. En la barra lateral de OpenCode usá **Abrir proyecto** o elegí un chat de **Proyectos recientes** para cambiar de carpeta sin recargar el modelo. Buscá por título o proyecto. **Nuevo chat** crea una conversación en la carpeta activa y el botón **+** junto a cada proyecto abre otra en esa carpeta. **Configuración** permite volver a los ajustes y **Volver al chat** conserva la sesión. Forja recuerda el último chat seleccionado por carpeta. Si se eliminó, busca la conversación más reciente. La barra lateral consulta hasta 200 sesiones principales y omiten los chats archivados. Borrar el historial desde Administrar almacenamiento elimina esas conversaciones.
+
 ### Un solo chat en OpenCode
 
-Pulsá **Preparar IA** para descargar el modelo seleccionado. Elegí el proyecto y pulsá **Iniciar IA**. Forja comprueba la VRAM, carga el modelo seleccionado y abre OpenCode cuando el motor está listo. **Detener** libera la memoria de la IA. Pedile al modelo que planifique y, cuando quieras avanzar, que ejecute el plan en el mismo chat.
+Pulsá **Preparar IA** para descargar el modelo seleccionado. Pulsá **Iniciar IA**. Forja comprueba la VRAM, carga el modelo seleccionado y abre OpenCode cuando el motor está listo. **Detener** libera la memoria de la IA. Pedile al modelo que planifique y, cuando quieras avanzar, que ejecute el plan en el mismo chat.
 
 El reconocimiento usa [Whisper Large v3 Turbo Q5](https://huggingface.co/ggerganov/whisper.cpp) en CPU con [Whisper.net](https://github.com/sandrohanea/whisper.net). Al pulsar **Dictar mensaje** o **Charlar** por primera vez, confirmá la descarga de 574 MB. Tras verificarla, volvé a pulsar para hablar. Necesitás permiso de Windows para usar el micrófono, pero podés transcribir en español sin conexión ni paquetes de reconocimiento de Windows.
 
