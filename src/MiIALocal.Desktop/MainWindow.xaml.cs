@@ -83,7 +83,7 @@ public partial class MainWindow : Window
             UpdateConfigurationSummary();
         });
         PermissionChoice.SelectedIndex = (int)settings.Permissions;
-        UpdateProject(); ApplyModeToUi();
+        ApplyModeToUi();
         ApplyWorkspaceToUi();
         Loaded += async (_, _) =>
         {
@@ -387,7 +387,6 @@ public partial class MainWindow : Window
             || (settings.EngineMode == EngineMode.Qwen4 && VerifiedDownloader.HasPartial(QwenPlannerProfile.Embeddings,
                 QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings)));
         PrepareButton.Content = preparationPaused || hasModelPartial ? "Reanudar preparación" : "Preparar IA";
-        ProjectButton.IsEnabled = available;
         ChatNavigation.IsEnabled = ChatGroups.IsEnabled = available && runtime.State == RuntimeState.Ready;
         if (!runtime.ProcessesHealthy && !busy && ChatSidebar.Visibility != Visibility.Visible && recentChats.Length > 0)
         {
@@ -436,8 +435,11 @@ public partial class MainWindow : Window
                 throw new Exception("La interfaz no inició con el renderizado compatible.");
             hardware = new([new(0, "NVIDIA GeForce RTX 5080", 16384, 15000, "fixture")], 32);
             var context = settings.ContextTokens; var engine = settings.EngineMode;
+            if (!ChatSidebar.IsAncestorOf(OpenChatProject) || ChatSidebar.Visibility != Visibility.Collapsed
+                || SettingsSidebar.IsAncestorOf(OpenChatProject))
+                throw new InvalidDataException("El selector de proyecto debe estar únicamente en OpenCode.");
             WorkspaceChoice.SelectedIndex = 1; RefreshControls();
-            if (settings.Mode != AppMode.Visual || VisualContainer.Visibility != Visibility.Visible || WelcomePane.Visibility == Visibility.Visible || ProjectArea.Visibility != Visibility.Collapsed
+            if (settings.Mode != AppMode.Visual || VisualContainer.Visibility != Visibility.Visible || WelcomePane.Visibility == Visibility.Visible || ProgrammingOptions.Visibility != Visibility.Collapsed
                 || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains("HiDream")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
             if (StartButton.IsEnabled || ((SolidColorBrush)StartButton.Background).Color != Color.FromRgb(38, 55, 67)) throw new Exception("Iniciar IA se destaca o habilita con modelos pendientes.");
             busy = true; RefreshControls();
@@ -456,8 +458,7 @@ public partial class MainWindow : Window
     {
         var visual = settings.Mode == AppMode.Visual;
         switchingWorkspace = true; WorkspaceChoice.SelectedIndex = visual ? 1 : 0; switchingWorkspace = false;
-        ProjectArea.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
-        ProjectSectionLabel.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
+        ProgrammingOptions.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
         ConfigurationExpander.IsExpanded = !visual;
         GitHubButton.Visibility = AdvancedButton.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
         WelcomePane.Visibility = !visual && Chat.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
@@ -726,7 +727,7 @@ public partial class MainWindow : Window
         }
         SetChatVisible(false); WelcomePane.Visibility = Visibility.Visible;
         PermissionChoice.SelectedIndex = (int)settings.Permissions;
-        UpdateProject(); ApplyModeToUi(); ApplyWorkspaceToUi(); RefreshControls();
+        ApplyModeToUi(); ApplyWorkspaceToUi(); RefreshControls();
         StatusLabel.Text = "Limpieza completada. Forja sigue abierta; podés preparar la IA de nuevo.";
         DetailLabel.Text = settingsDeleted ? "Se restauraron los ajustes iniciales. Los archivos de tus proyectos se conservaron." : "Se eliminaron solo las categorías confirmadas.";
     }
@@ -1148,26 +1149,6 @@ public partial class MainWindow : Window
             if (!VoiceAllowed) UpdateVoiceUiState();
         }
     }
-    private void UpdateProject()
-    {
-        ProjectName.Text = string.IsNullOrWhiteSpace(settings.LastProject) ? "Elegí dónde trabajar" : Path.GetFileName(settings.LastProject.TrimEnd(Path.DirectorySeparatorChar));
-        ProjectPathLabel.Text = string.IsNullOrWhiteSpace(settings.LastProject) ? "Tus archivos permanecen en su carpeta original." : settings.LastProject;
-    }
-    private async void ChooseProject_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFolderDialog { Title = "Elegí la carpeta de tu repositorio", Multiselect = false };
-        if (dialog.ShowDialog(this) != true) return;
-        if (runtime.History is { } history)
-            await NavigateChatAsync(ct => history.ResumeAsync(dialog.FolderName, ct));
-        else
-        {
-            settings.LastProject = dialog.FolderName;
-            paths.SaveSettings(settings);
-            UpdateProject();
-            RefreshControls();
-        }
-
-    }
     private void ChooseModelDirectory_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog { Title = "Dónde querés guardar el modelo", Multiselect = false };
@@ -1251,9 +1232,7 @@ public partial class MainWindow : Window
             ? $"Este perfil necesita al menos unos {minimumFree:N0} MiB libres antes de iniciar. Cerrá otras aplicaciones que usen la GPU y reintentá; no se cerrará ningún programa ajeno."
             : $"Este perfil pide al menos {minimumFree:N0} MiB libres para intentar el inicio. Cerrá otras aplicaciones que usen la GPU o elegí un perfil de menor contexto; no se cerrará ningún programa ajeno.");
         var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct, (PermissionMode)PermissionChoice.SelectedIndex);
-        UpdateProject();
         await OpenChatAsync(url);
-        DetailLabel.Text = url == runtime.History?.Home ? "Elegí un proyecto en OpenCode o abrí uno reciente." : "Proyecto: " + settings.LastProject;
     });
     private async Task OpenChatAsync(string url)
     {

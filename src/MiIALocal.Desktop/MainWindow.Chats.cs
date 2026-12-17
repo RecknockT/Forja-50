@@ -115,8 +115,6 @@ public partial class MainWindow
                 settings.LastProject = chat.Directory;
                 paths.SaveSettings(settings);
             }
-            UpdateProject();
-            DetailLabel.Text = "Proyecto: " + chat.Directory;
             if (!chat.Title.Contains(ChatSearch.Text, StringComparison.OrdinalIgnoreCase)) ChatSearch.Clear();
             ActiveChat.Text = DisplayTitle(chat);
             ChatFolder.Text = chat.Directory;
@@ -138,10 +136,18 @@ public partial class MainWindow
         if (url == runtime.History?.Home)
         {
             DetailLabel.Text = "Elegí un proyecto en OpenCode.";
-            UpdateProject();
         }
         await OpenChatAsync(url);
     });
+
+    private async void ChooseProject_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy || !ChatSidebar.IsVisible || runtime.History is not { } history) return;
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Abrir proyecto", Multiselect = false };
+        if (dialog.ShowDialog(this) != true || history != runtime.History) return;
+        ChatSearch.Clear();
+        await NavigateChatAsync(ct => history.ResumeAsync(dialog.FolderName, ct));
+    }
 
     private async void NewChat_Click(object sender, RoutedEventArgs e)
     {

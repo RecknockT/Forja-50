@@ -89,6 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.52 · Selección de proyectos desde OpenCode
+
+            - La pantalla inicial ya no muestra el nombre, la ruta ni el selector de proyecto.
+            - Pulsá Iniciar IA y usá Abrir proyecto en la barra lateral de OpenCode. Forja conserva el historial y retoma el último chat de cada carpeta.
+
             0.4.51 · Permisos, proyectos, historial e instrucciones personales
 
             - Automático es el modo inicial. Supervisado pide autorización para editar y ejecutar comandos. Acceso total requiere confirmación y termina al detener la IA.

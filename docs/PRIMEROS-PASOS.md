@@ -7,7 +7,7 @@ Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio
 3. Elegí un SSD para el archivo de Basalt (34,4 GB). Si ya lo tenés, pulsá **Usar modelo ya descargado** y elegí el archivo .basalt. El respaldo y el perfil de RTX 3090 usan dos archivos GGUF (37,3 GB en total). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
-6. Podés elegir el repositorio antes de iniciar o abrirlo directamente en OpenCode. Forja trabaja sobre la carpeta original.
+6. La carpeta se elige dentro de OpenCode, después de iniciar la IA. Forja trabaja sobre la carpeta original.
 7. Cuando quieras hacer la prueba, cerrá otras aplicaciones que usen mucha VRAM y pulsá **Iniciar IA**. La IA no arranca automáticamente al instalar, descargar o configurar.
 8. **Detener** libera la memoria usada por la IA. Al cerrar Forja aparece una confirmación con **No** como opción inicial. **Sí** pausa descargas, detiene sus procesos propios y cierra la aplicación. **No** mantiene la aplicación y sus operaciones activas. Los archivos y chats se conservan.
 
