@@ -19,13 +19,13 @@ TTS_PAD, TTS_BOS, TTS_EOS = 151671, 151672, 151673
 CODEC_PAD, CODEC_BOS, CODEC_EOS = 2148, 2149, 2150
 BLOCK, OVERLAP, SAMPLES = 24, 8, 1920
 
-tokenizer = Tokenizer(models.BPE.from_file("vocab.json", "merges.txt"))
+tokenizer = Tokenizer(models.BPE("vocab.json", "merges.txt", byte_level=True))
 tokenizer.pre_tokenizer = pre_tokenizers.Sequence([
     pre_tokenizers.Split(Regex(
         r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"
     ), behavior="isolated"),
-    pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=False),
 ])
+tokenizer = tokenizer.compile()
 
 ort.set_global_thread_pool_sizes(6, 1)
 options = ort.SessionOptions()

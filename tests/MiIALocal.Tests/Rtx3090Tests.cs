@@ -6,11 +6,37 @@ static class Rtx3090Tests
     public static async Task RunAsync(string root, Action<bool, string> assert, Func<string, Func<Task>, Task> test)
     {
         var gpu = new GpuInfo(2, "NVIDIA GeForce RTX 3090", 24576, 23000, "test");
+        await test("3090: Qwen4 predeterminado con KVMem PolyStrata y migración desde Swift", () =>
+        {
+            foreach (var original in new[] { EngineMode.Qwen4, EngineMode.KvMem, EngineMode.Inkling })
+            {
+                var settings = new AppSettings { EngineMode = original, LicenseAccepted = true };
+                GpuProfiles.Apply(settings, gpu);
+                assert(PolyStrataProfile.Active(settings) && !settings.LicenseAccepted && settings.ContextTokens == 131072, "Perfil 3090 incorrecto.");
+                var assets = ReleaseProfile.ComponentsFor(settings);
+                assert(assets.Contains(PolyStrataProfile.Engine) && !assets.Contains(QwenPlannerProfile.Engine)
+                    && !assets.Contains(ReleaseProfile.NativeEngine) && !assets.Contains(InklingProfile.Cuda), "Se mezclaron motores.");
+                var paths = new AppPaths(Path.Combine(root, "rtx3090-poly"));
+                var model = paths.ActiveModelPath(settings);
+                var card = HardwareDetector.ParseGpus("2, NVIDIA GeForce RTX 3090, 24576, 23000, test, GPU-01234567-89ab-cdef-0123-456789abcdef").Single();
+                try { PolyStrataProfile.Arguments(paths, model, gpu, 1234, settings.ContextTokens); throw new Exception("Se aceptó una GPU sin UUID."); }
+                catch (InvalidDataException) { }
+                var args = PolyStrataProfile.Arguments(paths, model, card, 1234, settings.ContextTokens);
+                string value(string flag) => args[Array.IndexOf(args, flag) + 1];
+                assert(value("--context") == "131072" && value("--model") == model && value("--gpu") == card.Uuid
+                    && value("--vram-reserve-mib") == "512" && value("--host") == "127.0.0.1"
+                    && value("--worker").EndsWith("strata-poly.exe"), "Argumentos PolyStrata incorrectos.");
+                settings.ContextTokens = 98304;
+                GpuProfiles.Apply(settings, gpu);
+                assert(settings.ContextTokens == 98304 && GpuProfiles.MinimumFreeMiB(settings, gpu) == 18500, "Se perdió la selección de 96K.");
+            }
+            return Task.CompletedTask;
+        });
         await test("3090: elegir sm86, 128K y mayor ventana GPU sin iniciar procesos", () =>
         {
-            var settings = new AppSettings { LicenseAccepted = true, LastProject = "proyecto", ImportedNinferModel = "modelo-Todd.ninfer" };
+            var settings = new AppSettings { EngineMode = EngineMode.KvMem, UseRecommendedEngine = false, LicenseAccepted = false, LastProject = "proyecto", ImportedNinferModel = "modelo-Todd.ninfer" };
             var preset = GpuProfiles.Apply(settings, gpu);
-            assert(settings.EngineMode == EngineMode.KvMem && !settings.LicenseAccepted, "La 3090 conservó el backend incompatible o aceptó una licencia distinta.");
+            assert(settings.EngineMode == EngineMode.KvMem && !settings.LicenseAccepted, "Se perdió la selección manual de Swift.");
             assert(preset.Id == GpuProfiles.Rtx3090Id && !preset.BasicContextProbeValidated, "Perfil/validación física incorrectos.");
             assert(settings.ContextTokens == 131072 && settings.Tuning.HistoryTokens == 98304 && settings.Tuning.GenerationReserve == 16384, "No se aprovechó la memoria extra.");
             assert(settings.Tuning.EffectiveHostMiB(settings.ContextTokens) == 8192 && settings.Tuning.PrefillChunk == 512, "Caché o prefill incorrectos.");

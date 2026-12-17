@@ -380,7 +380,7 @@ static class VisualTests
                 assert(model.Asset.Bytes > 0 && model.Asset.Sha256.Length == 64 && !model.Asset.Url.Contains("/main/"), "Modelo sin integridad o revisión fija.");
                 assert(!model.Asset.FileName.EndsWith(".ninfer"), "Se requiere el Qwen de programación.");
             }
-            assert(VisualCatalog.Runtime.Url.Contains("v0.42.1") && VisualCatalog.DownloadBytes(false) < VisualCatalog.DownloadBytes(true), "Se descarga todo obligatoriamente.");
+            assert(VisualCatalog.Runtime.Url.Contains("v0.49.0") && VisualCatalog.DownloadBytes(false) < VisualCatalog.DownloadBytes(true), "Se descarga todo obligatoriamente.");
             var paths = new AppPaths(Path.Combine(root, "visual-config"));
             new VisualProvisioner(paths, null!).WriteConfiguration();
             assert(!File.Exists(paths.AgentExe) && !File.Exists(paths.ActiveModelPath(new())), "La preparación visual exige programación.");

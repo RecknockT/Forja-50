@@ -7,9 +7,9 @@ public sealed class GgufRuntime(AppPaths paths, VerifiedDownloader downloader)
     public static readonly DownloadAsset Loader = new("visual-gguf-loader", "Cargador GGUF para RTX 3090",
         "https://codeload.github.com/city96/ComfyUI-GGUF/zip/" + Revision,
         "aad273a0b774684285b4496f6edff7e2293bd29d71ef89926d6861bfdf4947ac", "ComfyUI-GGUF-" + Revision + ".zip", 38051);
-    public static readonly DownloadAsset Dependency = new("visual-gguf-python", "Biblioteca GGUF 0.17.1",
-        "https://files.pythonhosted.org/packages/fc/31/6a93a887617ee7deeaa602ca3d02d1c12a6cb8a742a695de5d128f5fa46a/gguf-0.17.1-py3-none-any.whl",
-        "7bc5aa7eeb1931f7d39b48fdc5b38fda6b294b9dca75cf607ac69557840a3943", "gguf-0.17.1-py3-none-any.whl", 96224);
+    public static readonly DownloadAsset Dependency = new("visual-gguf-python", "Biblioteca GGUF 0.19.0",
+        "https://files.pythonhosted.org/packages/b3/bb/d71d6da82763528c2c2ed6b59a9d6142c6595545a4c448e2085d155e88c2/gguf-0.19.0-py3-none-any.whl",
+        "70bcd10edfe697fb2dad6e40af2234b9d8ece9a41a99761405121ebda1c3c1cd", "gguf-0.19.0-py3-none-any.whl", 118475);
     public static DownloadAsset[] Assets => [Loader, Dependency];
     private string Target => Path.Combine(paths.ComfyRoot, "ComfyUI", "custom_nodes", "ComfyUI-GGUF");
     private string MarkerName => ".forja-" + Loader.Sha256[..16] + "-" + Dependency.Sha256[..16];

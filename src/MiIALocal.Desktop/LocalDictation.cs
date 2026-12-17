@@ -12,7 +12,7 @@ internal static class LocalDictation
         ct.ThrowIfCancellationRequested();
         var turn = new VoiceTurn();
         var done = new TaskCompletionSource<float[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var mic = new WaveInEvent
+        using var mic = new WaveIn
         {
             DeviceNumber = -1, WaveFormat = new WaveFormat(VoiceTurn.Rate, 16, 1),
             BufferMilliseconds = 40, NumberOfBuffers = 3

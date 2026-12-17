@@ -4,7 +4,7 @@
 
 Aplicación de Windows 11 para trabajar con archivos, terminal y Git usando IA local. RTX 5070 Ti y RTX 5080 de escritorio (16 GB), o RTX 3090 (24 GB), con 32 GB de RAM.
 
-La versión en desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Git. En RTX 50, Qwen4 GSQ-RCO IQ3_XXS es el modelo predeterminado e Inkling 2 Mini sigue disponible en el selector. **Iniciar IA** carga el modelo seleccionado antes de abrir OpenCode. El modelo elegido planifica y ejecuta desde un único chat y admite dictado local con Whisper en CPU por turnos y lectura de respuestas con Estilo JARVIS por defecto o dos voces opcionales de Qwen3-TTS en CPU. [Configuración de voz](docs/PRIMEROS-PASOS.md#un-solo-chat-en-opencode). El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full para crear y editar, Gemma 4 12B INT8 como asistente opcional y Wan 2.2 A14B opcional (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.
+La versión en desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Git. Qwen4 GSQ-RCO IQ3_XXS es el modelo predeterminado en las tres placas. Como alternativa podés elegir Inkling 2 Mini en RTX 50 o Swift en la RTX 3090. **Iniciar IA** carga el modelo seleccionado antes de abrir OpenCode. El modelo elegido planifica y ejecuta desde un único chat y admite dictado local con Whisper en CPU por turnos y lectura de respuestas con Estilo JARVIS por defecto o dos voces opcionales de Qwen3-TTS en CPU. [Configuración de voz](docs/PRIMEROS-PASOS.md#un-solo-chat-en-opencode). El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full para crear y editar, Gemma 4 12B INT8 como asistente opcional y Wan 2.2 A14B opcional (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.
 
 **Administrar almacenamiento** permite eliminar modelos, componentes, caché, conversaciones y ajustes, mostrando rutas y espacio y pidiendo confirmación. El desinstalador ofrece la misma limpieza opcional; conservar datos es la opción inicial. Los archivos importados, los proyectos y los repositorios Git quedan protegidos. Ver [limpieza y desinstalación](docs/PRIMEROS-PASOS.md#administrar-almacenamiento-y-desinstalar).
 
@@ -12,17 +12,17 @@ La versión en desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Gi
 
 | Ajuste inicial | RTX 5080 | RTX 5070 Ti | RTX 3090 |
 | --- | --- | --- | --- |
-| Motor | llama.cpp b13002 · CUDA 13.5 | llama.cpp b13002 · CUDA 13.5 | KVMem 0.19.1 sm86 |
-| Modelo | Qwen4 GSQ-RCO IQ3_XXS | Qwen4 GSQ-RCO IQ3_XXS | Qwen Swift IQ3_S · 12,8 GB |
+| Motor | llama.cpp b13394 · CUDA 13.5 | llama.cpp b13394 · CUDA 13.5 | KVMem 0.20.poly2 sm86 |
+| Modelo | Qwen4 GSQ-RCO IQ3_XXS | Qwen4 GSQ-RCO IQ3_XXS | Qwen4 GSQ-RCO IQ3_XXS |
 | Contexto lógico | 98.304 | 98.304 | 131.072 |
-| Historial / KV en GPU | KV completo | KV completo | 98.304 seleccionados + 16.384 de reserva |
-| Caché KV | Q8 para K y V · Flash Attention | Q8 para K y V · Flash Attention | rk8v4 + hasta 8 GiB en RAM |
+| Historial / KV en GPU | KV completo | KV completo | 65.536 seleccionados + 8.192 de reserva |
+| Caché KV | Q8 para K y V · Flash Attention | Q8 para K y V · Flash Attention | Q8 con recuperación en RAM |
 | Decodificación especulativa | — | — | MTP · 3 borradores |
 | Validación física del perfil | RTX 5080 | Pendiente | Pendiente |
 
 En RTX 50, Qwen4 usa Q8/Q8 y ofrece 128K experimentales. Inkling 2 Mini con DSpark queda como alternativa seleccionable, con 64K predeterminados. Las selecciones manuales y los archivos descargados se conservan.
 
-En la 3090 se selecciona KVMem automáticamente y se deshabilita el motor exclusivo de RTX 50. Sus 128K emplean recuperación de historial; no equivalen a atender todos los tokens a la vez en GPU. Hay alternativas de 64K y 32K, con presupuestos menores. Ver [perfil y límites de la 3090](docs/RTX3090.md).
+En la 3090 se selecciona KVMem automáticamente y se deshabilita el motor exclusivo de RTX 50. Sus 128K emplean recuperación de historial; no equivalen a atender todos los tokens a la vez en GPU. Podés elegir 96K para reducir el consumo. Ver [perfil y límites de la 3090](docs/RTX3090.md).
 
 El [análisis de experiencias en Windows](docs/NINFER-WINDOWS.md) documenta fuentes, versiones, recetas, resultados de terceros y límites de validación. Los resultados de WSL2 no se atribuyen al port nativo.
 
@@ -50,7 +50,7 @@ El SDK queda en `.tools`; las pruebas no descargan el modelo ni cargan la GPU. `
 
 ```powershell
 .\scripts\Preparar-Instalador.ps1
-.\scripts\Compilar.ps1 -Publicar -CompiladorInstalador "$PWD\.tools\inno\ISCC.exe"
+.\scripts\Compilar.ps1 -Publicar -CompiladorInstalador "$PWD\.tools\inno-7.1.1\ISCC.exe"
 ```
 
 [Compilar Windows](https://github.com/RecknockT/Forja-50/actions/workflows/windows.yml) ejecuta las comprobaciones en GitHub. Una etiqueta coincidente con `ReleaseProfile.Version`, por ejemplo `v0.2.1-dev`, genera una prerelease con Setup, portable y manifiesto de integridad.

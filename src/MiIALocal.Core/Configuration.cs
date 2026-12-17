@@ -10,7 +10,7 @@ public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
 {
-    public const string Version = "0.4.48-dev";
+    public const string Version = "0.4.49-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -26,10 +26,10 @@ public static class ReleaseProfile
         return new(id, name, $"https://github.com/kvmem/kvmem/releases/download/v{KvMemVersion}/{file}", sha256, file, bytes);
     }
     public static readonly DownloadAsset NativeEngine = new("ninfer5080", "Motor NInfer nativo Windows", "https://github.com/RecknockT/Forja-50/releases/download/ninfer-native-aee9106/ninfer-native-windows-sm120a-aee9106.zip", "db7b60c45f880dfdfed92a964270759b02ffb3b9e94817127593d49d1ff80524", "ninfer-native-windows-sm120a-aee9106.zip", 243616338);
-    public static readonly DownloadAsset Agent = new("opencode", "Agente OpenCode", "https://github.com/anomalyco/opencode/releases/download/v1.19.3/opencode-windows-x64.zip", "e4ce9117f55fc068414513789f8c7d1049f855d7518bb4e350b9170a3a20d8c3", "opencode-1.19.3.zip", 62204138);
-    public static readonly DownloadAsset Git = new("git", "Git portable", "https://github.com/git-for-windows/git/releases/download/v2.53.0.windows.3/MinGit-2.53.0.3-64-bit.zip", "0d7c85a26e45668b35d0d0aeb763289376cfc039e55e0938a617ed0dfa32e433", "mingit-2.53.0.3.zip", 41300221);
-    public static readonly DownloadAsset GitHubCredentialManager = new("github-gcm", "Inicio de sesión de GitHub", "https://github.com/git-ecosystem/git-credential-manager/releases/download/v3.0.1/gcm-win-x64-3.0.1.zip", "bc51abd9e613a856f909b5ea9244b5a265a4fc8a85383e2982d76034d80cfe3f", "gcm-win-x64-3.0.1.zip", 20608990);
-    public static readonly DownloadAsset Node = new("node", "Node y npm portables", "https://nodejs.org/dist/v24.19.0/node-v24.19.0-win-x64.zip", "57f71ab3652e797d84acddc79c81cc9ff1c6ddb2a1974cdb83f00fee9bff4c73", "node-24.19.0.zip");
+    public static readonly DownloadAsset Agent = new("opencode", "Agente OpenCode", "https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-windows-x64.zip", "fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc", "opencode-1.19.6.zip", 81943749);
+    public static readonly DownloadAsset Git = new("git", "Git portable", "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip", "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28", "mingit-2.56.1.2.zip", 52686313);
+    public static readonly DownloadAsset GitHubCredentialManager = new("github-gcm", "Inicio de sesión de GitHub", "https://github.com/git-ecosystem/git-credential-manager/releases/download/v3.0.2/gcm-win-x64-3.0.2.zip", "9d2bef6e42a37654ea7ef33172bbcf1b6a1df6191fcf6a57dfbf39e1cbc27a0f", "gcm-win-x64-3.0.2.zip", 20793237);
+    public static readonly DownloadAsset Node = new("node", "Node y npm portables", "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip", "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc", "node-24.24.0.zip");
     public static readonly DownloadAsset[] Components = [Engine, Agent, Git, Node];
     public static DownloadAsset[] ComponentsFor(EngineMode mode) => mode switch
     {
@@ -42,6 +42,7 @@ public static class ReleaseProfile
     public static DownloadAsset[] ComponentsFor(AppSettings settings)
     {
         GpuProfiles.ValidateBackend(settings);
+        if (PolyStrataProfile.Active(settings)) return [PolyStrataProfile.Engine, Agent, Git, Node];
         return settings.EngineMode == EngineMode.KvMem ? [KvMemEngineFor(settings), Agent, Git, Node] : ComponentsFor(settings.EngineMode);
     }
     public static DownloadAsset ModelFor(EngineMode mode) => mode switch
@@ -118,7 +119,7 @@ public sealed class AppPaths
     public string GitHubCredentialExe => Path.Combine(Runtime, ReleaseProfile.GitHubCredentialManager.Id, "git-credential-manager.exe");
     public string GitHubCredentialStore => Path.Combine(Root, "github-auth");
     public string GitHubAccountFile => Path.Combine(Root, "github-account.json");
-    public string NodeExe => Path.Combine(Runtime, "node", "node-v24.19.0-win-x64", "node.exe");
+    public string NodeExe => Path.Combine(Runtime, "node", "node-v24.24.0-win-x64", "node.exe");
     public AppPaths(string? root = null)
     {
         Root = Path.GetFullPath(root ?? DefaultDataRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));

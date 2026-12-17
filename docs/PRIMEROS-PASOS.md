@@ -3,8 +3,8 @@
 Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) o RTX 3090 (24 GB), con 32 GB de RAM. La prueba de inferencia de los nuevos perfiles en Forja está pendiente.
 
 1. Instalá el Setup, o extraé el ZIP portable y ejecutá `app\Forja 50.exe`. No hace falta instalar CUDA ni compiladores.
-2. Revisá la placa detectada. El modo nativo selecciona 64K y prefill 896 en la 5080, o 512 en la 5070 Ti. La 3090 selecciona KVMem para RTX 30, contexto 128K y prefill 512; su prueba física sigue pendiente. La configuración activa aparece en el panel izquierdo.
-3. Elegí dónde guardar el modelo. En RTX 5070 Ti y RTX 5080, Qwen4 es el perfil predeterminado y sus dos archivos ocupan 37,3 GB. Inkling 2 Mini con DSpark (11,93 GB) sigue disponible en el selector. En la RTX 3090, Qwen Swift (12,8 GB) usa KVMem. Reservá el espacio que indique Forja para el modelo, el motor y las herramientas.
+2. Revisá la placa detectada. Qwen4 inicia con 96K en RTX 50 y 128K en la RTX 3090. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
+3. Elegí un SSD para los dos archivos de Qwen4 (37,3 GB). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
 6. Elegí la carpeta de tu repositorio local con **Elegir proyecto**. No se copia tu repositorio.

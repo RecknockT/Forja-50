@@ -292,10 +292,11 @@ public partial class MainWindow : Window
                 if (hardware.Problem is not null || !ConfigurationSummary.Text.Contains(hardware.SelectedGpu!.Profile)) throw new InvalidDataException("Falta el perfil detectado.");
                 if (name.EndsWith("3090"))
                 {
-                    if (ModeChoice.SelectedIndex != 0 || ModeChoice.Items.Cast<System.Windows.Controls.ComboBoxItem>().Skip(1).Any(item => item.IsEnabled) || settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3)
+                    if (ModeChoice.SelectedIndex != 2 || ((System.Windows.Controls.ComboBoxItem)ModeChoice.Items[1]).IsEnabled || settings.ContextTokens != 131072 || ContextChoice.Items.Count != 2 || !ConfigurationSummary.Text.Contains("PolyStrata"))
                         throw new InvalidDataException("La 3090 no eligió KVMem/128K o permite el motor RTX 50.");
                     ModeChoice.SelectedIndex = 1;
-                    if (settings.EngineMode != EngineMode.KvMem || ModeChoice.SelectedIndex != 0) throw new InvalidDataException("Se aceptó un motor incompatible.");
+                    if (settings.EngineMode != EngineMode.Qwen4 || ModeChoice.SelectedIndex != 2) throw new InvalidDataException("Se aceptó un motor incompatible.");
+                    ModeChoice.SelectedIndex = 0;
                     foreach (var tokens in new[] { 65536, 32768, 131072 })
                     {
                         ContextChoice.SelectedIndex = Array.IndexOf(ContextOptions, tokens);
@@ -374,7 +375,7 @@ public partial class MainWindow : Window
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
         ModeChoice.IsEnabled = ContextChoice.IsEnabled;
         if (ModeChoice.Items[1] is System.Windows.Controls.ComboBoxItem inklingChoice) inklingChoice.IsEnabled = !GpuProfiles.Is3090(settings);
-        if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.IsEnabled = !GpuProfiles.Is3090(settings);
+        if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.IsEnabled = true;
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
         UpdateButton.IsEnabled = available;
         ModelFolderButton.IsEnabled = ImportButton.IsEnabled = ContextChoice.IsEnabled;
@@ -498,6 +499,7 @@ public partial class MainWindow : Window
     };
     private string ContextLabel(EngineMode mode, int tokens) => tokens switch
     {
+        _ when mode == EngineMode.Qwen4 && GpuProfiles.Is3090(settings) => $"{tokens / 1024}K · Qwen4 · RTX 3090",
         _ when mode == EngineMode.Qwen4 => $"{tokens / 1024}K · Qwen4{(tokens == QwenPlannerProfile.Context ? "" : " · experimental")}",
         InklingProfile.ExperimentalContext when mode == EngineMode.Inkling => "96K · Inkling 2 Mini · experimental",
         InklingProfile.MaxExperimentalContext when mode == EngineMode.Inkling => "128K · Inkling 2 Mini · experimental",
@@ -533,11 +535,13 @@ public partial class MainWindow : Window
             DownloadNote.Text = qwen4 ? "Qwen4 y su tabla Q8 ocupan juntos 37,3 GB. Guardalos en un SSD."
                 : inkling ? "Inkling y su borrador DSpark ocupan juntos 11,93 GB. Podés elegir un SSD para guardarlos."
                 : "El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla.";
-            ContextHint.Text = qwen4 ? "96K recomendado. 128K experimental. Forja comprueba la reserva de 512 MiB al iniciar."
+            ContextHint.Text = PolyStrataProfile.Active(settings) ? "128K inicial o 96K con menor consumo. KVMem selecciona el historial y reserva 512 MiB de VRAM."
+                : qwen4 ? "96K recomendado. 128K experimental. Forja comprueba la reserva de 512 MiB al iniciar."
                 : inkling ? "64K recomendado con caché Q8/Q8. Los perfiles experimentales de 96K y 128K usan Q8/Q4 y requieren la GPU casi libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
             ModelLocation.Text = string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings);
-            ModeFootnote.Text = qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
+            ModeFootnote.Text = PolyStrataProfile.Active(settings) ? "RTX 3090 · KVMem sm86 · pendiente de validación física."
+                : qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
                 : "La variante Swift tiene condiciones propias para uso comercial. Visión desactivada para reservar memoria al código. La 5070 Ti y la 3090 todavía requieren validación física en Forja.";
             PopulateContextChoices();
         }
@@ -548,7 +552,7 @@ public partial class MainWindow : Window
     {
         if (settings.EngineMode == EngineMode.Qwen4)
         {
-            DetailLabel.Text = $"Qwen4 · {settings.ContextTokens / 1024}K · {QwenPlannerProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB libres para iniciar.";
+            DetailLabel.Text = $"Qwen4 · {settings.ContextTokens / 1024}K · {GpuProfiles.MinimumQwenMiB(settings):N0} MiB libres para iniciar.";
             return;
         }
         if (settings.EngineMode == EngineMode.Inkling)
@@ -565,11 +569,11 @@ public partial class MainWindow : Window
     private void ModeChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (settings is null || paths is null || populatingMode) return;
-        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex != 0) { ApplyModeToUi(); return; }
+        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex == 1) { ApplyModeToUi(); return; }
         settings.EngineMode = ModeChoice.SelectedIndex switch { 2 => EngineMode.Qwen4, 1 => EngineMode.Inkling, _ => EngineMode.KvMem };
         settings.UseRecommendedEngine = settings.EngineMode == EngineMode.Qwen4;
         settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
-        if (settings.EngineMode == EngineMode.Qwen4) settings.ContextTokens = QwenPlannerProfile.Context;
+        if (settings.EngineMode == EngineMode.Qwen4) settings.ContextTokens = GpuProfiles.Is3090(settings) ? QwenPlannerProfile.ExtendedContext : QwenPlannerProfile.Context;
         else if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
         else if (!GpuProfiles.KvMemContexts(settings).Contains(settings.ContextTokens)) settings.ContextTokens = ReleaseProfile.Context;
         paths.SaveSettings(settings);
@@ -602,9 +606,16 @@ public partial class MainWindow : Window
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
         if (settings.EngineMode == EngineMode.Qwen4)
         {
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13002 · CUDA 13.5\n"
+            if (PolyStrataProfile.Active(settings))
+            {
+                ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{QwenPlannerProfile.ModelName}\nKVMem PolyStrata 0.20.poly2 · sm86\n"
+                    + $"Contexto: {settings.ContextTokens:N0} tokens · MTP 3 · KV Q8\n"
+                    + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode 1.19.6 · 127.0.0.1";
+                return;
+            }
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13394 · CUDA 13.5\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens · 1 sesión\nFlash Attention · KV Q8/Q8\n"
-                + $"VRAM libre al iniciar: {QwenPlannerProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB · reserva de 512 MiB\nOpenCode 1.19.3 · 127.0.0.1";
+                + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode 1.19.6 · 127.0.0.1";
             return;
         }
         if (settings.EngineMode == EngineMode.Inkling)
@@ -613,11 +624,11 @@ public partial class MainWindow : Window
                 + $"Contexto: {settings.ContextTokens:N0} tokens{(settings.ContextTokens != InklingProfile.Context ? " · experimental" : "")} · 1 sesión\n"
                 + $"Flash Attention · KV {InklingProfile.KvType} para K y {InklingProfile.ValueCacheType(settings.ContextTokens)} para V\n"
                 + $"DSpark Q8_0 · {InklingProfile.DraftTokens} borradores\nRazonamiento: {InklingProfile.ThinkingTokens:N0} tokens\n"
-                + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB\nOpenCode 1.19.3 · 127.0.0.1";
+                + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB\nOpenCode 1.19.6 · 127.0.0.1";
             return;
         }
         var t = settings.Tuning;
-         ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\nAjustes: {(settings.UseRecommendedProfile ? "automáticos" : "personalizados")}\nQwen 27B · Swift 1.5 · IQ3_S\nKVMem {ReleaseProfile.KvMemVersion}\nOpenCode 1.19.3\nGit 2.53.0.3 · Node 24.19.0\nContexto: {settings.ContextTokens:N0} tokens\nHistorial GPU: {t.HistoryTokens:N0}\nReserva GPU: {t.GenerationReserve:N0}\nCaché RAM: {t.EffectiveHostMiB(settings.ContextTokens):N0} MiB\nKV: {t.KvType} · GDN: FP16\nInicio / reciente: {t.SinkTokens} / {t.RecentTokens}\nPrefill: {t.PrefillChunk} · MTP: {t.DraftTokens} borradores\nNgram: {t.NgramDraftTokens} · mínimo {t.NgramMinMatch}\nMTP adaptativo: desactivado\nVentana MTP: historial completo\nRazonamiento: {t.ThinkingTokens:N0} tokens\nSalida máxima: {t.MaxOutput:N0} tokens\nTemperatura motor / agente: {t.Temperature} / {t.AgentTemperature}\nTop P: {t.TopP} · Top K: {t.TopK}\nMin P: {t.MinP}\n1 sesión · 1 petición a la vez\nVisión / caché SSD: desactivadas\nPerfil automático: desactivado\nRed: solo 127.0.0.1\nHistorial: resumen automático";
+         ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\nAjustes: {(settings.UseRecommendedProfile ? "automáticos" : "personalizados")}\nQwen 27B · Swift 1.5 · IQ3_S\nKVMem {ReleaseProfile.KvMemVersion}\nOpenCode 1.19.6\nGit 2.56.1.2 · Node 24.24.0\nContexto: {settings.ContextTokens:N0} tokens\nHistorial GPU: {t.HistoryTokens:N0}\nReserva GPU: {t.GenerationReserve:N0}\nCaché RAM: {t.EffectiveHostMiB(settings.ContextTokens):N0} MiB\nKV: {t.KvType} · GDN: FP16\nInicio / reciente: {t.SinkTokens} / {t.RecentTokens}\nPrefill: {t.PrefillChunk} · MTP: {t.DraftTokens} borradores\nNgram: {t.NgramDraftTokens} · mínimo {t.NgramMinMatch}\nMTP adaptativo: desactivado\nVentana MTP: historial completo\nRazonamiento: {t.ThinkingTokens:N0} tokens\nSalida máxima: {t.MaxOutput:N0} tokens\nTemperatura motor / agente: {t.Temperature} / {t.AgentTemperature}\nTop P: {t.TopP} · Top K: {t.TopK}\nMin P: {t.MinP}\n1 sesión · 1 petición a la vez\nVisión / caché SSD: desactivadas\nPerfil automático: desactivado\nRed: solo 127.0.0.1\nHistorial: resumen automático";
     }
     private void ApplyHardwareProfile()
     {

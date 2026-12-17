@@ -1,4 +1,4 @@
-; Compilar con Inno Setup 6. El modelo y los motores se descargan desde la app.
+; Compilar con Inno Setup 7. El modelo y los motores se descargan desde la app.
 #ifndef AppSource
   #error AppSource debe apuntar a la publicación win-x64 autocontenida
 #endif
@@ -6,7 +6,7 @@
   #define SetupOutput "..\artifacts"
 #endif
 #ifndef AppVersionText
-  #define AppVersionText "0.4.48-dev"
+  #define AppVersionText "0.4.49-dev"
 #endif
 [Setup]
 AppId={{9AD610A8-C95C-460B-B5BD-2F45CC736DC0}
@@ -114,7 +114,7 @@ end;
 procedure RegisterExtraCloseApplicationsResources;
 begin
   if IsLegacyDefault(PreviousInstallDir) then
-    RegisterExtraCloseApplicationsResource(False, AddBackslash(PreviousInstallDir) + 'Mi IA Local.exe');
+    RegisterExtraCloseApplicationsResource(AddBackslash(PreviousInstallDir) + 'Mi IA Local.exe');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

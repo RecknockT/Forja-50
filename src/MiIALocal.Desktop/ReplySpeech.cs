@@ -60,8 +60,8 @@ internal sealed class ReplySpeech : IDisposable
 
     private async Task StreamAsync(QwenVoice profile, string id, string text, CancellationToken ct)
     {
-        var buffer = new BufferedWaveProvider(new WaveFormat(24000, 16, 1)) { BufferDuration = TimeSpan.FromSeconds(8) };
-        using var player = new WaveOutEvent { DesiredLatency = 120 };
+        var buffer = new BufferedWaveProvider(new WaveFormat(24000, 16, 1), TimeSpan.FromSeconds(8));
+        using var player = new WaveOut { BufferMilliseconds = 120 };
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         player.PlaybackStopped += (_, e) =>
         {
@@ -100,7 +100,7 @@ internal sealed class ReplySpeech : IDisposable
         ct.ThrowIfCancellationRequested();
         using var stream = new MemoryStream(audio, writable: false);
         using var reader = new WaveFileReader(stream);
-        using var player = new WaveOutEvent { DesiredLatency = 120 };
+        using var player = new WaveOut { BufferMilliseconds = 120 };
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         player.PlaybackStopped += (_, e) =>
         {

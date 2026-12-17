@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace MiIALocal.Core;
 
-public sealed record GpuInfo(int Index, string Name, long TotalMiB, long FreeMiB, string Driver)
+public sealed record GpuInfo(int Index, string Name, long TotalMiB, long FreeMiB, string Driver, string Uuid = "")
 {
     public bool IsRtx3090 => Name == "NVIDIA GeForce RTX 3090";
     public bool IsSupported => Name is "NVIDIA GeForce RTX 5080" or "NVIDIA GeForce RTX 5070 Ti" or "NVIDIA GeForce RTX 3090";
@@ -58,15 +58,15 @@ public static class HardwareDetector
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var c = line.Split(',', StringSplitOptions.TrimEntries);
-            if (c.Length != 5 || !int.TryParse(c[0], out var i) || !long.TryParse(c[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var total) || !long.TryParse(c[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var free)) continue;
-            gpus.Add(new(i, c[1], total, free, c[4]));
+            if (c.Length is not (5 or 6) || !int.TryParse(c[0], out var i) || !long.TryParse(c[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var total) || !long.TryParse(c[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var free)) continue;
+            gpus.Add(new(i, c[1], total, free, c[4], c.Length == 6 ? c[5] : ""));
         }
         return gpus;
     }
     public static async Task<HardwareReport> DetectAsync(CancellationToken ct)
     {
         var psi = new ProcessStartInfo("nvidia-smi") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        psi.ArgumentList.Add("--query-gpu=index,name,memory.total,memory.free,driver_version");
+        psi.ArgumentList.Add("--query-gpu=index,name,memory.total,memory.free,driver_version,uuid");
         psi.ArgumentList.Add("--format=csv,noheader,nounits");
         try
         {

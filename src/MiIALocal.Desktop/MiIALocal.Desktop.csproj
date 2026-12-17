@@ -2,13 +2,13 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
     <AssemblyName>Forja 50</AssemblyName><ApplicationIcon>Assets\app.ico</ApplicationIcon><Product>Forja 50</Product><Title>Forja 50</Title><ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.4.48</Version><AssemblyVersion>0.4.48.0</AssemblyVersion>
+    <Version>0.4.49</Version><AssemblyVersion>0.4.49.0</AssemblyVersion>
   </PropertyGroup>
   <ItemGroup><Resource Include="Assets\logo.png" /><Resource Include="Assets\app.ico" />
     <ProjectReference Include="..\MiIALocal.Core\MiIALocal.Core.csproj" />
     <Content Include="qwen_voice.py" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
-    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="NAudio.WinMM" Version="3.3.0" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <Content Include="..\..\licenses\**\*" Link="licenses\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

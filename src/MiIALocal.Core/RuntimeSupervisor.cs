@@ -31,7 +31,8 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var qwen4 = settings.EngineMode == EngineMode.Qwen4;
             var inkling = settings.EngineMode == EngineMode.Inkling;
             if (!inkling && !qwen4) { _ = ContextProfile.For(settings.ContextTokens); settings.Tuning.Validate(settings.ContextTokens); }
-            var engineExe = qwen4 ? QwenPlannerProfile.EnginePath(paths) : inkling ? paths.InklingEngineExe : paths.KvMemEngineExe(settings);
+            var poly = PolyStrataProfile.Active(settings);
+            var engineExe = poly ? PolyStrataProfile.Python(paths) : qwen4 ? QwenPlannerProfile.EnginePath(paths) : inkling ? paths.InklingEngineExe : paths.KvMemEngineExe(settings);
             var draftPath = inkling ? paths.InklingDraftPath(settings) : "";
             var modelAsset = ReleaseProfile.ModelFor(settings.EngineMode);
             var modelPath = paths.ActiveModelPath(settings);
@@ -57,12 +58,19 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
                     throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
-                var cpuExperts = qwen4
+                var cpuExperts = qwen4 && !poly
                     ? QwenPlannerProfile.CpuExpertLayers((await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB, context)
                     : 0;
                 var modelLog = NewLog("modelo");
                 model = settings.EngineMode switch
                 {
+                    EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
+                        PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
+                        PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
+                        {
+                            ["STRATA_API_KEY"] = modelKey, ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID",
+                            ["STRATA_POLY_MIRROR"] = "0", ["PYTHONUTF8"] = "1"
+                        }),
                     EngineMode.Qwen4 or EngineMode.Inkling => OwnedProcess.Start(engineExe, qwen4
                         ? QwenPlannerProfile.Arguments(modelPath, gpu.Index, ModelPort, modelKey, cpuExperts, context)
                         : InklingProfile.Arguments(modelPath, draftPath, gpu.Index, ModelPort, modelKey, context),
