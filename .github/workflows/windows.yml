@@ -89,6 +89,13 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.50 · Basalt y MTP en RTX 50
+
+            - Qwen4 NVFP4 con Basalt 0.8.0 y MTP es el perfil principal de RTX 50. Elegí un SSD y pulsá Preparar IA para descargar el modelo de 34,4 GB o importá el archivo .basalt verificado.
+            - Para seguir usando los GGUF de Qwen4, elegí el respaldo llama.cpp b13435 con MTP y prepará el motor. La RTX 3090 conserva KVMem PolyStrata sm86.
+            - En 128K se desactivan la charla, la lectura y el dictado para reservar RAM. Para usar la voz, detené la IA y seleccioná 96K o un contexto menor.
+            - Pruebas en RTX 5080 de escritorio con 32 GB de RAM. Validación física pendiente en RTX 5070 Ti y RTX 3090.
+
             0.4.49 · Qwen4 para las tres placas
 
             - La RTX 3090 de escritorio usa Qwen4 IQ3_XXS con KVMem PolyStrata, 128K iniciales y opción de 96K. Swift sigue disponible. Validación física pendiente en 3090 y 5070 Ti.

@@ -23,9 +23,7 @@ public sealed partial class QwenVoice
 
     private static readonly DownloadAsset[] Packages =
     [
-        new("qwen-tts-python", "Qwen3-TTS · python",
-            "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
-            "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606),
+        ReleaseProfile.EmbeddedPython,
         new("qwen-tts-numpy", "Qwen3-TTS · numpy",
             "https://files.pythonhosted.org/packages/d1/71/b1ce51834c21020d189332979d38ba7350eb6cd7ca8c8ec424a663b0ca6f/numpy-2.5.5-cp312-cp312-win_amd64.whl",
             "919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30", "numpy-2.5.5-cp312-cp312-win_amd64.whl", 12580189),

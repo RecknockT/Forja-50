@@ -5,12 +5,15 @@ namespace MiIALocal.Core;
 public sealed record DownloadAsset(string Id, string Name, string Url, string Sha256, string FileName, long? Bytes = null);
 
 /// <summary>Motor con el que se atiende la inferencia. Cada modo usa su propio binario, modelo y argumentos.</summary>
-public enum EngineMode { KvMem, NInfer5080, Inkling, Qwen4 }
+public enum EngineMode { KvMem, NInfer5080, Inkling, Qwen4, Basalt }
 public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
 {
-    public const string Version = "0.4.49-dev";
+    internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
+            "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+            "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
+    public const string Version = "0.4.50-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -33,6 +36,7 @@ public static class ReleaseProfile
     public static readonly DownloadAsset[] Components = [Engine, Agent, Git, Node];
     public static DownloadAsset[] ComponentsFor(EngineMode mode) => mode switch
     {
+        EngineMode.Basalt => [BasaltProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
         EngineMode.Qwen4 => [QwenPlannerProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
         EngineMode.Inkling => [InklingProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
         EngineMode.NInfer5080 => [NativeEngine, Agent, Git, Node],
@@ -47,6 +51,7 @@ public static class ReleaseProfile
     }
     public static DownloadAsset ModelFor(EngineMode mode) => mode switch
     {
+        EngineMode.Basalt => BasaltProfile.Model,
         EngineMode.Qwen4 => QwenPlannerProfile.Model,
         EngineMode.Inkling => InklingProfile.Model,
         EngineMode.NInfer5080 => NinferModel,
@@ -73,6 +78,7 @@ public sealed class AppSettings
     public bool LicenseAccepted { get; set; }
     public EngineMode EngineMode { get; set; } = EngineMode.Qwen4;
     public bool UseRecommendedEngine { get; set; } = true;
+    public string ImportedBasaltModel { get; set; } = "";
     public string ImportedInklingModel { get; set; } = "";
     public NativeEngineTuning NativeTuning { get; set; } = new();
     public string NinferEnginePath { get; set; } = "";
@@ -155,7 +161,7 @@ public sealed class AppPaths
             if (!Enum.IsDefined(settings.EngineMode)) throw new InvalidDataException("Motor desconocido.");
             if (settings.EngineMode == EngineMode.NInfer5080)
                 GpuProfiles.MigrateNinfer(settings);
-            else if (settings.EngineMode == EngineMode.Qwen4)
+            else if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt)
             { if (!QwenPlannerProfile.Contexts.Contains(settings.ContextTokens)) settings.ContextTokens = QwenPlannerProfile.Context; }
             else if (settings.EngineMode == EngineMode.Inkling)
             {
@@ -182,6 +188,7 @@ public sealed class AppPaths
     public string ActiveModelPath(AppSettings settings) => settings.EngineMode switch
     {
         EngineMode.Qwen4 => QwenPlannerProfile.ModelPath(this, settings, QwenPlannerProfile.Model),
+        EngineMode.Basalt => string.IsNullOrWhiteSpace(settings.ImportedBasaltModel) ? Path.Combine(ModelDirectoryPath(settings), BasaltProfile.Model.FileName) : Path.GetFullPath(settings.ImportedBasaltModel, Root),
         EngineMode.Inkling => string.IsNullOrWhiteSpace(settings.ImportedInklingModel) ? Path.Combine(ModelDirectoryPath(settings), InklingProfile.Model.FileName) : Path.GetFullPath(settings.ImportedInklingModel, Root),
         EngineMode.NInfer5080 => NinferModelPath(settings),
         _ => ModelPath(settings)
@@ -189,6 +196,7 @@ public sealed class AppPaths
     public string ImportedModelPath(AppSettings settings) => settings.EngineMode switch
     {
         EngineMode.Qwen4 => "",
+        EngineMode.Basalt => settings.ImportedBasaltModel,
         EngineMode.Inkling => settings.ImportedInklingModel,
         EngineMode.NInfer5080 => settings.ImportedNinferModel,
         _ => settings.ImportedModel

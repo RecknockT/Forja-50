@@ -33,7 +33,7 @@ public static class GpuProfiles
         if (Is3090(settings) && settings.EngineMode is not (EngineMode.KvMem or EngineMode.Qwen4))
             throw new InvalidDataException("La RTX 3090 requiere KVMem para RTX 30.");
         if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(settings.ContextTokens);
-        if (settings.EngineMode == EngineMode.Qwen4) QwenPlannerProfile.Validate(settings.ContextTokens);
+        if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt) QwenPlannerProfile.Validate(settings.ContextTokens);
         if (settings.EngineMode == EngineMode.KvMem && !KvMemContexts(settings).Contains(settings.ContextTokens))
             throw new InvalidDataException("Ese contexto KVMem no está habilitado para esta placa. Restaurá el perfil recomendado.");
     }
@@ -54,14 +54,15 @@ public static class GpuProfiles
         var previousEngine = settings.EngineMode;
         if (settings.EngineMode == EngineMode.NInfer5080) MigrateNinfer(settings);
         var manualSwift = gpu.IsRtx3090 && settings.EngineMode == EngineMode.KvMem && !settings.UseRecommendedProfile;
-        var engine = (settings.UseRecommendedEngine && !manualSwift) || (gpu.IsRtx3090 && settings.EngineMode == EngineMode.Inkling)
-            ? EngineMode.Qwen4 : settings.EngineMode;
+        var engine = (settings.UseRecommendedEngine && !manualSwift) || (gpu.IsRtx3090 && settings.EngineMode is EngineMode.Inkling or EngineMode.Basalt)
+            ? (gpu.IsRtx3090 ? EngineMode.Qwen4 : EngineMode.Basalt) : settings.EngineMode;
         if (gpu.IsRtx3090 && settings.HardwareProfileId != preset.Id && engine == EngineMode.Qwen4)
             settings.LicenseAccepted = false;
         if (settings.EngineMode != engine)
         {
             settings.EngineMode = engine;
             settings.LicenseAccepted = false;
+            if (engine == EngineMode.Basalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
             if (engine == EngineMode.Qwen4) settings.ContextTokens = QwenPlannerProfile.Context;
         }
         if (settings.UseRecommendedProfile && settings.EngineMode == EngineMode.KvMem) { settings.ContextTokens = preset.ContextTokens; settings.Tuning = preset.CreateTuning(); }
@@ -82,7 +83,8 @@ public static class GpuProfiles
     public static int MinimumQwenMiB(AppSettings settings) => Is3090(settings)
         ? (settings.ContextTokens == 131072 ? 20000 : 18500)
         : QwenPlannerProfile.MinimumFreeFor(settings.ContextTokens);
-    public static int MinimumFreeMiB(AppSettings settings, GpuInfo gpu) => settings.EngineMode == EngineMode.Qwen4 ? MinimumQwenMiB(settings)
+    public static int MinimumFreeMiB(AppSettings settings, GpuInfo gpu) => settings.EngineMode == EngineMode.Basalt ? BasaltProfile.MinimumFreeMiB
+        : settings.EngineMode == EngineMode.Qwen4 ? MinimumQwenMiB(settings)
         : settings.EngineMode == EngineMode.Inkling ? InklingProfile.MinimumFreeFor(settings.ContextTokens) : settings.EngineMode == EngineMode.NInfer5080
         ? (settings.ContextTokens == 131072 ? 15500 : Ninfer5080Profile.For(gpu).MinimumFreeMiB)
         : gpu.IsRtx3090 && settings.ContextTokens == 131072 ? 20000 : gpu.IsRtx3090 && settings.ContextTokens == 65536 ? 17000 : 13000;

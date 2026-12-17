@@ -407,7 +407,34 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     var rtx5070Ti = rtx5080 with { Name = "NVIDIA GeForce RTX 5070 Ti" };
     var settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5070Ti);
-    Assert(settings.EngineMode == EngineMode.Qwen4 && settings.ContextTokens == QwenPlannerProfile.Context, "La 5070 Ti debe iniciar con Qwen4 a 96K.");
+    Assert(settings.EngineMode == EngineMode.Basalt && settings.ContextTokens == QwenPlannerProfile.ExtendedContext, "La 5070 Ti debe iniciar con Basalt a 128K.");
+    Assert(!settings.LicenseAccepted && ReleaseProfile.ModelFor(settings.EngineMode) == BasaltProfile.Model
+        && ReleaseProfile.ComponentsFor(settings).Contains(BasaltProfile.Engine), "Basalt debe preparar sus propios archivos.");
+    Assert(PreparationStorage.Requirements(paths, settings).Values.Sum() == 5_000_000_000 + BasaltProfile.Model.Bytes, "Falta contabilizar el archivo NVFP4.");
+    using var config = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 1, settings.ContextTokens));
+    var engine = config.RootElement.GetProperty("engine");
+    var model = config.RootElement.GetProperty("models")[0];
+    Assert(engine.GetProperty("resident-budget-gib").GetInt32() == 8 && engine.GetProperty("vram-reserve-mib").GetInt32() == 1050
+        && engine.GetProperty("drafter").GetString() == "mtp" && engine.GetProperty("spec").GetInt32() == 8
+        && model.GetProperty("max-context").GetInt32() == 131072 && model.GetProperty("gpu").GetString() == "1"
+        && model.GetProperty("alias").GetString() == QwenPlannerProfile.ModelId, "Configuración de Basalt inválida.");
+    settings.ContextTokens = 98304;
+    settings.ImportedBasaltModel = "test.basalt";
+    paths.SaveSettings(settings);
+    settings = paths.LoadSettings();
+    GpuProfiles.Apply(settings, rtx5080);
+    Assert(settings.ContextTokens == 98304 && paths.ActiveModelPath(settings).EndsWith("test.basalt")
+        && PreparationStorage.Requirements(paths, settings).Values.Sum() == 4_000_000_000, "Basalt debe conservar el contexto y reutilizar el archivo importado.");
+    GpuProfiles.Apply(settings, new GpuInfo(0, "NVIDIA GeForce RTX 3090", 24576, 23000, "fixture"));
+    Assert(PolyStrataProfile.Active(settings) && !ReleaseProfile.ComponentsFor(settings).Contains(BasaltProfile.Engine), "La RTX 3090 requiere sm86.");
+    settings.EngineMode = EngineMode.Qwen4;
+    settings.UseRecommendedEngine = false;
+    paths.SaveSettings(settings);
+    settings = paths.LoadSettings();
+    GpuProfiles.Apply(settings, rtx5080);
+    Assert(settings.EngineMode == EngineMode.Qwen4 && ReleaseProfile.ComponentsFor(settings).Contains(QwenPlannerProfile.Engine)
+        && QwenPlannerProfile.Arguments("test", 0, 8080, "key", 14).Contains("draft-mtp")
+        && QwenPlannerProfile.CpuExpertLayers(15000, 131072) == 14, "El respaldo manual debe persistir con MTP.");
     settings.EngineMode = EngineMode.Inkling;
     settings.ContextTokens = InklingProfile.Context;
     settings.UseRecommendedEngine = false;
@@ -435,21 +462,21 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
         """);
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
-    Assert(settings.EngineMode == EngineMode.Qwen4 && !settings.LicenseAccepted, "El perfil automático anterior debe migrar y pedir aceptación de Qwen4.");
+    Assert(settings.EngineMode == EngineMode.Basalt && !settings.LicenseAccepted, "El perfil automático anterior debe migrar y pedir aceptación de Qwen4.");
 
     settings.EngineMode = EngineMode.NInfer5080;
     settings.UseRecommendedEngine = false;
     paths.SaveSettings(settings);
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
-    Assert(settings.EngineMode == EngineMode.Qwen4, "La selección manual de NInfer también debe migrar a Qwen4.");
+    Assert(settings.EngineMode == EngineMode.Basalt, "La selección manual de NInfer también debe migrar a Qwen4.");
 
     AppPaths.AtomicWrite(paths.SettingsFile, """
         {"EngineMode":1,"UseRecommendedProfile":true,"ContextTokens":65536,"ImportedNinferModel":"custom.ninfer"}
         """);
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
-    Assert(settings.EngineMode == EngineMode.Qwen4 && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
+    Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
     return Task.CompletedTask;
 });
 await Test("Replanificación: identifica el chat del proyecto y conserva evidencia legible", () =>
@@ -636,7 +663,7 @@ await Test("Iniciar IA: Qwen4 se verifica antes de abrir OpenCode", async () =>
 {
     var paths = new AppPaths(Path.Combine(root, "inicio qwen"));
     var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16303, 15000, "fixture");
-    var settings = new AppSettings { EngineMode = EngineMode.Qwen4, LicenseAccepted = true };
+    var settings = new AppSettings { EngineMode = EngineMode.Qwen4, UseRecommendedEngine = false, LicenseAccepted = true };
     GpuProfiles.Apply(settings, gpu);
     foreach (var file in new[] { paths.AgentExe, paths.GitExe, paths.NodeExe, QwenPlannerProfile.EnginePath(paths),
         paths.ActiveModelPath(settings), QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings) }

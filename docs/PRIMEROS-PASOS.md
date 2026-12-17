@@ -3,8 +3,8 @@
 Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) o RTX 3090 (24 GB), con 32 GB de RAM. La prueba de inferencia de los nuevos perfiles en Forja está pendiente.
 
 1. Instalá el Setup, o extraé el ZIP portable y ejecutá `app\Forja 50.exe`. No hace falta instalar CUDA ni compiladores.
-2. Revisá la placa detectada. Qwen4 inicia con 96K en RTX 50 y 128K en la RTX 3090. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
-3. Elegí un SSD para los dos archivos de Qwen4 (37,3 GB). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
+2. Revisá la placa detectada. Qwen4 inicia con 128K. En RTX 50 usa Basalt 0.8.0 con NVFP4 y MTP. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
+3. Elegí un SSD para el archivo de Basalt (34,4 GB). Si ya lo tenés, pulsá **Usar modelo ya descargado** y elegí el archivo .basalt. El respaldo y el perfil de RTX 3090 usan dos archivos GGUF (37,3 GB en total). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
 6. Elegí la carpeta de tu repositorio local con **Elegir proyecto**. No se copia tu repositorio.
@@ -33,7 +33,7 @@ Esto no cambia el autor/correo de los commits ni las claves SSH. Los repositorio
 
 ## Si venís de una versión anterior
 
-En RTX 50, el perfil automático pasa a Qwen4. Los perfiles personalizados y KVMem conservan su selección. Para cambiar de modelo, detené la IA, elegí el perfil, revisá sus licencias y pulsá **Preparar IA**. Forja conserva los archivos ya descargados.
+En RTX 50, el perfil automático pasa a Qwen4 con Basalt. Si necesitás el respaldo, elegí **Qwen4 · llama.cpp + MTP** en el selector de motor. La elección se guarda. Los perfiles personalizados y KVMem conservan su selección. Para cambiar de modelo, detené la IA, elegí el perfil, revisá sus licencias y pulsá **Preparar IA**. Forja conserva los archivos ya descargados.
 
 Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.304 tokens, mínimo provisional de 14.750 MiB libres) o **128K** (131.072 tokens, mínimo de 15.150 MiB libres). Ambas opciones son experimentales, usan caché Q8 para K y Q4 para V, y comparten los archivos de 64K. La validación física en RTX 5070 Ti sigue pendiente.
 
@@ -55,11 +55,15 @@ Para usar **Relator grave** o **Narradora cálida**, elegí la voz en **Voz de l
 
 Activá **Leer respuestas** para escuchar cada respuesta nueva cuando termina de generarse. **Silenciar ahora** interrumpe la lectura actual. La elección se guarda y la lectura se desactiva al cambiar de voz o cerrar el chat. Podés eliminar los archivos de Pocket TTS desde **Administrar almacenamiento**, junto con los demás componentes.
 
-Qwen4 usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
+**La voz está desactivada en 128K** para reservar RAM. Para dictar, charlar o escuchar respuestas, detené la IA, elegí 96K o un contexto menor e iniciá la IA de nuevo.
+
+Basalt admite 128K o 96K, con caché INT8, MTP de 8 borradores y una reserva configurada de 1.050 MiB de VRAM. Para iniciar pide 14.000 MiB libres.
+
+El respaldo llama.cpp con MTP de 2 borradores usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
 
 En una RTX 5080 con video en el navegador, la prueba de 128K procesó 126.291 tokens de entrada, recuperó la marca de prueba y mantuvo 1.176 MiB de VRAM libre como mínimo. El pico de RAM física del motor fue de 14.654 MiB. La validación física en RTX 5070 Ti sigue pendiente.
 
-Si usabas Qwen 27B con NInfer nativo, la aplicación pasa a Qwen4 a 96K y vuelve a pedirte que revises su licencia. Los archivos anteriores se conservan y podés administrar su espacio desde Forja.
+Si usabas Qwen 27B con NInfer nativo, la aplicación pasa al perfil recomendado de Qwen4 y vuelve a pedirte que revises su licencia. Los archivos anteriores se conservan y podés administrar su espacio desde Forja.
 
 Si hay una descarga en curso, pulsá **Cancelar** o **Pausar** y esperá a que se detenga. Pulsá **Buscar actualizaciones**. Si hay una versión nueva, guardá tu trabajo y elegí **Actualizar y reiniciar**. Forja muestra el progreso de descarga, verifica el paquete con SHA-256 y detiene la IA. Se cierra unos instantes mientras actualiza en la misma carpeta y se vuelve a abrir automáticamente. Se conservan tus modelos, chats, ajustes y la elección del acceso directo. La instalación inicial sigue permitiendo elegir la carpeta.
 

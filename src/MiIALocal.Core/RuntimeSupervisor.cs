@@ -28,11 +28,19 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var preset = GpuProfiles.For(gpu);
             if (settings.HardwareProfileId != preset.Id) throw new InvalidOperationException("La placa cambió. Volvé a comprobar el equipo y preparar su motor antes de iniciar.");
             GpuProfiles.ValidateBackend(settings);
-            var qwen4 = settings.EngineMode == EngineMode.Qwen4;
+            var basalt = settings.EngineMode == EngineMode.Basalt;
+            var qwen4 = basalt || settings.EngineMode == EngineMode.Qwen4;
             var inkling = settings.EngineMode == EngineMode.Inkling;
             if (!inkling && !qwen4) { _ = ContextProfile.For(settings.ContextTokens); settings.Tuning.Validate(settings.ContextTokens); }
             var poly = PolyStrataProfile.Active(settings);
-            var engineExe = poly ? PolyStrataProfile.Python(paths) : qwen4 ? QwenPlannerProfile.EnginePath(paths) : inkling ? paths.InklingEngineExe : paths.KvMemEngineExe(settings);
+            var engineExe = settings.EngineMode switch
+            {
+                EngineMode.Basalt => BasaltProfile.Python(paths),
+                EngineMode.Qwen4 when poly => PolyStrataProfile.Python(paths),
+                EngineMode.Qwen4 => QwenPlannerProfile.EnginePath(paths),
+                EngineMode.Inkling => paths.InklingEngineExe,
+                _ => paths.KvMemEngineExe(settings)
+            };
             var draftPath = inkling ? paths.InklingDraftPath(settings) : "";
             var modelAsset = ReleaseProfile.ModelFor(settings.EngineMode);
             var modelPath = paths.ActiveModelPath(settings);
@@ -53,17 +61,24 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 modelKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
                 if (model is not null) { await model.DisposeAsync(); model = null; }
                 if (!await VerifiedDownloader.MatchesAsync(modelPath, modelAsset, ct)) throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
-                if (qwen4 && !await VerifiedDownloader.MatchesAsync(QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
+                if (qwen4 && !basalt && !await VerifiedDownloader.MatchesAsync(QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
                     throw new InvalidDataException("Los embeddings de Qwen4 no coinciden con esta versión.");
                 if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
                     throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
-                var cpuExperts = qwen4 && !poly
+                var cpuExperts = qwen4 && !basalt && !poly
                     ? QwenPlannerProfile.CpuExpertLayers((await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB, context)
                     : 0;
                 var modelLog = NewLog("modelo");
                 model = settings.EngineMode switch
                 {
+                    EngineMode.Basalt => OwnedProcess.Start(engineExe,
+                        BasaltProfile.Arguments(paths, modelPath, gpu.Index, context, ModelPort, modelKey),
+                        BasaltProfile.Root(paths), modelLog, new Dictionary<string, string>
+                        {
+                            ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+                            ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+                        }),
                     EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
                         PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
                         PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
@@ -92,7 +107,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var gitEnvironment = GitHubConnection.GitEnvironment(paths);
             AppPaths.AtomicWrite(instruction, AgentConfiguration.InstructionsForGitHub(gitEnvironment.Count != 0));
             var agentTuning = inkling || qwen4 ? new EngineTuning() : settings.Tuning;
-            var agentModelName = qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
+            var agentModelName = basalt ? BasaltProfile.ModelName : qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
             var agentModelId = qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
 
             var environment = new Dictionary<string, string>

@@ -329,6 +329,7 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             && (GitHubConnection.SavedAccount(paths) is null || File.Exists(paths.GitHubCredentialExe))
             && (settings.EngineMode switch
             {
+                EngineMode.Basalt => BasaltProfile.IsPrepared(paths),
                 EngineMode.Qwen4 => QwenPlannerProfile.IsPrepared(paths, settings),
                 EngineMode.Inkling => File.Exists(paths.InklingEngineExe) && File.Exists(paths.InklingDraftPath(settings))
                     && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file))),
@@ -370,12 +371,26 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             var archive = Path.Combine(paths.Downloads, asset.FileName);
             await downloader.DownloadAsync(asset, archive, progress, ct);
             var target = Path.Combine(paths.Runtime, asset.Id);
-            var markerName = ".installed-" + asset.Sha256[..16] + ".json";
+            var fingerprint = asset == BasaltProfile.Engine
+                ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(
+                    asset.Sha256 + string.Concat(BasaltProfile.Packages.Select(p => p.Sha256)))))
+                : asset.Sha256;
+            var markerName = ".installed-" + fingerprint[..16] + ".json";
             var marker = Path.Combine(target, markerName);
             if (File.Exists(marker) && await ValidateInstalledAsync(target, marker, ct)) continue;
             progress?.Report(new($"Preparando {asset.Name}"));
             var staging = Path.Combine(paths.Runtime, asset.Id + ".stage-" + Guid.NewGuid().ToString("N"));
             await Task.Run(() => SafeArchive.Extract(archive, staging, ct), ct);
+            if (asset == BasaltProfile.Engine)
+            {
+                var root = Path.Combine(staging, BasaltProfile.DirectoryName);
+                foreach (var package in BasaltProfile.Packages)
+                {
+                    var file = Path.Combine(paths.Downloads, package.FileName);
+                    await downloader.DownloadAsync(package, file, progress, ct);
+                    await Task.Run(() => SafeArchive.Extract(file, root, ct), ct);
+                }
+            }
             var hashes = new Dictionary<string, string>();
             foreach (var file in Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories))
             {

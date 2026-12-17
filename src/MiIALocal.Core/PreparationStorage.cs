@@ -26,9 +26,10 @@ public static class PreparationStorage
         else if (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)))
         {
             var drive = Path.GetPathRoot(paths.ModelDirectoryPath(settings))!;
-            if (settings.EngineMode == EngineMode.NInfer5080)
+            if (settings.EngineMode is EngineMode.NInfer5080 or EngineMode.Basalt)
             {
-                var remaining = ReleaseProfile.NinferModel.Bytes!.Value - VerifiedDownloader.PersistedBytes(ReleaseProfile.NinferModel, paths.ActiveModelPath(settings));
+                var asset = ReleaseProfile.ModelFor(settings.EngineMode);
+                var remaining = asset.Bytes!.Value - VerifiedDownloader.PersistedBytes(asset, paths.ActiveModelPath(settings));
                 result[drive] = result.GetValueOrDefault(drive) + remaining + 1_000_000_000;
             }
             else result[drive] = 30_000_000_000;

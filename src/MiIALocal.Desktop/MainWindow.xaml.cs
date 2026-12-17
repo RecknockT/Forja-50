@@ -308,7 +308,19 @@ public partial class MainWindow : Window
                     if (advanced.ContextTokens != 131072) throw new InvalidDataException("La configuración avanzada perdió 128K.");
                     advanced.Close();
                 }
-                else if (ModeChoice.SelectedIndex != 2 || settings.ContextTokens != QwenPlannerProfile.Context || !ConfigurationSummary.Text.Contains("IQ3_XXS")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
+                else if (ModeChoice.SelectedIndex != 3 || settings.ContextTokens != QwenPlannerProfile.ExtendedContext || !ConfigurationSummary.Text.Contains("Basalt NVFP4")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
+                else
+                {
+                    if (VoiceChatButton.IsEnabled || DictateButton.IsEnabled || PreviewVoice.IsEnabled || TestMicrophone.IsEnabled || ReadReplies.IsEnabled)
+                        throw new InvalidDataException("La voz debe estar bloqueada en 128K.");
+                    ContextChoice.SelectedIndex = 0;
+                    if (settings.ContextTokens != 98304 || !VoiceChatButton.IsEnabled || !DictateButton.IsEnabled || !VoiceChoice.IsEnabled)
+                        throw new InvalidDataException("La voz debe habilitarse al elegir 96K.");
+                    ModeChoice.SelectedIndex = 2;
+                    ContextChoice.SelectedIndex = 1;
+                    if (settings.UseRecommendedEngine || settings.EngineMode != EngineMode.Qwen4 || VoiceChatButton.IsEnabled)
+                        throw new InvalidDataException("El respaldo debe respetar la selección manual y bloquear la voz en 128K.");
+                }
             }
             AppPaths.AtomicWrite(report, "{\"status\":\"PASS\",\"profiles\":3,\"gpuStarted\":false}");
         }
@@ -371,11 +383,13 @@ public partial class MainWindow : Window
         PrepareButton.Content = preparationPaused || hasModelPartial ? "Reanudar preparación" : "Preparar IA";
         ProjectButton.IsEnabled = available;
         ContextChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
-        AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4);
+        AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4 or EngineMode.Basalt);
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
         ModeChoice.IsEnabled = ContextChoice.IsEnabled;
         if (ModeChoice.Items[1] is System.Windows.Controls.ComboBoxItem inklingChoice) inklingChoice.IsEnabled = !GpuProfiles.Is3090(settings);
-        if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.IsEnabled = true;
+        if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.Content = GpuProfiles.Is3090(settings)
+            ? "Qwen4 · KVMem PolyStrata · principal RTX 3090" : "Qwen4 · llama.cpp + MTP · respaldo";
+        if (ModeChoice.Items[3] is System.Windows.Controls.ComboBoxItem basaltChoice) basaltChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
         UpdateButton.IsEnabled = available;
         ModelFolderButton.IsEnabled = ImportButton.IsEnabled = ContextChoice.IsEnabled;
@@ -465,7 +479,7 @@ public partial class MainWindow : Window
         EngineTuning? recommended = null;
         try
         {
-            if (settings.EngineMode == EngineMode.Qwen4) QwenPlannerProfile.Validate(requestedContext);
+            if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt) QwenPlannerProfile.Validate(requestedContext);
             else if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(requestedContext);
             else
             {
@@ -484,6 +498,7 @@ public partial class MainWindow : Window
             return;
         }
         settings.ContextTokens = requestedContext;
+        UpdateVoiceUiState();
         if (recommended is not null) settings.Tuning = recommended;
         if (!synchronizingProfile) settings.UseRecommendedProfile = false;
         paths.SaveSettings(settings);
@@ -493,12 +508,13 @@ public partial class MainWindow : Window
     }
     private int[] ContextOptions => settings.EngineMode switch
     {
-        EngineMode.Qwen4 => QwenPlannerProfile.Contexts,
+        EngineMode.Qwen4 or EngineMode.Basalt => QwenPlannerProfile.Contexts,
         EngineMode.Inkling => InklingProfile.Contexts,
         _ => GpuProfiles.KvMemContexts(settings)
     };
     private string ContextLabel(EngineMode mode, int tokens) => tokens switch
     {
+        _ when mode == EngineMode.Basalt => $"{tokens / 1024}K · Basalt",
         _ when mode == EngineMode.Qwen4 && GpuProfiles.Is3090(settings) => $"{tokens / 1024}K · Qwen4 · RTX 3090",
         _ when mode == EngineMode.Qwen4 => $"{tokens / 1024}K · Qwen4{(tokens == QwenPlannerProfile.Context ? "" : " · experimental")}",
         InklingProfile.ExperimentalContext when mode == EngineMode.Inkling => "96K · Inkling 2 Mini · experimental",
@@ -523,33 +539,43 @@ public partial class MainWindow : Window
     }
     private void ApplyModeToUi()
     {
+        var basalt = settings.EngineMode == EngineMode.Basalt;
         var qwen4 = settings.EngineMode == EngineMode.Qwen4;
         var inkling = settings.EngineMode == EngineMode.Inkling;
         var guard = populatingMode; populatingMode = true;
         try
         {
-            ModeChoice.SelectedIndex = qwen4 ? 2 : inkling ? 1 : 0;
-            ModeHint.Text = qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
+            ModeChoice.SelectedIndex = basalt ? 3 : qwen4 ? 2 : inkling ? 1 : 0;
+            ModeHint.Text = basalt ? "Qwen4 con MTP en RTX 50. Para usar el respaldo, elegí llama.cpp y prepará su modelo."
+                : qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
                 : inkling ? "Inkling 2 Mini para planificar y ejecutar en OpenCode."
                 : GpuProfiles.Is3090(settings) ? "RTX 3090: motor KVMem para RTX 30 y Qwen Swift. Perfil inicial 128K para aprovechar los 24 GB; validación física pendiente." : $"KVMem {ReleaseProfile.KvMemVersion} con Qwen Swift, contexto 32K o 64K y caché KV en RAM. Validación física pendiente.";
-            DownloadNote.Text = qwen4 ? "Qwen4 y su tabla Q8 ocupan juntos 37,3 GB. Guardalos en un SSD."
+            DownloadNote.Text = basalt ? "Basalt usa un archivo de 34,4 GB. Guardalo en un SSD."
+                : qwen4 ? "Qwen4 y su tabla Q8 ocupan juntos 37,3 GB. Guardalos en un SSD."
                 : inkling ? "Inkling y su borrador DSpark ocupan juntos 11,93 GB. Podés elegir un SSD para guardarlos."
                 : "El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla.";
-            ContextHint.Text = PolyStrataProfile.Active(settings) ? "128K inicial o 96K con menor consumo. KVMem selecciona el historial y reserva 512 MiB de VRAM."
+            ContextHint.Text = basalt ? "128K inicial o 96K. Caché INT8 y reserva de 1.050 MiB de VRAM para el escritorio."
+                : PolyStrataProfile.Active(settings) ? "128K inicial o 96K con menor consumo. KVMem selecciona el historial y reserva 512 MiB de VRAM."
                 : qwen4 ? "96K recomendado. 128K experimental. Forja comprueba la reserva de 512 MiB al iniciar."
                 : inkling ? "64K recomendado con caché Q8/Q8. Los perfiles experimentales de 96K y 128K usan Q8/Q4 y requieren la GPU casi libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
             ModelLocation.Text = string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings);
             ModeFootnote.Text = PolyStrataProfile.Active(settings) ? "RTX 3090 · KVMem sm86 · pendiente de validación física."
-                : qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
+                : basalt || qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
                 : "La variante Swift tiene condiciones propias para uso comercial. Visión desactivada para reservar memoria al código. La 5070 Ti y la 3090 todavía requieren validación física en Forja.";
             PopulateContextChoices();
         }
         finally { populatingMode = guard; }
+        UpdateVoiceUiState();
         UpdateConfigurationSummary();
     }
     private void UpdateContextDetail()
     {
+        if (settings.EngineMode == EngineMode.Basalt)
+        {
+            DetailLabel.Text = $"Basalt · {settings.ContextTokens / 1024}K · {BasaltProfile.MinimumFreeMiB:N0} MiB libres para iniciar.";
+            return;
+        }
         if (settings.EngineMode == EngineMode.Qwen4)
         {
             DetailLabel.Text = $"Qwen4 · {settings.ContextTokens / 1024}K · {GpuProfiles.MinimumQwenMiB(settings):N0} MiB libres para iniciar.";
@@ -569,11 +595,12 @@ public partial class MainWindow : Window
     private void ModeChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (settings is null || paths is null || populatingMode) return;
-        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex == 1) { ApplyModeToUi(); return; }
-        settings.EngineMode = ModeChoice.SelectedIndex switch { 2 => EngineMode.Qwen4, 1 => EngineMode.Inkling, _ => EngineMode.KvMem };
-        settings.UseRecommendedEngine = settings.EngineMode == EngineMode.Qwen4;
+        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex is 1 or 3) { ApplyModeToUi(); return; }
+        settings.EngineMode = ModeChoice.SelectedIndex switch { 3 => EngineMode.Basalt, 2 => EngineMode.Qwen4, 1 => EngineMode.Inkling, _ => EngineMode.KvMem };
+        settings.UseRecommendedEngine = settings.EngineMode == EngineMode.Basalt || (GpuProfiles.Is3090(settings) && settings.EngineMode == EngineMode.Qwen4);
         settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
-        if (settings.EngineMode == EngineMode.Qwen4) settings.ContextTokens = GpuProfiles.Is3090(settings) ? QwenPlannerProfile.ExtendedContext : QwenPlannerProfile.Context;
+        if (settings.EngineMode == EngineMode.Basalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
+        else if (settings.EngineMode == EngineMode.Qwen4) settings.ContextTokens = GpuProfiles.Is3090(settings) ? QwenPlannerProfile.ExtendedContext : QwenPlannerProfile.Context;
         else if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
         else if (!GpuProfiles.KvMemContexts(settings).Contains(settings.ContextTokens)) settings.ContextTokens = ReleaseProfile.Context;
         paths.SaveSettings(settings);
@@ -589,10 +616,11 @@ public partial class MainWindow : Window
     private void Advanced_Click(object sender, RoutedEventArgs e)
     {
         if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)) return;
-        if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Inkling) return;
+        if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt or EngineMode.Inkling) return;
          var dialog = new AdvancedSettingsWindow(settings) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         settings.Tuning = dialog.Result; settings.ContextTokens = dialog.ContextTokens;
+        UpdateVoiceUiState();
         settings.UseRecommendedProfile = hardware?.SelectedGpu is { } gpu && GpuProfiles.For(gpu).Matches(settings.ContextTokens, settings.Tuning);
         synchronizingProfile = true;
         PopulateContextChoices();
@@ -604,6 +632,12 @@ public partial class MainWindow : Window
     {
         if (settings is null || ConfigurationSummary is null) return;
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
+        if (settings.EngineMode == EngineMode.Basalt)
+        {
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{BasaltProfile.ModelName}\nBasalt 0.8.0 · MTP 8 · KV INT8\n"
+                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveMiB:N0} MiB\nOpenCode 1.19.6 · 127.0.0.1";
+            return;
+        }
         if (settings.EngineMode == EngineMode.Qwen4)
         {
             if (PolyStrataProfile.Active(settings))
@@ -613,7 +647,7 @@ public partial class MainWindow : Window
                     + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode 1.19.6 · 127.0.0.1";
                 return;
             }
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13394 · CUDA 13.5\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13435 · MTP 2 · CUDA 13.5\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens · 1 sesión\nFlash Attention · KV Q8/Q8\n"
                 + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode 1.19.6 · 127.0.0.1";
             return;
@@ -735,9 +769,30 @@ public partial class MainWindow : Window
         if (ChatHost.IsVisible) DictationStatus.Text = "";
     }
 
+    private bool VoiceAllowed => settings.ContextTokens < QwenPlannerProfile.ExtendedContext;
+    private const string VoiceLimit = "Voz desactivada en 128K para reservar RAM. Detené la IA y elegí un contexto menor para usar la voz.";
+
     private void UpdateVoiceUiState()
     {
-        var hasVoice = VoiceChoice.SelectedItem is ReplyVoice { Id: not "none" };
+        var allowed = VoiceAllowed;
+        if (!allowed && VoiceChoice.IsEnabled)
+        {
+            StopVoiceChat();
+            Silence();
+        }
+        VoiceChoice.IsEnabled = TestMicrophone.IsEnabled = allowed;
+        if (dictation is null) DictateButton.IsEnabled = VoiceChatButton.IsEnabled = allowed;
+        if (!allowed)
+        {
+            DictationStatus.Text = VoiceLimit;
+            MicrophoneHint.Text = "Micrófono desactivado en 128K";
+        }
+        else
+        {
+            if (DictationStatus.Text == VoiceLimit) DictationStatus.Text = "";
+            if (MicrophoneHint.Text == "Micrófono desactivado en 128K") MicrophoneHint.Text = "Whisper local · Micrófono apagado";
+        }
+        var hasVoice = allowed && VoiceChoice.SelectedItem is ReplyVoice { Id: not "none" };
         PreviewVoice.IsEnabled = hasVoice;
         ReadReplies.IsEnabled = hasVoice;
         if (!hasVoice) ReadReplies.IsChecked = false;
@@ -799,10 +854,10 @@ public partial class MainWindow : Window
         catch (Exception ex) { VoiceHint.Text = ex.Message; }
     }
 
-    private bool CanReadReplies() =>
+    private bool CanReadReplies() => VoiceAllowed &&
         VoiceChoice.SelectedItem is ReplyVoice { Id: not "none", Requirement: null };
 
-    private string VoiceStatus() => VoiceChoice.SelectedItem switch
+    private string VoiceStatus() => !VoiceAllowed ? VoiceLimit : VoiceChoice.SelectedItem switch
     {
         ReplyVoice { Id: "none" } => "No se leerán las respuestas en voz alta.",
         ReplyVoice { Requirement: { } requirement } => requirement,
@@ -812,7 +867,7 @@ public partial class MainWindow : Window
 
     private async void PreviewVoice_Click(object sender, RoutedEventArgs e)
     {
-        if (busy || closing || dictation is not null) return;
+        if (!VoiceAllowed || busy || closing || dictation is not null) return;
         Silence();
         if (VoiceChoice.SelectedItem is not ReplyVoice selected || selected.Id == "none") return;
         if (selected.Requirement is not null)
@@ -844,7 +899,7 @@ public partial class MainWindow : Window
 
     private async Task<bool> SpeakAsync(string text)
     {
-        if (VoiceChoice.SelectedItem is not ReplyVoice voice || voice.Id == "none") return false;
+        if (!VoiceAllowed || VoiceChoice.SelectedItem is not ReplyVoice voice || voice.Id == "none") return false;
         var generation = speechGeneration;
         try
         {
@@ -927,7 +982,7 @@ public partial class MainWindow : Window
             EndConversation();
             return;
         }
-        if (closing || dictation is not null || Chat.CoreWebView2 is null || Chat.Source is not { } page
+        if (!VoiceAllowed || closing || dictation is not null || Chat.CoreWebView2 is null || Chat.Source is not { } page
             || page.Host != "127.0.0.1" || page.Port != runtime.AgentPort) return;
         // Input remains usable even if the selected local synthesizer isn't ready.
         ReadReplies.IsChecked = CanReadReplies();
@@ -941,6 +996,7 @@ public partial class MainWindow : Window
 
     private async Task CaptureAndInsertAsync(bool autoSend, bool preview = false)
     {
+        if (!VoiceAllowed) return;
         if (dictation is not null)
         {
             dictation.Cancel();
@@ -1070,8 +1126,8 @@ public partial class MainWindow : Window
             DictateIcon.Data = MicGeometry;
             DictateButton.Background = IdleButtonBrush;
             DictateButton.ToolTip = "Dictar mensaje";
-            DictateButton.IsEnabled = true;
-            VoiceChatButton.IsEnabled = true;
+            DictateButton.IsEnabled = VoiceChatButton.IsEnabled = VoiceAllowed;
+            if (!VoiceAllowed) UpdateVoiceUiState();
         }
     }
     private void UpdateProject()
@@ -1093,6 +1149,8 @@ public partial class MainWindow : Window
         settings.ModelDirectory = dialog.FolderName;
         switch (settings.EngineMode)
         {
+            case EngineMode.Basalt: settings.ImportedBasaltModel = ""; break;
+            case EngineMode.Qwen4: break;
             case EngineMode.Inkling: settings.ImportedInklingModel = ""; break;
             default: settings.ImportedModel = ""; break;
         }
@@ -1102,13 +1160,14 @@ public partial class MainWindow : Window
     {
         var inkling = settings.EngineMode == EngineMode.Inkling;
         var asset = ReleaseProfile.ModelFor(settings.EngineMode);
-        var dialog = new OpenFileDialog { Title = "Seleccioná " + asset.FileName, Filter = inkling ? "Modelo GGUF (*.gguf)|*.gguf" : "Modelo NInfer (*.ninfer)|*.ninfer" };
+        var dialog = new OpenFileDialog { Title = "Seleccioná " + asset.FileName, Filter = settings.EngineMode == EngineMode.Basalt ? "Modelo Basalt (*.basalt)|*.basalt" : inkling ? "Modelo GGUF (*.gguf)|*.gguf" : "Modelo NInfer (*.ninfer)|*.ninfer" };
         if (dialog.ShowDialog(this) != true) return;
         await RunOperationAsync(async ct =>
         {
             StatusLabel.Text = "Verificando el modelo elegido...";
             if (!await VerifiedDownloader.MatchesAsync(dialog.FileName, asset, ct)) throw new InvalidDataException("Ese archivo no coincide con el modelo de esta versión.");
-            if (inkling) settings.ImportedInklingModel = dialog.FileName;
+            if (settings.EngineMode == EngineMode.Basalt) settings.ImportedBasaltModel = dialog.FileName;
+            else if (inkling) settings.ImportedInklingModel = dialog.FileName;
             else settings.ImportedModel = dialog.FileName;
             paths.SaveSettings(settings); ModelLocation.Text = dialog.FileName;
             StatusLabel.Text = "Modelo verificado. Preparar IA descargará solo los componentes que falten.";
@@ -1260,6 +1319,7 @@ public partial class MainWindow : Window
     private void Versions_Click(object sender, RoutedEventArgs e) => OpenExternal(AppUpdates.ReleasesUrl);
     private void Licenses_Click(object sender, RoutedEventArgs e) => OpenExternal(settings.EngineMode switch
     {
+        EngineMode.Basalt => "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt",
         EngineMode.Qwen4 => "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
         EngineMode.Inkling => InklingProfile.ModelPage,
         _ => "https://huggingface.co/fyb1214/Swift-1.5-Qwen3.8-27B-GSQ-RCO-NInfer/tree/7da3e38b9ee7a6c8888cf2112d3c5a48a952a2a8"
