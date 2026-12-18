@@ -12,16 +12,17 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
     private ComfyClient? client;
     private GpuInfo? activeGpu;
     private bool promptAssistant;
+    private bool useMxFp8, miniMax;
     private readonly SemaphoreSlim gate = new(1, 1);
     public bool IsReady => worker is { HasExited: false } && client is not null;
     public bool HasProcess => worker is not null;
-    public static string[] Arguments(AppPaths paths, GpuInfo gpu, int port) =>
+    public static string[] Arguments(AppPaths paths, GpuInfo gpu, int port, bool h3 = false) =>
     ["-s", Path.Combine(paths.ComfyRoot, "ComfyUI", "main.py"), "--windows-standalone-build", "--disable-auto-launch",
      "--listen", "127.0.0.1", "--port", port.ToString(), "--cuda-device", gpu.Index.ToString(),
      "--extra-model-paths-config", Path.Combine(paths.VisualRoot, "models.yaml"), "--output-directory", paths.VisualOutputs,
      "--input-directory", paths.VisualInputs, "--user-directory", Path.Combine(paths.VisualRoot, "user"),
      "--disable-all-custom-nodes", "--whitelist-custom-nodes", "forja_guard", "ComfyUI-GGUF",
-     "--disable-pinned-memory", "--offline", "--disable-assets", "--cache-none", "--disable-dynamic-vram", "--lowvram", "--reserve-vram", gpu.IsRtx3090 ? "2" : "1.5"];
+     "--disable-pinned-memory", "--offline", "--disable-assets", "--cache-none", .. h3 && VisualCatalog.SupportsMx(gpu) ? new[] { "--reserve-vram", "2.25" } : new[] { "--disable-dynamic-vram", "--lowvram", "--reserve-vram", gpu.IsRtx3090 ? "2" : "1.5" }];
 
     public async Task StartAsync(VisualSettings settings, GpuInfo gpu, CancellationToken ct)
     {
@@ -32,10 +33,13 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
             if (IsReady) return;
             await StopWorkerAsync();
             var provisioner = new VisualProvisioner(paths, new VerifiedDownloader(http));
-            if (!settings.HiDreamLicenseAccepted) throw new InvalidOperationException("Revisá y aceptá las licencias de HiDream en Modelos y descargas.");
-            await provisioner.VerifyModelsAsync(false, ct, gpu, settings.EnhancePrompt, settings.FullEdit, settings.LargeAssistant); activeGpu = gpu; promptAssistant = settings.EnhancePrompt; provisioner.WriteConfiguration();
+            miniMax = settings.H3(gpu);
+            if (miniMax) PrivateH3.RequireAccess();
+            if (!settings.HiDreamLicenseAccepted) throw new InvalidOperationException("Revisá y aceptá las licencias visuales en Modelos y descargas.");
+            await provisioner.VerifyModelsAsync(false, ct, gpu, settings.EnhancePrompt, settings.FullEdit, settings.LargeAssistant, settings.UseMxFp8, miniMax);
+            useMxFp8 = !miniMax && settings.UseMxFp8 && VisualCatalog.SupportsMx(gpu); activeGpu = gpu; promptAssistant = !miniMax && settings.EnhancePrompt; provisioner.WriteConfiguration();
             var port = RuntimeSupervisor.FreePort(); var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-            worker = OwnedProcess.Start(paths.ComfyPython, Arguments(paths, gpu, port), paths.ComfyRoot, Path.Combine(paths.Logs, "visual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")),
+            worker = OwnedProcess.Start(paths.ComfyPython, Arguments(paths, gpu, port, miniMax), paths.ComfyRoot, Path.Combine(paths.Logs, "visual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")),
                 new Dictionary<string, string> { ["FORJA_VISUAL_TOKEN"] = token, ["PYTHONUTF8"] = "1", ["PYTHONNOUSERSITE"] = "1", ["HF_HUB_OFFLINE"] = "1", ["TRANSFORMERS_OFFLINE"] = "1" });
             await worker.WaitForReadyAsync(http, new($"http://127.0.0.1:{port}/forja/health"), "Bearer " + token, TimeSpan.FromMinutes(3), ct);
             client = new(http, new($"http://127.0.0.1:{port}/"), token, () => worker is { HasExited: false });
@@ -85,14 +89,21 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
         try
         {
             request.Validate();
-            if (request.EnhancePrompt != promptAssistant) throw new InvalidOperationException("El perfil cambió. Detené y volvé a iniciar la IA.");
+            if (request.MiniMax != (miniMax && request.Task != VisualTask.Animation)) throw new InvalidOperationException("Reiniciá el motor visual para cambiar de modelo.");
+            if (request.MiniMax)
+            {
+                PrivateH3.RequireAccess();
+                PrivateH3.CheckPrompt(request.Prompt);
+                if (onlineReference != null || prepared != null) throw new InvalidOperationException("Usá solo archivos locales propios con H3.");
+            }
+            if (request.EnhancePrompt != promptAssistant || request.UseMxFp8 != useMxFp8) throw new InvalidOperationException("El perfil cambió. Detené y volvé a iniciar la IA.");
             if (!IsReady || client is null) throw new InvalidOperationException("Iniciá primero la IA del modo visual.");
             if (prepared is not null && !request.EnhancePrompt) prepared = null;
             if (request.Task == VisualTask.Animation && request.AnimationGguf != (activeGpu?.IsRtx3090 == true)) throw new InvalidOperationException("El perfil de animación no coincide con la placa. Volvé a iniciar la IA.");
             if (request.Task == VisualTask.Animation)
-                await new VisualProvisioner(paths, new VerifiedDownloader(http)).VerifyModelsAsync(true, ct, activeGpu, promptAssistant, true, true);
+                await new VisualProvisioner(paths, new VerifiedDownloader(http)).VerifyModelsAsync(true, ct, activeGpu, promptAssistant, true, true, useMxFp8, miniMax);
             var input = prepared?.StagedReference ?? StageReference(reference);
-            job = new() { Request = request, Reference = input, OnlineReference = onlineReference, Status = "Generando" }; store.Save(job);
+            job = new() { Request = request, WorkflowVersion = (request.MiniMax ? "minimax-h3-image-w4a8-1" : request.Task == VisualTask.Animation ? "wan-2.2" : "forja-hidream-full-4") + " / ComfyUI " + VisualCatalog.ComfyVersion, Reference = input, OnlineReference = onlineReference, Status = "Generando" }; store.Save(job);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(TimeSpan.FromMinutes(45));
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             job.Files = await client.GenerateAsync(request, job.Id, input, paths.VisualOutputs, progress, deadline.Token, true, prepared?.Text, contextTitle ?? onlineReference?.Title);
@@ -180,7 +191,7 @@ public sealed class ComfyClient
         LastPreparedPrompt = null;
         var graph = VisualWorkflows.Build(request, id, reference, preparedPrompt, referenceTitle);
         var result = await RunAsync(graph, progress, ct, useSocket, "Generando; la primera carga puede tardar varios minutos");
-        LastPreparedPrompt = preparedPrompt ?? (request.Task == VisualTask.Animation ? null : ReadPreparedPrompt(result));
+        LastPreparedPrompt = request.MiniMax ? request.Prompt : preparedPrompt ?? (request.Task == VisualTask.Animation ? null : ReadPreparedPrompt(result));
         if (request.Task != VisualTask.Animation && LastPreparedPrompt is null) throw new IOException("HiDream terminó sin registrar la descripción utilizada. Revisá Diagnóstico.");
         return ReadFiles(result, outputRoot, id);
     }

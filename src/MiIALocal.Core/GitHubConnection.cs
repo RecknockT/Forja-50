@@ -68,8 +68,24 @@ public sealed class GitHubConnection(AppPaths paths, Func<IReadOnlyList<string>,
         return accounts[0];
     }
     public void Disconnect(AppSettings settings) => new StorageCleanup(paths, settings).Delete([StorageCategory.GitHub]);
+    public async Task<HttpClient> UpdateClientAsync(CancellationToken ct)
+    {
+        const string missing = "En Programación, conectá una cuenta de GitHub con acceso a Forja-50 o descargá el paquete desde Versiones privadas.";
+        var account = SavedAccount(paths) ?? throw new InvalidOperationException(missing);
+        var result = command is null
+            ? await RunPrivateAsync(["get"], ct, account.Login)
+            : await command(["get"], ct);
+        var fields = result.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var token = fields.FirstOrDefault(f => f.StartsWith("password=", StringComparison.Ordinal))?[9..];
+        if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(token)
+            || !fields.Contains("username=" + account.Login, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(missing);
+        return new HttpClient(new PrivateReleaseHandler(token, new HttpClientHandler { UseCookies = false }))
+            { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
     private Task<GitHubCommandResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken ct) => command is null ? RunPrivateAsync(arguments, ct) : command(arguments, ct);
-    private async Task<GitHubCommandResult> RunPrivateAsync(IReadOnlyList<string> arguments, CancellationToken ct)
+    private async Task<GitHubCommandResult> RunPrivateAsync(IReadOnlyList<string> arguments, CancellationToken ct, string? login = null)
     {
         if (!ToolsReady) throw new IOException("Primero prepará las herramientas de GitHub.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -77,7 +93,7 @@ public sealed class GitHubConnection(AppPaths paths, Func<IReadOnlyList<string>,
         var info = new ProcessStartInfo(paths.GitHubCredentialExe)
         {
             WorkingDirectory = paths.Root, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+            RedirectStandardInput = login is not null, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         foreach (var (key, value) in CredentialEnvironment(paths, arguments.Contains("login"))) info.Environment[key] = value;
@@ -85,10 +101,15 @@ public sealed class GitHubConnection(AppPaths paths, Func<IReadOnlyList<string>,
         using var process = Process.Start(info) ?? throw new IOException("No se pudo abrir el gestor de GitHub.");
         // GCM reserves stdout for Git's credential protocol; its account list is written to stderr.
         var listAccounts = arguments.SequenceEqual(new[] { "github", "list" });
-        var output = ReadBoundedAsync(process.StandardOutput, listAccounts, timeout.Token);
+        var output = ReadBoundedAsync(process.StandardOutput, listAccounts || login is not null, timeout.Token);
         var error = ReadBoundedAsync(process.StandardError, listAccounts, timeout.Token);
         try
         {
+            if (login is not null)
+            {
+                await process.StandardInput.WriteAsync($"protocol=https\nhost=github.com\nusername={login}\n\n".AsMemory(), timeout.Token);
+                process.StandardInput.Close();
+            }
             await process.WaitForExitAsync(timeout.Token); await error;
             return new(process.ExitCode, (await output) + (await error));
         }

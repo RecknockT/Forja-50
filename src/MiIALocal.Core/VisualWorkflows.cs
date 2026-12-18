@@ -13,9 +13,27 @@ public static class VisualWorkflows
         object[] Link(string id, int slot = 0) => [id, slot];
         var animation = r.Task == VisualTask.Animation;
         if (reference is not null) Node("20", "LoadImage", ("image", reference));
-        if (!animation)
+        if (r.MiniMax)
         {
-            Node("1", "CheckpointLoaderSimple", ("ckpt_name", VisualCatalog.HiDreamFull.Asset.FileName));
+            PrivateH3.CheckPrompt(r.Prompt);
+            Node("1","UNETLoader",("unet_name",PrivateH3.Model.Asset.FileName),("weight_dtype","default"));
+            Node("2","CLIPLoader",("clip_name",PrivateH3.Encoder.Asset.FileName),("type","minimax"),("device","default"));
+            Node("3","VAELoader",("vae_name",PrivateH3.Vae.Asset.FileName));
+            var text = reference == null ? r.Prompt : "<Picture 1> " + r.Prompt;
+            var condition = Node("4","MiniMaxH3ImageConditioning",("clip",Link("2")),("vae",Link("3")),("prompt",text),("width",r.Width),("height",r.Height));
+            if (reference != null)
+            {
+                condition["images.image_1"] = Link("20");
+                if (r.Task == VisualTask.Edit && r.PreserveUnchanged)
+                    Node("21","ForjaFitReference",("image",Link("20")),("width",r.Width),("height",r.Height));
+            }
+            Node("5","ConditioningZeroOut",("conditioning",Link("4")));
+            Node("11","KSampler",("model",Link("1")),("seed",r.Seed),("steps",6),("cfg",1.0),("sampler_name","euler"),("scheduler","simple"),
+                ("positive",Link("4")),("negative",Link("5")),("latent_image",Link("4",1)),("denoise",1.0));
+        }
+        else if (!animation)
+        {
+            Node("1", "CheckpointLoaderSimple", ("ckpt_name", (r.UseMxFp8 ? VisualCatalog.HiDreamMx : VisualCatalog.HiDreamFull).Asset.FileName));
             if (reference is not null)
                 Node("21", "ForjaFitReference", ("image", Link("20")), ("width", r.Width), ("height", r.Height));
             if (preparedPrompt is not null)
@@ -44,10 +62,11 @@ public static class VisualWorkflows
                 positive = Link("23"); negative = Link("23", 1);
             }
             Node("7", "ModelNoiseScale", ("model", Link("1")), ("noise_scale", 8.0));
-            Node("10", "HiDreamO1PatchSeamSmoothing", ("model", Link("7")), ("start_percent", 0.8), ("end_percent", 1.0),
-                ("pattern", "single_shift"), ("passes", "ramp_2_4"), ("blend", "median"), ("strength", 1.0));
+            // Extended sampling blends symmetric patch offsets earlier to reduce grid artifacts in flat colors.
+            Node("10", "HiDreamO1PatchSeamSmoothing", ("model", Link("7")), ("start_percent", r.ImageSteps == 50 ? 0.65 : 0.8), ("end_percent", 1.0),
+                ("pattern", r.ImageSteps == 50 ? "symmetric" : "single_shift"), ("passes", "ramp_2_4"), ("blend", r.ImageSteps == 50 ? "average" : "median"), ("strength", 1.0));
             var model = Link("10");
-            Node("8", "BasicScheduler", ("model", model), ("scheduler", "normal"), ("steps", 40), ("denoise", 1.0));
+            Node("8", "BasicScheduler", ("model", model), ("scheduler", "normal"), ("steps", r.ImageSteps), ("denoise", 1.0));
             Node("9", "KSamplerSelect", ("sampler_name", "dpmpp_2m_sde_gpu"));
             Node("11", "SamplerCustom", ("model", model), ("positive", positive), ("negative", negative), ("latent_image", Link("6")),
                 ("add_noise", true), ("noise_seed", r.Seed), ("cfg", 5.0), ("sampler", Link("9")), ("sigmas", Link("8")));
@@ -80,8 +99,16 @@ public static class VisualWorkflows
                     ("latent_image", start == 0 ? Link("6", 2) : Link("10")), ("start_at_step", start), ("end_at_step", end),
                     ("return_with_leftover_noise", start == 0 ? "enable" : "disable"));
         }
-        Node("12", "VAEDecode", ("samples", Link("11")), ("vae", animation ? Link("3") : Link("1", 2)));
-        if (!animation) Node("13", "SaveImage", ("images", Link("12")), ("filename_prefix", prefix));
+        Node("12", "VAEDecode", ("samples", Link("11")), ("vae", animation || r.MiniMax ? Link("3") : Link("1", 2)));
+        if (!animation)
+        {
+            // Use the same fitted reference seen by HiDream even if the input was a smaller thumbnail.
+            var restore = r.Task == VisualTask.Edit && r.PreserveUnchanged;
+            if (restore)
+                Node("14", "Ideogram46Snapback", ("image", Link("12")), ("reference", Link("21")),
+                    ("change_threshold", 15.0), ("blur", 8.0), ("feather", 60.0), ("shade_match", true));
+            Node("13", "SaveImage", ("images", Link(restore ? "14" : "12")), ("filename_prefix", prefix));
+        }
         else
         {
             Node("13", "CreateVideo", ("images", Link("12")), ("fps", 24.0));
@@ -162,7 +189,16 @@ public static class VisualWorkflows
         return string.IsNullOrEmpty(title) ? r.Prompt : "Referencia elegida: " + title + "\n" + r.Prompt;
     }
 
-    private static string SystemPrompt(VisualRequest r, bool hasReference) => r.Task switch
+    private static string SystemPrompt(VisualRequest r, bool hasReference)
+    {
+        var ratio = r.Width == r.Height ? "cuadrado" : r.Width > r.Height ? "horizontal" : "vertical";
+        var context = $"\nEncuadre {ratio} de {r.Width} × {r.Height}. Adaptá la composición sin añadir medidas ni rótulos al resultado.";
+        if (r.Task == VisualTask.Animation)
+            context += $" La toma dura aproximadamente {(int)Math.Round(r.Frames / 24.0)} segundos. Organizá el movimiento en ese tiempo sin cortes ni saltos de cámara salvo que se pidan.";
+        return BaseInstruction(r, hasReference) + context;
+    }
+
+    private static string BaseInstruction(VisualRequest r, bool hasReference) => r.Task switch
     {
         VisualTask.Animation => VisualPrompts.Animation,
         VisualTask.Edit => VisualPrompts.Edit,
