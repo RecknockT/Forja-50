@@ -542,6 +542,17 @@ await Test("OpenCode sin proyecto, selección, historial por carpeta y recuperac
     Assert(chats.Length == 2 && chats[0].Id == "ses_b", "El historial debe aislar carpetas y ocultar archivados y subagentes.");
     Assert(await first.NewAsync(dir, default) == AgentConfiguration.ChatUrl(18101, "ses_a"), "Crear chat en la carpeta elegida.");
     first.Remember(chats[1]);
+    var sample = Path.Combine(dir, "trabajo.txt");
+    File.WriteAllText(sample, "conservar");
+    first.RemoveFromRecents(dir.ToUpperInvariant() + Path.DirectorySeparatorChar);
+    var reopened = new ChatHistory(paths, http, 18102, "test");
+    var recent = await reopened.ListAsync("", default);
+    Assert(recent.Length == 1 && recent[0].Directory == other, "Quitar de recientes debe ocultar sólo la carpeta elegida incluso al reiniciar.");
+    Assert(File.ReadAllText(sample) == "conservar" && (await reopened.ListAsync(dir, default)).Length == 2,
+        "Quitar de recientes debe conservar archivos e historial.");
+    Assert(await reopened.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_a"), "Reabrir debe conservar la selección anterior.");
+    reopened.Remember(chats[1]);
+    Assert((await reopened.ListAsync("", default)).Length == 3, "Al abrir otra vez la carpeta debe reaparecer en recientes.");
     var next = new ChatHistory(paths, http, 18102, "test");
     Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_a"), "Reabrir el chat elegido con el puerto actual.");
     Assert(await next.ResumeAsync(other, default) == AgentConfiguration.ChatUrl(18102, "ses_otro"), "No mezclar proyectos.");
@@ -549,6 +560,58 @@ await Test("OpenCode sin proyecto, selección, historial por carpeta y recuperac
     Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_b"), "Si se borró el chat, usar el más reciente.");
     Assert(AgentConfiguration.SessionId(new Uri(AgentConfiguration.ChatUrl(18102, "ses_a")), 18102, "") == "ses_a",
         "La primera sesión abierta en OpenCode debe reconocerse incluso sin una carpeta inicial.");
+});
+await Test("Chats: fijar, archivar, restaurar, renombrar y eliminar sólo la sesión elegida", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "chat-actions"));
+    var folder = Directory.CreateDirectory(Path.Combine(paths.Root, "Proyecto á")).FullName;
+    var title = "Conversación";
+    var deleted = false;
+    var writes = 0;
+    using var client = new HttpClient(new Handler(request =>
+    {
+        var url = request.RequestUri!;
+        Assert(url.IsLoopback && request.Headers.Authorization?.Scheme == "Basic", "La operación debe dirigirse al servidor local autenticado.");
+        if (request.Method != HttpMethod.Get)
+        {
+            writes++;
+            Assert(url.AbsolutePath == "/session/ses_activa" && Uri.UnescapeDataString(url.Query) == "?directory=" + folder,
+                "La operación debe identificar el chat y el proyecto correctos.");
+            if (request.Method == HttpMethod.Delete)
+            {
+                deleted = true;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("true", Encoding.UTF8, "application/json") };
+            }
+            Assert(request.Method == HttpMethod.Patch, "Método inesperado al renombrar.");
+            using var patch = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            title = patch.RootElement.GetProperty("title").GetString()!;
+        }
+        var row = new { id = "ses_activa", directory = folder, title, time = new { updated = 100 } };
+        object data = url.AbsolutePath.EndsWith("/ses_activa") ? row :
+            new[] { row, row with { id = "ses_otra" } }.Where(x => !deleted || x.id != row.id).ToArray();
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(data), Encoding.UTF8, "application/json")
+        };
+    }));
+    var history = new ChatHistory(paths, client, 18012, "test");
+    var chat = (await history.GetAsync("ses_activa", default))!;
+    history.Remember(chat);
+    history.Pin(chat, true);
+    var reopened = new ChatHistory(paths, client, 18013, "test");
+    Assert((await reopened.GetAsync(chat.Id, default))!.Pinned, "Fijar debe persistir.");
+    reopened.Archive(chat, true);
+    Assert((await reopened.ListAsync("", default)).Single().Id == "ses_otra", "Los archivados no deben figurar en recientes.");
+    Assert((await reopened.ListAsync("", default, true)).Single(x => x.Archived).Id == chat.Id, "Debe poder encontrarse el archivado.");
+    Assert((await reopened.ResumeAsync(folder, default)).EndsWith("/ses_otra") && writes == 0, "Archivar no debe borrar ni reabrir el chat.");
+    reopened.Archive(chat, false);
+    await reopened.RenameAsync(chat, "  Nuevo título  ", default);
+    Assert((await reopened.GetAsync(chat.Id, default))!.Title == "Nuevo título", "Debe actualizar el título en OpenCode.");
+    try { await reopened.DeleteAsync(chat with { Id = "../otro" }, default); throw new Exception("Aceptó un ID inválido."); }
+    catch (InvalidDataException) { }
+    await reopened.DeleteAsync(chat, default);
+    Assert(writes == 2 && (await reopened.ListAsync("", default, true)).Single().Id == "ses_otra"
+        && (await reopened.ResumeAsync(folder, default)).EndsWith("/ses_otra"), "El resto del historial debe conservarse.");
 });
 await Test("Replanificación: identifica el chat del proyecto y conserva evidencia legible", () =>
 {

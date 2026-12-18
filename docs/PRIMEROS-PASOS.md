@@ -49,7 +49,14 @@ Las reglas de OpenCode se aplican por herramienta y patrón de comando. Un scrip
 
 **Instrucciones para todos los chats → Editar** permite guardar hasta 6.000 caracteres en la configuración local. Las instrucciones se incluyen desde el siguiente mensaje de OpenCode, incluso en chats anteriores. Para quitarlas, vaciá el campo y guardá. Evitá incluir credenciales. Los permisos se controlan por separado.
 
-Podés iniciar la IA sin proyecto. En la barra lateral de OpenCode usá **Abrir proyecto** o elegí un chat de **Proyectos recientes** para cambiar de carpeta sin recargar el modelo. Buscá por título o proyecto. **Nuevo chat** crea una conversación en la carpeta activa y el botón **+** junto a cada proyecto abre otra en esa carpeta. **Configuración** permite volver a los ajustes y **Volver al chat** conserva la sesión. Forja recuerda el último chat seleccionado por carpeta. Si se eliminó, busca la conversación más reciente. La barra lateral consulta hasta 200 sesiones principales y omiten los chats archivados. Borrar el historial desde Administrar almacenamiento elimina esas conversaciones.
+Podés iniciar la IA sin proyecto. En la barra lateral de OpenCode usá **Abrir proyecto** o elegí un chat de **Proyectos recientes** para cambiar de carpeta sin recargar el modelo. Buscá por título o proyecto. **Nuevo chat** crea una conversación en la carpeta activa y el botón **+** junto a cada proyecto abre otra en esa carpeta. Para ocultar una carpeta, pulsá **×** junto a su nombre o hacé clic derecho y elegí **Quitar de recientes**. Los archivos y chats se conservan. Usá **Abrir proyecto** para volver a mostrarla. **Configuración** permite volver a los ajustes y **Volver al chat** conserva la sesión. Forja recuerda el último chat seleccionado por carpeta. Si se eliminó, busca la conversación más reciente. La barra lateral consulta hasta 200 sesiones principales y omiten los chats archivados. Borrar el historial desde Administrar almacenamiento elimina esas conversaciones.
+
+### Organización de conversaciones
+
+- **Ctrl+N** inicia otro chat y **Ctrl+K** lleva a la búsqueda por título o carpeta. El botón de la esquina superior permite plegar la barra lateral.
+- Cada proyecto muestra cinco conversaciones recientes, además de las fijadas y la activa. **Ver más** despliega el resto de los resultados cargados.
+- Usá **···** junto a un chat o hacé clic derecho para fijarlo, cambiarle el nombre, archivarlo o eliminarlo. **Archivar** en esta barra lo oculta localmente en Forja. Abrí **Archivados** para restaurarlo. **Eliminar chat** pide confirmación y borra la conversación de OpenCode de forma permanente.
+- En un chat nuevo podés elegir una sugerencia, editarla y enviarla cuando quieras. El editor admite adjuntos, comandos con / y referencias con @. El botón de revisión muestra los cambios del proyecto.
 
 ### Un solo chat en OpenCode
 

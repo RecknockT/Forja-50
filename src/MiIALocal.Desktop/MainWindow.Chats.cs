@@ -101,7 +101,7 @@ public partial class MainWindow
         if (runtime.History is not { } history) return;
         if (CurrentSession() is not { } id)
         {
-            ActiveChat.Text = "OpenCode";
+            ActiveChat.Text = "Nuevo chat";
             ChatFolder.Text = "Elegí un proyecto o retomá una conversación";
             return;
         }
@@ -137,12 +137,18 @@ public partial class MainWindow
         {
             DetailLabel.Text = "Elegí un proyecto en OpenCode.";
         }
+        if (Chat.Source?.AbsoluteUri == url)
+        {
+            await SyncNativeChatAsync();
+            return;
+        }
+        SetArchive(false);
         await OpenChatAsync(url);
     });
 
     private async void ChooseProject_Click(object sender, RoutedEventArgs e)
     {
-        if (busy || !ChatSidebar.IsVisible || runtime.History is not { } history) return;
+        if (busy || !ChatHost.IsVisible || runtime.History is not { } history) return;
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Abrir proyecto", Multiselect = false };
         if (dialog.ShowDialog(this) != true || history != runtime.History) return;
         ChatSearch.Clear();
@@ -157,13 +163,18 @@ public partial class MainWindow
     }
 
     private readonly HashSet<string> collapsedFolders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> expandedHistories = new(StringComparer.OrdinalIgnoreCase);
     private ProjectChat[] recentChats = [];
     private int refreshSequence;
     private System.Windows.Threading.DispatcherTimer? chatTimer;
 
     private void SetChatLayout(bool visible)
     {
-        ChatHeading.Visibility = ChatSidebar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        ChatHeading.Visibility = ToggleSidebar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SidebarColumn.Width = new GridLength(visible && sidebarHidden ? 0 : 272);
+        ChatSidebar.Visibility = visible && !sidebarHidden ? Visibility.Visible : Visibility.Collapsed;
+        StopButton.Content = visible ? "Detener IA" : "Detener";
+        StopButton.Padding = visible ? new Thickness(12, 6, 12, 6) : new Thickness(16, 10, 16, 10);
         SettingsSidebar.Visibility = StatusPanel.Visibility = StartButton.Visibility = WelcomeHeading.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
         MainContent.Margin = visible ? new Thickness(16, 14, 16, 12) : new Thickness(28, 24, 28, 20);
         MainHeader.Margin = new Thickness(0, 0, 0, visible ? 10 : 18);
@@ -173,10 +184,18 @@ public partial class MainWindow
             refreshSequence++;
             return;
         }
-        VoiceTools.Visibility = VoiceAllowed ? Visibility.Visible : Visibility.Collapsed;
+        ShowChatPage(Chat.Source);
         ChatPermissions.Text = "Permisos · " + (PermissionChoice.SelectedItem as ComboBoxItem)?.Content;
-        ChatPermissions.Foreground = PermissionChoice.SelectedIndex == (int)PermissionMode.Full ? Brushes.Orange : Brushes.Turquoise;
-        ChatEngine.Text = $"{settings.EngineMode} · {settings.ContextTokens / 1024}K" + (VoiceAllowed ? "" : " · sin voz");
+        ChatPermissions.Foreground = PermissionChoice.SelectedIndex == (int)PermissionMode.Full ? Brushes.Orange : new SolidColorBrush(Color.FromRgb(137, 217, 198));
+        var engine = settings.EngineMode switch
+        {
+            EngineMode.Basalt => "Qwen4 · Basalt",
+            EngineMode.Qwen4 => GpuProfiles.Is3090(settings) ? "Qwen4 · KVMem" : "Qwen4 · llama.cpp",
+            EngineMode.Inkling => "Inkling 2 Mini",
+            _ => "Qwen · Swift"
+        };
+        ChatEngine.Text = $"{engine} · {settings.ContextTokens / 1024}K";
+        ChatEngine.ToolTip = VoiceAllowed ? "Motor local" : VoiceLimit;
         ChatFolder.Text = settings.LastProject.Length > 0 ? settings.LastProject : "Abrí un proyecto o retomá un chat";
         if (chatTimer is null)
         {
@@ -200,17 +219,17 @@ public partial class MainWindow
 
     private async Task RefreshChatsAsync(bool force)
     {
-        if (runtime.History is not { } history || ChatSidebar.Visibility != Visibility.Visible) return;
+        if (runtime.History is not { } history || ChatHost.Visibility != Visibility.Visible) return;
         var sequence = ++refreshSequence;
         try
         {
-            var chats = await history.ListAsync("", CancellationToken.None);
+            var chats = await history.ListAsync("", CancellationToken.None, includeArchived: true);
             if (closing || sequence != refreshSequence || history != runtime.History) return;
             if (!force && chats.SequenceEqual(recentChats)) return;
             recentChats = chats;
             RenderChats();
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             if (sequence == refreshSequence && !closing) ChatFolder.Text = "No se pudo actualizar el historial. Volvé a intentarlo.";
         }
@@ -244,11 +263,36 @@ public partial class MainWindow
         var button = new Button
         {
             Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = selected ? new SolidColorBrush(Color.FromRgb(32, 68, 72)) : Brushes.Transparent,
+            Background = selected ? new SolidColorBrush(Color.FromRgb(54, 55, 60)) : Brushes.Transparent,
             Padding = new(folder ? 5 : 21, 6, 6, 6), Margin = new(0, folder ? 5 : 0, 0, 1)
         };
         System.Windows.Automation.AutomationProperties.SetName(button, title);
         return button;
+    }
+
+    private void RemoveRecentProject(string directory)
+    {
+        if (busy || runtime.History is not { } history) return;
+        try
+        {
+            history.RemoveFromRecents(directory);
+            refreshSequence++;
+            collapsedFolders.Remove(directory);
+            expandedHistories.Remove(directory);
+            recentChats = recentChats.Where(x => !string.Equals(x.Directory, directory, StringComparison.OrdinalIgnoreCase)).ToArray();
+            RenderChats();
+            // Mantener abierto el chat actual para conservar borradores, sin restaurarlo al reiniciar.
+            if (string.Equals(settings.LastProject, directory, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.LastProject = "";
+                paths.SaveSettings(settings);
+            }
+            ChatFolder.Text = "Proyecto quitado de recientes. Se conservaron los archivos y los chats.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ChatFolder.Text = "No se pudo guardar el cambio en recientes. " + ex.Message;
+        }
     }
 
     private void RenderChats()
@@ -256,10 +300,11 @@ public partial class MainWindow
         var query = ChatSearch.Text.Trim();
         var id = CurrentSession();
         ChatGroups.Children.Clear();
-        var filtered = recentChats.Where(x => x.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        var filtered = recentChats.Where(x => x.Archived == viewingArchive).Where(x => x.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
             || Path.GetFileName(x.Directory).Contains(query, StringComparison.OrdinalIgnoreCase));
         foreach (var group in filtered.GroupBy(x => x.Directory, StringComparer.OrdinalIgnoreCase)
-            .OrderByDescending(g => g.Key.Equals(settings.LastProject, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(g => g.Key.Equals(settings.LastProject, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(g => g.Any(chat => chat.Pinned)))
         {
             var open = query.Length > 0 || !collapsedFolders.Contains(group.Key);
             var name = Path.GetFileName(group.Key);
@@ -285,33 +330,63 @@ public partial class MainWindow
                 ChatSearch.Clear();
                 await NavigateChatAsync(ct => history.NewAsync(group.Key, ct));
             };
+            var remove = new Button
+            {
+                Content = "×", FontSize = 16, Padding = new(6, 0, 6, 0), Margin = new(0, 4, 0, 0),
+                Background = Brushes.Transparent, Foreground = Brushes.LightGray,
+                ToolTip = "Quitar de recientes sin borrar archivos ni chats"
+            };
+            System.Windows.Automation.AutomationProperties.SetName(remove, "Quitar de recientes " + group.Key);
+            remove.Click += (_, _) => RemoveRecentProject(group.Key);
+            var action = new MenuItem { Header = "Quitar de recientes" };
+            action.Click += (_, _) => RemoveRecentProject(group.Key);
+            folder.ContextMenu = new ContextMenu { Style = (Style)FindResource("ChatMenu"), Items = { action } };
+            DockPanel.SetDock(remove, Dock.Right);
+            header.Children.Add(remove);
             DockPanel.SetDock(add, Dock.Right);
-            header.Children.Add(add);
+            if (!viewingArchive) header.Children.Add(add);
             header.Children.Add(folder);
             ChatGroups.Children.Add(header);
             if (!open) continue;
-            foreach (var chat in group)
+            const int previewSize = 5;
+            var ordered = group.OrderByDescending(item => item.Pinned).ToArray();
+            var limited = query.Length == 0 && ordered.Length > previewSize;
+            var expanded = expandedHistories.Contains(group.Key);
+            var preview = ordered.Where((item, index) => index < previewSize || item.Pinned || item.Id == id).ToArray();
+            foreach (var chat in limited && !expanded ? preview : ordered)
             {
                 var active = chat.Id == id;
                 var title = DisplayTitle(chat);
                 if (active) ActiveChat.Text = title;
                 var date = DateTimeOffset.FromUnixTimeMilliseconds(chat.Updated).LocalDateTime;
-                var row = SidebarRow(title, false, active, date.ToString(date.Date == DateTime.Today ? "HH:mm" : "dd/MM"));
+                var row = SidebarRow((chat.Pinned ? "★  " : "") + title, false, active, date.ToString(date.Date == DateTime.Today ? "HH:mm" : "dd/MM"));
                 row.ToolTip = title + "\n" + chat.Directory;
                 row.Click += async (_, _) =>
                 {
+                    if (chat.Archived) { await RestoreChatAsync(chat); return; }
                     if (!Directory.Exists(chat.Directory)) { ChatFolder.Text = "La carpeta ya no existe. Elegí otro proyecto."; return; }
                     ChatSearch.Clear();
                     if (chat.Id != CurrentSession())
                         await NavigateChatAsync(_ => Task.FromResult(AgentConfiguration.ChatUrl(runtime.AgentPort, chat.Id)));
                 };
-                ChatGroups.Children.Add(row);
+                ChatGroups.Children.Add(ChatRow(row, chat));
+            }
+            if (limited && preview.Length < ordered.Length)
+            {
+                var toggle = SidebarRow(expanded ? "Ver menos" : $"Ver {ordered.Length - preview.Length} más", false, false);
+                toggle.Click += (_, _) =>
+                {
+                    if (expanded) expandedHistories.Remove(group.Key);
+                    else expandedHistories.Add(group.Key);
+                    RenderChats();
+                };
+                ChatGroups.Children.Add(toggle);
             }
         }
         if (ChatGroups.Children.Count == 0)
             ChatGroups.Children.Add(new TextBlock
             {
-                Text = query.Length == 0 ? "Tus chats aparecerán acá." : "Sin coincidencias.",
+                Text = query.Length > 0 ? "Sin coincidencias." : viewingArchive ? "No hay chats archivados." : "Tus chats aparecerán acá.",
                 Foreground = Brushes.LightSlateGray, Margin = new(8, 12, 0, 0), TextWrapping = TextWrapping.Wrap
             });
     }

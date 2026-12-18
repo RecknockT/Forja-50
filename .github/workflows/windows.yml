@@ -89,6 +89,13 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
+            0.4.53 · Proyectos y chats en una sola barra lateral
+
+            - Buscá proyectos y conversaciones con Ctrl+K o creá un chat con Ctrl+N.
+            - Desde el menú de cada chat podés fijarlo, renombrarlo, archivarlo en Forja, restaurarlo o eliminarlo con confirmación.
+            - Quitá proyectos de recientes sin borrar archivos ni conversaciones. Volvé a abrir la carpeta para recuperarlos.
+            - El editor integrado de OpenCode ofrece sugerencias editables al iniciar una conversación.
+
             0.4.52 · Selección de proyectos desde OpenCode
 
             - La pantalla inicial ya no muestra el nombre, la ruta ni el selector de proyecto.

@@ -38,7 +38,7 @@ public partial class MainWindow : Window
 
     private static readonly Geometry MicGeometry = Geometry.Parse("M12,14 A3,3 0 0,0 15,11 V5 A3,3 0 0,0 9,5 V11 A3,3 0 0,0 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 H5 C5,14.53 7.61,17.43 11,17.92 V21 H13 V17.92 C16.39,17.43 19,14.53 19,11 H17 Z");
     private static readonly Geometry StopGeometry = Geometry.Parse("M6,6 H18 V18 H6 Z");
-    private static readonly Brush IdleButtonBrush = new SolidColorBrush(Color.FromRgb(0x26, 0x37, 0x43));
+    private static readonly Brush IdleButtonBrush = new SolidColorBrush(Color.FromRgb(48, 49, 53));
     private static readonly Brush RecordingButtonBrush = new SolidColorBrush(Color.FromRgb(0xB8, 0x3B, 0x3B));
     private static readonly Brush ActiveTealBrush = new SolidColorBrush(Color.FromRgb(0x08, 0x7F, 0x70));
     private TaskCompletionSource? operationFinished;
@@ -51,6 +51,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent(); System.Windows.Controls.ToolTipService.SetShowOnDisabled(StartButton, true); NativeWindowTheme.Attach(this); this.paths = paths; settings = paths.LoadSettings();
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
+        PreviewKeyDown += ChatShortcut;
         replyTimer.Tick += CheckReply;
         Deactivated += (_, _) =>
         {
@@ -393,6 +394,7 @@ public partial class MainWindow : Window
             recentChats = [];
             ChatGroups.Children.Clear();
             collapsedFolders.Clear();
+            expandedHistories.Clear();
             ChatSearch.Clear();
         }
         EditInstructions.IsEnabled = available;
@@ -423,7 +425,7 @@ public partial class MainWindow : Window
             StopButton.IsEnabled = available && (visualPane.IsActive || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error));
             ContextChoice.IsEnabled = AdvancedButton.IsEnabled = GitHubButton.IsEnabled = false;
         }
-        StartButton.Background = new SolidColorBrush(StartButton.IsEnabled ? Color.FromRgb(8, 127, 112) : Color.FromRgb(38, 55, 67));
+        StartButton.Background = new SolidColorBrush(StartButton.IsEnabled ? Color.FromRgb(8, 127, 112) : Color.FromRgb(48, 49, 53));
         StartButton.Foreground = Brushes.White;
         StorageButton.IsEnabled = available && bothStopped;
     }
@@ -441,7 +443,7 @@ public partial class MainWindow : Window
             WorkspaceChoice.SelectedIndex = 1; RefreshControls();
             if (settings.Mode != AppMode.Visual || VisualContainer.Visibility != Visibility.Visible || WelcomePane.Visibility == Visibility.Visible || ProgrammingOptions.Visibility != Visibility.Collapsed
                 || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains("HiDream")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
-            if (StartButton.IsEnabled || ((SolidColorBrush)StartButton.Background).Color != Color.FromRgb(38, 55, 67)) throw new Exception("Iniciar IA se destaca o habilita con modelos pendientes.");
+            if (StartButton.IsEnabled || ((SolidColorBrush)StartButton.Background).Color != Color.FromRgb(48, 49, 53)) throw new Exception("Iniciar IA se destaca o habilita con modelos pendientes.");
             busy = true; RefreshControls();
             if (CancelButton.Visibility != Visibility.Visible || WelcomePane.IsAncestorOf(CancelButton) || !Equals(CancelButton.Content, "Cancelar")) throw new Exception("La cancelación no es accesible desde el encabezado visual.");
             busy = false; RefreshControls();
@@ -461,13 +463,13 @@ public partial class MainWindow : Window
         ProgrammingOptions.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
         ConfigurationExpander.IsExpanded = !visual;
         GitHubButton.Visibility = AdvancedButton.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
-        WelcomePane.Visibility = !visual && Chat.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        WelcomePane.Visibility = !visual && ChatHost.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         if (visual) SetChatVisible(false);
         VisualContainer.Visibility = visual ? Visibility.Visible : Visibility.Collapsed;
         StartButton.Visibility = Visibility.Visible;
-        WorkspaceTitle.Text = visual ? "Tu espacio para crear imágenes" : "Tu espacio para construir";
-        WorkspaceDescription.Text = visual ? "Imágenes, cambios y animaciones, con la IA en tu PC." : "Archivos, herramientas y Git, con la IA en tu PC.";
-        DetailLabel.Text = visual ? "Creá imágenes, editá detalles o animá una imagen. Todo se procesa en tu equipo." : "Elegí un proyecto para trabajar con tus archivos y Git local.";
+        WorkspaceTitle.Text = visual ? "Tu espacio para crear imágenes" : "Programación";
+        WorkspaceDescription.Text = visual ? "Imágenes, cambios y animaciones, con la IA en tu PC." : "OpenCode · Archivos, herramientas y Git local";
+        DetailLabel.Text = visual ? "Creá imágenes, editá detalles o animá una imagen. Todo se procesa en tu equipo." : "Iniciá la IA para abrir el chat y elegir un proyecto.";
         visualPane.ReloadSettings(); UpdateConfigurationSummary();
     }
     private async void WorkspaceChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -1254,8 +1256,16 @@ public partial class MainWindow : Window
                     if (e.PermissionKind == CoreWebView2PermissionKind.Microphone)
                         e.State = CoreWebView2PermissionState.Deny;
                 };
+                Chat.CoreWebView2.WebMessageReceived += (_, message) =>
+                {
+                    if (!Uri.TryCreate(message.Source, UriKind.Absolute, out var origin) || origin.Scheme != "http"
+                        || origin.Host != "127.0.0.1" || origin.Port != runtime.AgentPort || !Chat.IsVisible || busy) return;
+                    if (message.WebMessageAsJson == "\"forja-k\"") FindChat_Click(this, new RoutedEventArgs());
+                    if (message.WebMessageAsJson == "\"forja-n\"") NewChat_Click(this, new RoutedEventArgs());
+                };
                 Chat.CoreWebView2.SourceChanged += (_, _) =>
                 {
+                    if (ChatHost.Visibility == Visibility.Visible) ShowChatPage(Chat.Source);
                     _ = SyncNativeChatAsync();
                     if (microphoneOpen) dictation?.Cancel();
                     if (conversation.Waiting && !conversation.AcceptSession(CurrentSession())) EndConversation();
@@ -1271,8 +1281,12 @@ public partial class MainWindow : Window
                 Chat.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
                 browserReady = true;
             }
-            ActiveChat.Text = "OpenCode";
-            Chat.CoreWebView2.Navigate(url); WelcomePane.Visibility = Visibility.Collapsed; SetChatVisible(true);
+            ActiveChat.Text = "Nuevo chat";
+            if (Chat.Source is not { } source || source.Port != runtime.AgentPort
+                || await Chat.CoreWebView2.ExecuteScriptAsync(OpenCodeStartup.SwitchSession(url)) != "true")
+                Chat.CoreWebView2.Navigate(url);
+            WelcomePane.Visibility = Visibility.Collapsed;
+            SetChatVisible(true);
         }
         catch (WebView2RuntimeNotFoundException)
         {
