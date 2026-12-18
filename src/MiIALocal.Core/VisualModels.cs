@@ -7,32 +7,24 @@ public sealed class VisualSettings
 {
     public bool LicenseAccepted { get; set; }
     public bool HiDreamLicenseAccepted { get; set; }
-    public bool EnhancePrompt { get; set; }
+    public bool EnhancePrompt { get; set; } = true;
     public bool ReviewPreparedPrompt { get; set; } = true;
     /// <summary>Retained for old settings; the only active image model is now Full.</summary>
     public bool FullEdit { get; set; } = true;
     /// <summary>Retained for old settings; the only active assistant is now Gemma 4 12B.</summary>
     public bool LargeAssistant { get; set; } = true;
-    public bool IncludeAnimation { get; set; }
+    public bool IncludeAnimation { get; set; } = true;
     public bool AnimationHighDetail { get; set; }
     public bool AnimationSol { get; set; } = true;
-    public bool WebReferencesEnabled { get; set; }
-    public bool UseMiniMax { get; set; } = true;
-    public bool H3(GpuInfo? gpu) => UseMiniMax && VisualCatalog.SupportsMx(gpu);
-    public bool UseMxFp8 { get; set; }
-    public int ImageSteps { get; set; } = 40;
+    public bool WebReferencesEnabled { get; set; } = true;
     public int Width { get; set; } = 2048;
     public int Height { get; set; } = 2048;
     public int AnimationFrames { get; set; } = 73;
     public int AnimationSteps { get; set; } = 4;
     public void Normalize()
     {
-        if (!VisualSizes.Trained.Contains((Width, Height)))
-        {
-            if (Width is < 448 or > 2048 || Width % 32 != 0) Width = 1024;
-            if (Height is < 448 or > 2048 || Height % 32 != 0) Height = 1024;
-        }
-        if (ImageSteps is not (40 or 50)) ImageSteps = 40;
+        if (Width is < 512 or > 2048 || Width % 32 != 0) Width = 1024;
+        if (Height is < 512 or > 2048 || Height % 32 != 0) Height = 1024;
         if (AnimationFrames is < 25 or > 121 || AnimationFrames % 4 != 1) AnimationFrames = 73;
         AnimationSteps = 4;
         FullEdit = true; LargeAssistant = true;
@@ -56,9 +48,7 @@ public static class VisualCatalog
     // Single optional assistant; loaded in its own stage before the generator.
     public static readonly VisualModel PromptAssistant12B = new(new("visual-gemma4-12b-int8", "Asistente visual Gemma 4 12B · INT8", "https://huggingface.co/Comfy-Org/gemma-4/resolve/63d0f7c476756b88910170c1df75e2384ea1af31/text_encoders/gemma4_12b_int8_convrot.safetensors", "bf77dc0b435c487a638909d8f2ccf5a7e4c9838e7bc56545ea6e251a603c5793", "gemma4_12b_int8_convrot.safetensors", 12055234634), "text_encoders");
     public static VisualModel Assistant(bool large) => PromptAssistant12B;
-    public static readonly VisualModel HiDreamMx = new(new("visual-hidream-full-mxfp8", "HiDream-O1 Full · MXFP8 experimental", "https://huggingface.co/Comfy-Org/HiDream-O1-Image/resolve/7b75f4cd7e757d55d9bd1d30fb40375fb446f38c/checkpoints/hidream_o1_image_mxfp8.safetensors", "74a17c86aa41407f6931e894cdcf06db38837694f33a2aac9e4034c8f9603ead", "hidream_o1_image_mxfp8.safetensors", 8923300207), "checkpoints");
-    public static bool SupportsMx(GpuInfo? gpu) => gpu is { IsSupported: true, IsRtx3090: false, HasRequiredMemory: true };
-    public static VisualModel Checkpoint(GpuInfo? gpu, bool mx = false) => mx && SupportsMx(gpu) ? HiDreamMx : HiDreamFull;
+    public static VisualModel Checkpoint(GpuInfo? gpu) => HiDreamFull;
     // Retain legacy downloads in storage management; never delete them as part of migration.
     public static VisualModel[] Legacy => [HiDream, HiDreamBf16, PromptAssistant, LegacyWan, LegacyWanVae,
         Model("visual-flux", "FLUX.2 Klein 4B anterior", "Comfy-Org/flux2-klein-4B", "5f526678002e43af5551dadb73ce2e8c91b43afe", "diffusion_models/flux-2-klein-4b.safetensors", 7751105712, "ec3d4e733a771f61c052fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"),
@@ -67,7 +57,7 @@ public static class VisualCatalog
     public static readonly VisualModel LegacyWan = Model("visual-wan", "Wan 2.2 5B · animación", "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "ee6f4a40737a995bf5818954cfce6d59443b0f04", "diffusion_models/wan2.2_ti2v_5B_fp16.safetensors", 9999658848, "456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e");
     public static readonly VisualModel WanText = Model("visual-wan-text", "Codificador de animación", "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "ee6f4a40737a995bf5818954cfce6d59443b0f04", "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", 6735906897, "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68");
     public static readonly VisualModel LegacyWanVae = Model("visual-wan-vae", "Decodificador de animación", "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "ee6f4a40737a995bf5818954cfce6d59443b0f04", "vae/wan2.2_vae.safetensors", 1409400960, "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156");
-    public static VisualModel[] Images => [HiDreamFull, HiDreamMx, PromptAssistant12B];
+    public static VisualModel[] Images => [HiDreamFull, PromptAssistant12B];
     public static readonly VisualModel Wan = new(new("visual-wan-14b", "Wan 2.2 A14B NVFP4 · etapa inicial", "https://huggingface.co/lightx2v/LightWan2.2-A14B/resolve/f4b91eba1fd7dc2eb038191e2bca7ed33423032d/Wan2.2-I2V-A14B_NVFP4_Sparse_high_comfy.safetensors", "998934b07f124111b83c3bfcdf9efc2ff67ff531879806e54a1453c14066a5db", "Wan2.2-I2V-A14B_NVFP4_Sparse_high_comfy.safetensors", 8379918824), "diffusion_models");
     public static readonly VisualModel WanLow = new(new("visual-wanlow-14b", "Wan 2.2 A14B NVFP4 · etapa final", "https://huggingface.co/lightx2v/LightWan2.2-A14B/resolve/f4b91eba1fd7dc2eb038191e2bca7ed33423032d/Wan2.2-I2V-A14B_NVFP4_Sparse_low_comfy.safetensors", "a26076d43590941a6526ed52d2b682a9340c81f650ada0751a90e5bdcde5efb7", "Wan2.2-I2V-A14B_NVFP4_Sparse_low_comfy.safetensors", 8379918824), "diffusion_models");
     public static readonly VisualModel WanVae = new(new("visual-wanvae-14b", "Decodificador Wan 2.1 · A14B", "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/ee6f4a40737a995bf5818954cfce6d59443b0f04/split_files/vae/wan_2.1_vae.safetensors", "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b", "wan_2.1_vae.safetensors", 253815318), "vae");
@@ -82,11 +72,11 @@ public static class VisualCatalog
     public static VisualModel[] All => [.. Images, .. Animations, .. GgufAnimations.Except(Animations), .. Legacy, FluxVae];
     // Old selection arguments remain readable for compatibility. They cannot select
     // retired models or duplicate Full; animation uses its own GPU-specific weights.
-    public static VisualModel[] For(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool mx = false, bool h3 = false) =>
-        [.. h3 && SupportsMx(gpu) ? PrivateH3.Assets : new[] { Checkpoint(gpu, mx) }, .. assistant && !(h3 && SupportsMx(gpu)) ? new[] { PromptAssistant12B } : [], .. animation ? AnimationFor(gpu) : []];
+    public static VisualModel[] For(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false) =>
+        [HiDreamFull, .. assistant ? new[] { PromptAssistant12B } : [], .. animation ? AnimationFor(gpu) : []];
     public static string PathFor(AppPaths paths, VisualModel model) => Path.Combine(paths.VisualModels, model.Folder, model.Asset.FileName);
-    public static long DownloadBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool mx = false, bool h3 = false) =>
-        Runtime.Bytes!.Value + For(animation, gpu, assistant, fullEdit, largeAssistant, mx, h3).Sum(m => m.Asset.Bytes!.Value)
+    public static long DownloadBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false) =>
+        Runtime.Bytes!.Value + For(animation, gpu, assistant, fullEdit, largeAssistant).Sum(m => m.Asset.Bytes!.Value)
         + (animation && gpu?.IsRtx3090 == true ? GgufRuntime.Assets.Sum(a => a.Bytes!.Value) : 0);
 
 }
@@ -106,25 +96,6 @@ public static class VisualSizes
         (2048, 2048), (2304, 1728), (2304, 1792), (2496, 1664), (2560, 1440), (3104, 1312),
         (1728, 2304), (1792, 2304), (1664, 2496), (1440, 2560), (1312, 3104)];
 
-    public static (int Width, int Height) Canvas(int format, int quality)
-    {
-        int side = quality switch { 0 => 1024, 1 => 1536, _ => 2048 };
-        if (quality >= 2)
-            return format switch { 1 => (2304, 1728), 2 => (1728, 2304), 3 => (2560, 1440), 4 => (1440, 2560),
-                5 => (3104, 1312), 6 => (1312, 3104), _ => (2048, 2048) };
-        int wide = side * 9 / 16;
-        int cinema = side == 1024 ? 448 : 640;
-        return format switch { 1 => (side, side * 3 / 4), 2 => (side * 3 / 4, side), 3 => (side, wide), 4 => (wide, side),
-            5 => (side, cinema), 6 => (cinema, side), _ => (side, side) };
-    }
-
-    public static int Format(int width, int height)
-    {
-        if (width == height) return 0;
-        var ratio = (double)Math.Max(width, height) / Math.Max(1, Math.Min(width, height));
-        return (ratio > 2 ? 5 : ratio > 1.55 ? 3 : 1) + (width < height ? 1 : 0);
-    }
-
     public static (int Width, int Height) ForReference(int width, int height)
     {
         if (width < 1 || height < 1) return (2048, 2048);
@@ -139,7 +110,7 @@ public static class VisualSizes
     }
 }
 
-public sealed record VisualRequest(VisualTask Task, string Prompt, int Width, int Height, long Seed, int Frames = 73, int Steps = 4, bool HighPrecision = false, bool EnhancePrompt = false, bool FullEdit = false, bool LargeAssistant = false, bool AnimationSol = true, bool AnimationGguf = false, bool UseMxFp8 = false, int ImageSteps = 40, bool PreserveUnchanged = false, bool MiniMax = false)
+public sealed record VisualRequest(VisualTask Task, string Prompt, int Width, int Height, long Seed, int Frames = 73, int Steps = 4, bool HighPrecision = false, bool EnhancePrompt = false, bool FullEdit = false, bool LargeAssistant = false, bool AnimationSol = true, bool AnimationGguf = false)
 {
     public void Validate()
     {
@@ -151,8 +122,6 @@ public sealed record VisualRequest(VisualTask Task, string Prompt, int Width, in
         }
         else if (Width < 256 || Height < 256 || Width > 3104 || Height > 3104 || Width % 32 != 0 || Height % 32 != 0 || (long)Width * Height > 2048L * 2048)
             throw new InvalidDataException("La resolución supera el perfil visual o no es múltiplo de 32.");
-        if (MiniMax && (UseMxFp8 || EnhancePrompt || Task == VisualTask.Animation)) throw new InvalidDataException("Perfil MiniMax incompatible.");
-        if (ImageSteps is not (40 or 50)) throw new InvalidDataException("Elegí 40 o 50 pasos para imágenes.");
         if (Seed < 0 || Seed > 9007199254740991L) throw new InvalidDataException("Semilla fuera de rango.");
         if (Frames is < 25 or > 121 || Frames % 4 != 1 || Steps is < 4 or > 30) throw new InvalidDataException("Duración o pasos de animación fuera del perfil.");
     }
@@ -170,7 +139,7 @@ public sealed class VisualJob
     public string? Reference { get; set; }
     public VisualReference? OnlineReference { get; set; }
     public string[] Files { get; set; } = [];
-    public string WorkflowVersion { get; set; } = "forja-hidream-full-4 / ComfyUI " + VisualCatalog.ComfyVersion;
+    public string WorkflowVersion { get; set; } = "forja-hidream-full-3 / ComfyUI " + VisualCatalog.ComfyVersion;
 }
 
 public sealed class VisualJobStore(AppPaths paths)

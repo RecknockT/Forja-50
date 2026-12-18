@@ -72,7 +72,7 @@ public partial class MainWindow : Window
             ?? voices.First(v => v.Id == "pocket-spanish-Assistant");
         UpdateVoiceUiState();
         visualPane = new(paths, () => settings, http, () => hardware?.SelectedGpu, RunOperationAsync,
-            message => StatusLabel.Text = message, () => { UpdateConfigurationSummary(); if (IsLoaded) RefreshControls(); }, p =>
+            message => StatusLabel.Text = message, () => UpdateConfigurationSummary(), p =>
             { if (closing) return; StatusLabel.Text = p.Stage.Split(" · hasta", StringSplitOptions.None)[0]; Progress.IsIndeterminate = p.Percentage is null; if (p.Percentage is { } percent) Progress.Value = percent; DetailLabel.Text = p.Stage.StartsWith("Generando") ? "Tu creación se está procesando en este equipo." : p.TransferDetails; });
         VisualContainer.Children.Add(visualPane);
         LicenseCheck.IsChecked = settings.LicenseAccepted;
@@ -442,7 +442,7 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("El selector de proyecto debe estar únicamente en OpenCode.");
             WorkspaceChoice.SelectedIndex = 1; RefreshControls();
             if (settings.Mode != AppMode.Visual || VisualContainer.Visibility != Visibility.Visible || WelcomePane.Visibility == Visibility.Visible || ProgrammingOptions.Visibility != Visibility.Collapsed
-                || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains("MiniMax-H3-Image")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
+                || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains("HiDream")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
             if (StartButton.IsEnabled || ((SolidColorBrush)StartButton.Background).Color != Color.FromRgb(48, 49, 53)) throw new Exception("Iniciar IA se destaca o habilita con modelos pendientes.");
             busy = true; RefreshControls();
             if (CancelButton.Visibility != Visibility.Visible || WelcomePane.IsAncestorOf(CancelButton) || !Equals(CancelButton.Content, "Cancelar")) throw new Exception("La cancelación no es accesible desde el encabezado visual.");
@@ -1305,13 +1305,12 @@ public partial class MainWindow : Window
         await RunOperationAsync(async ct =>
         {
             var portable = File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"));
-            using var updateClient = await new GitHubConnection(paths).UpdateClientAsync(ct);
             if (availableUpdate is not { } update)
             {
                 StatusLabel.Text = "Buscando actualizaciones...";
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                availableUpdate = await AppUpdates.CheckAsync(updateClient, ReleaseProfile.Version, portable, timeout.Token);
+                availableUpdate = await AppUpdates.CheckAsync(http, ReleaseProfile.Version, portable, timeout.Token);
                 if (availableUpdate is null) { StatusLabel.Text = "Ya tenés la última versión disponible: " + ReleaseProfile.Version; return; }
                 UpdateButton.Content = portable ? "Descargar portable" : "Actualizar y reiniciar";
                 StatusLabel.Text = $"Forja {availableUpdate.Version} disponible. Pulsá «{UpdateButton.Content}».";
@@ -1321,7 +1320,7 @@ public partial class MainWindow : Window
             }
             StatusLabel.Text = $"Descargando Forja {update.Version}…";
             var destination = Path.Combine(paths.Root, "updates", update.Asset.FileName);
-            await new VerifiedDownloader(updateClient).DownloadAsync(update.Asset, destination, new Progress<PreparationProgress>(p =>
+            await new VerifiedDownloader(http).DownloadAsync(update.Asset, destination, new Progress<PreparationProgress>(p =>
             {
                 if (ct.IsCancellationRequested || closing || pendingInstaller != null) return;
                 StatusLabel.Text = p.Percentage is { } percent ? $"Actualizando Forja · {percent:0}%" : p.Stage;

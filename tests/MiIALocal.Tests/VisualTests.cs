@@ -88,7 +88,7 @@ static class VisualTests
         await test("Preparación visual: los tres modelos vienen seleccionados sin aceptar licencias", () =>
         {
             var fresh = new VisualSettings();
-            assert(fresh.FullEdit && fresh.UseMiniMax && !fresh.EnhancePrompt && !fresh.IncludeAnimation, "Perfil privado inicial incorrecto.");
+            assert(fresh.FullEdit && fresh.EnhancePrompt && fresh.LargeAssistant && fresh.IncludeAnimation, "Los tres modelos no están seleccionados por defecto.");
             assert(!fresh.HiDreamLicenseAccepted && !fresh.LicenseAccepted, "Se aceptaron licencias automáticamente.");
             var previous = JsonSerializer.Deserialize<VisualSettings>("{\"EnhancePrompt\":false,\"IncludeAnimation\":false}")!;
             previous.Normalize();
@@ -138,68 +138,6 @@ static class VisualTests
             var animated = JsonSerializer.SerializeToElement(VisualWorkflows.Build(new(VisualTask.Animation, "que camine", 768, 448, 1, EnhancePrompt: true), new string('a', 32), "start.png", "The character walks slowly forward."));
             assert(animated.GetProperty("4").GetProperty("inputs").GetProperty("text").GetString()!.Contains("The character walks slowly forward."), "La animación descarta el movimiento preparado.");
             assert(!animated.TryGetProperty("31", out _), "La animación vuelve a ejecutar el asistente.");
-            return Task.CompletedTask;
-        });
-        await test("Privada AR: perfil, permisos, resolución y flujo de creación y edición H3", () =>
-        {
-            var gpu = new GpuInfo(0,"NVIDIA GeForce RTX 5080",16384,14000,"");
-            var ampere = gpu with { Name="NVIDIA GeForce RTX 3090", TotalMiB=24576 };
-            var config = new VisualSettings();
-            assert(config.H3(gpu) && config.H3(gpu with { Name="NVIDIA GeForce RTX 5070 Ti" }) && !config.H3(ampere), "Selección por placa");
-            assert(!PrivateH3.Accepted, "Consentimiento automático");
-            try { PrivateH3.RequireAccess(); throw new Exception("Falta permiso"); } catch(InvalidOperationException){}
-            try { PrivateH3.Accept(false,true); throw new Exception("Falta control de región"); } catch(InvalidOperationException){}
-            try { PrivateH3.CheckPrompt("suplantación de una persona"); throw new Exception("Falta filtro"); } catch(InvalidOperationException){}
-            assert(VisualCatalog.For(false,gpu,h3:true).SequenceEqual(PrivateH3.Assets)
-                && VisualCatalog.DownloadBytes(false,gpu,h3:true)==VisualCatalog.Runtime.Bytes+29405442393L
-                && !VisualCatalog.For(false,ampere,h3:true).Intersect(PrivateH3.Assets).Any(), "Descargas de H3");
-            var paths=new AppPaths(Path.Combine(root,"h3-private"));
-            var flags=VisualRuntime.Arguments(paths,gpu,1234,true);
-            assert(flags.Contains("2.25") && !flags.Contains("--lowvram") && !flags.Contains("--disable-dynamic-vram") && flags.Contains("127.0.0.1"), "DynamicVRAM");
-            foreach (var task in new[] {VisualTask.Image,VisualTask.Edit})
-            {
-                var req=new VisualRequest(task,"capa roja",2048,2048,42,MiniMax:true);
-                var flow=JsonSerializer.SerializeToElement(VisualWorkflows.Build(req,new string('a',32),task==VisualTask.Edit?"ref.png":null));
-                JsonElement Inputs(string n) => flow.GetProperty(n).GetProperty("inputs");
-                assert(Inputs("1").GetProperty("unet_name").GetString()==PrivateH3.Model.Asset.FileName && Inputs("2").GetProperty("clip_name").GetString()==PrivateH3.Encoder.Asset.FileName
-                    && Inputs("3").GetProperty("vae_name").GetString()==PrivateH3.Vae.Asset.FileName && Inputs("12").GetProperty("vae")[0].GetString()=="3","Modelos H3");
-                assert(Inputs("4").TryGetProperty("images.image_1",out _)==(task==VisualTask.Edit) && Inputs("4").GetProperty("prompt").GetString()!.StartsWith("<Picture 1>")==(task==VisualTask.Edit),"Edición");
-                assert(Inputs("11").GetProperty("steps").GetInt32()==6 && Inputs("11").GetProperty("cfg").GetDouble()==1 && Inputs("11").GetProperty("sampler_name").GetString()=="euler", "Sampler H3");
-            }
-            return Task.CompletedTask;
-        });
-        await test("HiDream Full: MXFP8 solo en RTX 50, pasos y formatos persistentes", () =>
-        {
-            var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16384, 14000, "");
-            var old = gpu with { Name = "NVIDIA GeForce RTX 3090", TotalMiB = 24576 };
-            assert(VisualCatalog.For(false, gpu, false, mx: true).Single() == VisualCatalog.HiDreamMx
-                && VisualCatalog.For(false, old, false, mx: true).Single() == VisualCatalog.HiDreamFull
-                && VisualCatalog.Checkpoint(gpu) == VisualCatalog.HiDreamFull, "Perfil visual incorrecto.");
-            assert(VisualCatalog.DownloadBytes(false, gpu, false, mx: true) == VisualCatalog.Runtime.Bytes + VisualCatalog.HiDreamMx.Asset.Bytes, "Se sumaron ambos generadores.");
-            for (var quality = 0; quality < 3; quality++)
-            for (var format = 0; format < 7; format++)
-            {
-                var (w, h) = VisualSizes.Canvas(format, quality);
-                var settings = new VisualSettings { Width = w, Height = h, ImageSteps = 50 };
-                settings.Normalize();
-                assert((settings.Width, settings.Height) == (w, h) && VisualSizes.Format(w,h) == format, "No se conservó el formato.");
-                if (quality == 2) assert(VisualSizes.Trained.Contains((w,h)), "Lienzo nativo fuera del entrenamiento.");
-                new VisualRequest(VisualTask.Image, "foto", w, h, 1).Validate();
-            }
-            var request = new VisualRequest(VisualTask.Edit, "azul", 1440, 2560, 42, UseMxFp8: true, ImageSteps: 50);
-            var graph = JsonSerializer.SerializeToElement(VisualWorkflows.Build(request, new string('a', 32), "ref.png"));
-            assert(graph.GetProperty("1").GetProperty("inputs").GetProperty("ckpt_name").GetString() == VisualCatalog.HiDreamMx.Asset.FileName
-                && graph.GetProperty("10").GetProperty("inputs").GetProperty("pattern").GetString() == "symmetric"
-                && graph.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 50, "No se usó el perfil elegido.");
-            var restored = JsonSerializer.SerializeToElement(VisualWorkflows.Build(request with { PreserveUnchanged = true }, new string('a', 32), "ref.png"));
-            assert(!graph.TryGetProperty("14", out _) && restored.GetProperty("14").GetProperty("class_type").GetString() == "Ideogram46Snapback"
-                && restored.GetProperty("14").GetProperty("inputs").GetProperty("reference")[0].GetString() == "21"
-                && restored.GetProperty("13").GetProperty("inputs").GetProperty("images")[0].GetString() == "14", "El retoque debe usar el encuadre de entrada y ser opcional.");
-            try { (request with { ImageSteps = 0 }).Validate(); throw new Exception("Pasos inválidos."); } catch (InvalidDataException) { }
-            var motion = new VisualRequest(VisualTask.Animation, "camina", 448, 768, 1, Frames: 121, EnhancePrompt: true);
-            var plan = JsonSerializer.SerializeToElement(VisualWorkflows.BuildPrepare(motion, "ref.png"));
-            var system = plan.GetProperty("31").GetProperty("inputs").GetProperty("system_prompt").GetString()!;
-            assert(system.Contains("vertical") && system.Contains("5 segundos"), "Gemma perdió el formato o la duración.");
             return Task.CompletedTask;
         });
         await test("HiDream Full: crear y editar conservan la receta y el encuadre", () =>
@@ -435,7 +373,7 @@ static class VisualTests
         });
         await test("Visual: catálogo completo fijado, animación opcional y sin Qwen/OpenCode", () =>
         {
-            assert(VisualCatalog.Images.Length == 3 && VisualCatalog.For(true).Length == 6 && VisualCatalog.Legacy.Length == 7, "Faltan asistente, codificadores, VAE o gestión de modelos anteriores.");
+            assert(VisualCatalog.Images.Length == 2 && VisualCatalog.For(true).Length == 6 && VisualCatalog.Legacy.Length == 7, "Faltan asistente, codificadores, VAE o gestión de modelos anteriores.");
             assert(VisualCatalog.For(false, null, true, true).Length == 2 && VisualCatalog.For(true, null, true, true).Length == 6, "El modelo Full para editar no se agrega al perfil.");
             foreach (var model in VisualCatalog.All)
             {

@@ -365,8 +365,6 @@ await Test("Actualizador: versiones, canales, paquetes y origen", () =>
         assets = new[] { new { name = $"Mi-IA-Local-{version}-Setup.exe", size = 1024, digest = digest ?? "sha256:" + new string('a', 64), browser_download_url = url ?? $"{AppUpdates.ReleasesUrl}/download/v{version}/Mi-IA-Local-{version}-Setup.exe" },
                          new { name = $"Mi-IA-Local-{version}-win-x64.zip", size = 2048, digest = "sha256:" + new string('b', 64), browser_download_url = $"{AppUpdates.ReleasesUrl}/download/v{version}/Mi-IA-Local-{version}-win-x64.zip" } }
     });
-    var privateJson = "[" + Release("0.1.10-dev").Replace("\"name\":", "\"id\":123,\"name\":") + "]";
-    Assert(AppUpdates.Select(privateJson, "0.1.5-dev", false)?.Asset.Url == AppUpdates.AssetBase + "123", "Se perdió el ID privado.");
     var releases = "[" + string.Join(',', Release("0.1.9-dev"), Release("0.1.10-dev"), Release("0.1.11-dev", draft: true)) + "]";
     Assert(AppUpdates.Select(releases, "0.1.5-dev", false)?.Version == "0.1.10-dev", "Orden numérico incorrecto o se publicó un borrador.");
     Assert(AppUpdates.Select(releases, "0.1.5-dev", true)?.Asset.FileName.EndsWith("win-x64.zip") == true, "Portable eligió Setup.");
@@ -380,20 +378,6 @@ await Test("Actualizador: versiones, canales, paquetes y origen", () =>
     Assert(AppUpdates.Select(renamed, "0.1.5-dev", true)?.Asset.FileName == "Forja-50-0.1.10-dev-Portable-win-x64.zip", "No se reconoció el portable renombrado.");
     Assert(AppUpdates.Select(releases.Replace(AppUpdates.ReleasesUrl, AppUpdates.LegacyReleasesUrl), "0.1.5-dev", false) is not null, "Se perdió la compatibilidad con paquetes anteriores.");
     return Task.CompletedTask;
-});
-await Test("Actualizador privado limita la sesión a releases y archivos de Forja", async () =>
-{
-    using var client = new HttpClient(new PrivateReleaseHandler("fixture", new Handler(request => {
-        Assert(request.Headers.Authorization?.ToString() == "Bearer fixture", "Falta sesión.");
-        if (request.RequestUri?.AbsoluteUri == AppUpdates.ApiUrl)
-            return new(HttpStatusCode.OK) { Content = new StringContent("[]") };
-        Assert(request.Headers.Accept.Any(v => v.MediaType == "application/octet-stream"), "Falta descarga binaria.");
-        return new(HttpStatusCode.OK);
-    })));
-    await AppUpdates.CheckAsync(client, "0.1.5-dev", false, default);
-    using var response = await client.GetAsync(AppUpdates.AssetBase + "42");
-    await Throws<InvalidOperationException>(() => client.GetAsync("https://example.invalid/42"));
-    await Throws<InvalidOperationException>(() => client.GetAsync(AppUpdates.AssetBase + "42?next=bad"));
 });
 await Test("Actualizador: consulta GitHub sin credenciales y maneja acceso privado", async () =>
 {

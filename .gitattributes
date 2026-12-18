@@ -4,5 +4,3 @@
 *.ico binary
 *.zip binary
 *.exe binary
-
-licenses/visual/MiniMax-H3-Image-LICENSE.txt -text
