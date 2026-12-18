@@ -7,15 +7,15 @@ namespace MiIALocal.Core;
 public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloader)
 {
     private string Marker => Path.Combine(paths.ComfyRoot, ".forja-" + VisualCatalog.Runtime.Sha256[..16]);
-    public bool IsPrepared(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false) => !RuntimeMissing && Missing(animation, gpu, assistant, fullEdit, largeAssistant).Length == 0
+    public bool IsPrepared(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false) => !RuntimeMissing && Missing(animation, gpu, assistant, fullEdit, largeAssistant, fibo).Length == 0
         && (!animation || gpu?.IsRtx3090 != true || new GgufRuntime(paths, downloader).IsPrepared);
 
     /// <summary>Models that are still missing or incomplete, so the app can say which one blocks the start.</summary>
-    public VisualModel[] Missing(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false)
+    public VisualModel[] Missing(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false)
     {
         if (!File.Exists(Marker) || !File.Exists(paths.ComfyPython) || !File.Exists(Path.Combine(paths.ComfyRoot, "ComfyUI", "main.py"))) return [];
         var missing = new List<VisualModel>();
-        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant))
+        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant, fibo))
         {
             var file = VisualCatalog.PathFor(paths, model);
             if (!File.Exists(file) || new FileInfo(file).Length != model.Asset.Bytes) missing.Add(model);
@@ -27,7 +27,7 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
     public bool RuntimeMissing => !File.Exists(Marker) || !File.Exists(paths.ComfyPython) || !File.Exists(Path.Combine(paths.ComfyRoot, "ComfyUI", "main.py"));
 
     /// <summary>Human readable state of the engine and every expected model, to diagnose a blocked start.</summary>
-    public string Report(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false)
+    public string Report(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false)
     {
         var text = new System.Text.StringBuilder();
         text.AppendLine("Forja 50 · comprobación del modo visual");
@@ -36,11 +36,11 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
         text.AppendLine("Marca del motor: " + (File.Exists(Marker) ? "presente" : "falta") + " · " + Path.GetFileName(Marker));
         text.AppendLine("Python del motor: " + (File.Exists(paths.ComfyPython) ? "presente" : "falta") + " · " + paths.ComfyPython);
         text.AppendLine("main.py: " + (File.Exists(Path.Combine(paths.ComfyRoot, "ComfyUI", "main.py")) ? "presente" : "falta"));
-        text.AppendLine("Opciones: asistente=" + assistant + " · modelo=HiDream-O1 Full FP8 (crear y editar) · asistente disponible=Gemma 4 12B INT8" + " · animación=" + animation);
+        text.AppendLine("Opciones: asistente=" + assistant + " · modelo=" + (fibo ? "Fibo 2.0 Dev INT8 + VGL + Real-ESRGAN" : "HiDream-O1 Full FP8") + " · asistente disponible=Gemma 4 12B INT8" + " · animación=" + animation);
         text.AppendLine("Placa: " + (gpu is null ? "no detectada" : gpu.Name + " · " + gpu.FreeMiB + " MiB libres"));
         if (animation && gpu?.IsRtx3090 == true)
             text.AppendLine("Cargador GGUF y dependencia aislada: " + (new GgufRuntime(paths, downloader).IsPrepared ? "listos" : "faltan; pulsá Descargar y preparar"));
-        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant))
+        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant, fibo))
         {
             var file = VisualCatalog.PathFor(paths, model);
             var exists = File.Exists(file);
@@ -48,15 +48,15 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
             var state = !exists ? "FALTA" : actual == model.Asset.Bytes ? "correcto" : "tamaño distinto";
             text.AppendLine("- " + model.Asset.Name + ": " + state + " · " + actual + " de " + model.Asset.Bytes + " bytes · " + file);
         }
-        text.AppendLine("Puede iniciar: " + (IsPrepared(animation, gpu, assistant, fullEdit, largeAssistant) ? "sí" : "no"));
+        text.AppendLine("Puede iniciar: " + (IsPrepared(animation, gpu, assistant, fullEdit, largeAssistant, fibo) ? "sí" : "no"));
         return text.ToString();
     }
 
-    public long RequiredFreeBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false)
+    public long RequiredFreeBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false)
     {
         long required = 2_000_000_000;
         if (!File.Exists(Marker)) required += 12_000_000_000 + VisualCatalog.Runtime.Bytes!.Value - VerifiedDownloader.PersistedBytes(VisualCatalog.Runtime, Path.Combine(paths.Downloads, VisualCatalog.Runtime.FileName));
-        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant))
+        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant, fibo))
         {
             var destination = VisualCatalog.PathFor(paths, model);
             if (!File.Exists(destination) || new FileInfo(destination).Length != model.Asset.Bytes)
@@ -67,9 +67,9 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
     }
     public async Task PrepareAsync(VisualSettings settings, IProgress<PreparationProgress>? progress, CancellationToken ct, GpuInfo? gpu = null)
     {
-        if (!settings.HiDreamLicenseAccepted) throw new InvalidOperationException("Revisá y aceptá las licencias de HiDream y los componentes visuales antes de descargar.");
+        if (!settings.Accepted(gpu)) throw new InvalidOperationException("Revisá y aceptá las licencias del generador y los componentes visuales antes de descargar.");
         if (settings.IncludeAnimation && !VisualCatalog.SupportsAnimation(gpu)) throw new InvalidOperationException("No se detectó una placa compatible con el perfil de animación.");
-        var required = RequiredFreeBytes(settings.IncludeAnimation, gpu, settings.EnhancePrompt, settings.FullEdit, settings.LargeAssistant);
+        var required = RequiredFreeBytes(settings.IncludeAnimation, gpu, settings.AssistantEnabled(gpu), settings.FullEdit, settings.LargeAssistant, settings.Fibo(gpu));
         if (new DriveInfo(Path.GetPathRoot(paths.Root)!).AvailableFreeSpace < required) throw new IOException($"Necesitás aproximadamente {required / 1e9:0.0} GB libres para esta preparación visual.");
         if (!File.Exists(Marker) || !File.Exists(paths.ComfyPython) || !File.Exists(Path.Combine(paths.ComfyRoot, "ComfyUI", "main.py")))
         {
@@ -90,7 +90,7 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
             }
             finally { if (Directory.Exists(staging)) DeleteStaging(staging); }
         }
-        foreach (var model in VisualCatalog.For(settings.IncludeAnimation, gpu, settings.EnhancePrompt, settings.FullEdit, settings.LargeAssistant))
+        foreach (var model in VisualCatalog.For(settings.IncludeAnimation, gpu, settings.AssistantEnabled(gpu), settings.FullEdit, settings.LargeAssistant, settings.Fibo(gpu)))
             await downloader.DownloadAsync(model.Asset, VisualCatalog.PathFor(paths, model), progress, ct);
         if (settings.IncludeAnimation && gpu?.IsRtx3090 == true) await new GgufRuntime(paths, downloader).PrepareAsync(progress, ct);
         WriteConfiguration();
@@ -99,8 +99,8 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
     {
         foreach (var source in files)
         {
-            var model = VisualCatalog.Images.SingleOrDefault(m => m.Asset.FileName.Equals(Path.GetFileName(source), StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidDataException("El archivo no pertenece al perfil HiDream Full / Gemma 4 12B fijado por Forja.");
+            var model = VisualCatalog.Images.Concat(VisualCatalog.FiboModels).SingleOrDefault(m => m.Asset.FileName.Equals(Path.GetFileName(source), StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidDataException("El archivo no pertenece al perfil Fibo / HiDream Full / Gemma 4 12B fijado por Forja.");
             progress?.Report(new("Comprobando " + model.Asset.Name));
             if (!await VerifiedDownloader.MatchesAsync(source, model.Asset, ct)) throw new InvalidDataException("El tamaño o SHA-256 de " + model.Asset.FileName + " no coincide con la versión de Forja.");
             var destination = VisualCatalog.PathFor(paths, model);
@@ -117,17 +117,17 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
     }
-    public async Task VerifyModelsAsync(bool animation, CancellationToken ct, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false)
+    public async Task VerifyModelsAsync(bool animation, CancellationToken ct, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false)
     {
-        if (!IsPrepared(animation, gpu, assistant, fullEdit, largeAssistant)) throw new InvalidOperationException("Prepará el modo visual antes de iniciar.");
-        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant))
+        if (!IsPrepared(animation, gpu, assistant, fullEdit, largeAssistant, fibo)) throw new InvalidOperationException("Prepará el modo visual antes de iniciar.");
+        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant, fibo))
             if (!await VerifiedDownloader.MatchesAsync(VisualCatalog.PathFor(paths, model), model.Asset, ct))
                 throw new InvalidDataException("Un modelo visual está incompleto o fue modificado. Prepará el modo para repararlo.");
     }
     public void WriteConfiguration()
     {
         foreach (var dir in new[] { paths.VisualInputs, paths.VisualOutputs, paths.VisualJobs, Path.Combine(paths.VisualRoot, "user"), Path.Combine(paths.VisualRoot, "temp") }) Directory.CreateDirectory(dir);
-        AppPaths.AtomicWrite(Path.Combine(paths.VisualRoot, "models.yaml"), "forja:\n  base_path: " + JsonSerializer.Serialize(paths.VisualModels) + "\n  checkpoints: checkpoints\n  diffusion_models: diffusion_models\n  text_encoders: text_encoders\n  vae: vae\n  loras: loras\n");
+        AppPaths.AtomicWrite(Path.Combine(paths.VisualRoot, "models.yaml"), "forja:\n  base_path: " + JsonSerializer.Serialize(paths.VisualModels) + "\n  checkpoints: checkpoints\n  diffusion_models: diffusion_models\n  text_encoders: text_encoders\n  vae: vae\n  loras: loras\n  upscale_models: upscale_models\n");
         var destination = Path.Combine(paths.ComfyRoot, "ComfyUI", "custom_nodes", "forja_guard", "__init__.py");
         using var resource = typeof(VisualProvisioner).Assembly.GetManifestResourceStream("MiIALocal.Core.VisualAssets.forja_guard.py") ?? throw new IOException("Falta el puente visual de Forja.");
         using var reader = new StreamReader(resource); using var animationResource = typeof(VisualProvisioner).Assembly.GetManifestResourceStream("MiIALocal.Core.VisualAssets.forja_animation.py") ?? throw new IOException("Falta el puente de animación.");

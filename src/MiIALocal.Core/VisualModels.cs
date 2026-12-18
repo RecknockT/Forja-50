@@ -6,10 +6,16 @@ public enum VisualTask { Image, Edit, Animation }
 public sealed class VisualSettings
 {
     public bool LicenseAccepted { get; set; }
+    public bool PreferHiDream { get; set; }
+    public bool FiboLicenseAccepted { get; set; }
+    public bool FiboAssistant { get; set; }
+    public bool Fibo(GpuInfo? gpu) => !PreferHiDream && VisualCatalog.SupportsFibo(gpu);
+    public bool Accepted(GpuInfo? gpu) => Fibo(gpu) ? FiboLicenseAccepted : HiDreamLicenseAccepted;
+    public bool AssistantEnabled(GpuInfo? gpu) => Fibo(gpu) ? FiboAssistant : EnhancePrompt;
     public bool HiDreamLicenseAccepted { get; set; }
     public bool EnhancePrompt { get; set; } = true;
     public bool ReviewPreparedPrompt { get; set; } = true;
-    /// <summary>Retained for old settings; the only active image model is now Full.</summary>
+    /// <summary>Retained for old settings; HiDream always uses Full.</summary>
     public bool FullEdit { get; set; } = true;
     /// <summary>Retained for old settings; the only active assistant is now Gemma 4 12B.</summary>
     public bool LargeAssistant { get; set; } = true;
@@ -69,14 +75,26 @@ public static class VisualCatalog
     public static VisualModel[] Animations => [Wan, WanLow, WanText, WanVae];
     public static VisualModel[] GgufAnimations => [WanGguf, WanGgufLow, WanLora, WanLoraLow, WanText, WanVae];
     public static VisualModel[] AnimationFor(GpuInfo? gpu) => gpu?.IsRtx3090 == true ? GgufAnimations : Animations;
-    public static VisualModel[] All => [.. Images, .. Animations, .. GgufAnimations.Except(Animations), .. Legacy, FluxVae];
+    public static bool SupportsFibo(GpuInfo? gpu) => SupportsAnimation(gpu) && gpu?.IsRtx3090 == false;
+    private static VisualModel FiboAsset(string id, string title, string file, long bytes, string sha) =>
+        new(new("visual-fibo-" + id, title, "https://huggingface.co/Comfy-Org/Fibo-2.0/resolve/4742d4bec410034142c8e65559e5f00c6f29eccb/" + file,
+            sha, Path.GetFileName(file), bytes), file.Split('/')[0]);
+    public static readonly VisualModel FiboDev = FiboAsset("dev", "BRIA Fibo 2.0 Dev INT8", "diffusion_models/fibo2_dev_int8_convrot.safetensors",
+        8408562474, "063dd397395809fd22234c6bd32932cfcb22619f4d2282bdbf1dc58c406fe325");
+    public static readonly VisualModel FiboEncoder = FiboAsset("encoder", "Qwen3-VL 4B INT8 · VGL", "text_encoders/qwen3vl_4b_int8_convrot.safetensors",
+        4858559240, "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c");
+    public static readonly VisualModel Upscaler = new(new("visual-realesrgan", "Real-ESRGAN x2plus",
+        "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth",
+        "49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb", "RealESRGAN_x2plus.pth", 67061725), "upscale_models");
+    public static VisualModel[] FiboModels => [FiboDev, FiboEncoder, FluxVae, Upscaler];
+    public static VisualModel[] All => [.. Images, .. Animations, .. GgufAnimations.Except(Animations), .. Legacy, .. FiboModels];
     // Old selection arguments remain readable for compatibility. They cannot select
     // retired models or duplicate Full; animation uses its own GPU-specific weights.
-    public static VisualModel[] For(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false) =>
-        [HiDreamFull, .. assistant ? new[] { PromptAssistant12B } : [], .. animation ? AnimationFor(gpu) : []];
+    public static VisualModel[] For(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false) =>
+        [.. fibo && SupportsFibo(gpu) ? FiboModels : new[] { HiDreamFull }, .. assistant ? new[] { PromptAssistant12B } : [], .. animation ? AnimationFor(gpu) : []];
     public static string PathFor(AppPaths paths, VisualModel model) => Path.Combine(paths.VisualModels, model.Folder, model.Asset.FileName);
-    public static long DownloadBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false) =>
-        Runtime.Bytes!.Value + For(animation, gpu, assistant, fullEdit, largeAssistant).Sum(m => m.Asset.Bytes!.Value)
+    public static long DownloadBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false) =>
+        Runtime.Bytes!.Value + For(animation, gpu, assistant, fullEdit, largeAssistant, fibo).Sum(m => m.Asset.Bytes!.Value)
         + (animation && gpu?.IsRtx3090 == true ? GgufRuntime.Assets.Sum(a => a.Bytes!.Value) : 0);
 
 }
@@ -110,7 +128,7 @@ public static class VisualSizes
     }
 }
 
-public sealed record VisualRequest(VisualTask Task, string Prompt, int Width, int Height, long Seed, int Frames = 73, int Steps = 4, bool HighPrecision = false, bool EnhancePrompt = false, bool FullEdit = false, bool LargeAssistant = false, bool AnimationSol = true, bool AnimationGguf = false)
+public sealed record VisualRequest(VisualTask Task, string Prompt, int Width, int Height, long Seed, int Frames = 73, int Steps = 4, bool HighPrecision = false, bool EnhancePrompt = false, bool FullEdit = false, bool LargeAssistant = false, bool AnimationSol = true, bool AnimationGguf = false, bool Fibo = false)
 {
     public void Validate()
     {

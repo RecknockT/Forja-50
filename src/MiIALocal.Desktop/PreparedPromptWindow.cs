@@ -20,8 +20,8 @@ internal static class PreparedPromptWindow
         body.Children.Add(new TextBlock
         {
             Text = usedReference
-                ? "El asistente amplió tu pedido analizando también la imagen de referencia. Corregí lo que no corresponda: el texto que quede acá es el que recibe HiDream."
-                : "El asistente amplió tu pedido. Corregí lo que no corresponda: el texto que quede acá es el que recibe HiDream.",
+                ? "El asistente amplió tu pedido analizando también la imagen de referencia. Corregí lo que no corresponda: Forja usará tu versión para generar la imagen."
+                : "El asistente amplió tu pedido. Corregí lo que no corresponda: Forja usará tu versión para generar la imagen.",
             TextWrapping = TextWrapping.Wrap, Margin = new(0, 10, 0, 12), Foreground = Brushes.LightGray
         });
         var box = new TextBox { Text = prepared, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 220, MaxHeight = 360, MaxLength = 12000, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };

@@ -95,6 +95,37 @@ static class VisualTests
             assert(!previous.EnhancePrompt && !previous.IncludeAnimation, "Se sobrescribió una selección explícita anterior.");
             return Task.CompletedTask;
         });
+        await test("Fibo: selección por GPU, licencias independientes, VGL y escalado exacto", () =>
+        {
+            var settings = new VisualSettings { HiDreamLicenseAccepted = true };
+            foreach (var name in new[] { "RTX 5080", "RTX 5070 Ti", "RTX 3090" })
+            {
+                var gpu = new GpuInfo(0, "NVIDIA GeForce " + name, name.Contains("3090") ? 24576 : 16384, 15000, "fixture");
+                var fibo = !gpu.IsRtx3090;
+                assert(settings.Fibo(gpu) == fibo && settings.Accepted(gpu) != fibo, "Licencias heredadas o GPU incorrecta.");
+                var files = VisualCatalog.For(false, gpu, false, fibo: true);
+                assert(fibo ? files.SequenceEqual(VisualCatalog.FiboModels) : files.Single() == VisualCatalog.HiDreamFull, "Perfil cruzado.");
+                var args = VisualRuntime.Arguments(new AppPaths(root), gpu, 8000, true);
+                assert(args.Contains("3.6") == fibo && args.Contains("--lowvram") != fibo, "Reserva de VRAM incorrecta.");
+                settings.PreferHiDream = true;
+                assert(!settings.Fibo(gpu) && settings.Accepted(gpu), "No se conserva la opción secundaria.");
+                settings.PreferHiDream = false;
+            }
+            var request = new VisualRequest(VisualTask.Edit, "Cambiá el sombrero", 2048, 2048, 1, Fibo: true);
+            var vgl = JsonSerializer.Serialize(VisualWorkflows.BuildVgl(request, request.Prompt, true));
+            assert(vgl.Contains(VisualCatalog.FiboEncoder.Asset.FileName) && !vgl.Contains("gemma"), "VGL exige Gemma.");
+            var safe = VisualWorkflows.FiboCaption("""{"edit_instruction":"Turn hat green","short_description":"invented room","background_setting":"invented room"}""", request.Prompt, true);
+            assert(!safe.Contains("invented") && safe.Contains("Turn hat green"), "Una edición inventó un fondo.");
+            var caption = VisualWorkflows.FiboCaption("invalid", request.Prompt, true);
+            using var parsed = JsonDocument.Parse(caption);
+            assert(parsed.RootElement.GetProperty("edit_instruction").GetString() == request.Prompt, "Se perdió la edición.");
+            var graph = JsonSerializer.SerializeToElement(VisualWorkflows.Build(request, new string('a', 32), "test.png", caption));
+            var inputs = graph.GetProperty("4").GetProperty("inputs");
+            assert(inputs.GetProperty("width").GetInt32() == 1024 && inputs.GetProperty("images.image_1")[0].GetString() == "20", "Tamaño o referencia incorrectos.");
+            assert(graph.GetProperty("16").GetProperty("class_type").GetString() == "ImageUpscaleWithModel", "Falta escalado.");
+            assert(!VisualWorkflows.Build(request with { Width = 1024, Height = 1024 }, new string('b', 32), "test.png", caption).ContainsKey("16"), "Se amplió dos veces.");
+            return Task.CompletedTask;
+        });
         await test("HiDream: flujo nativo, referencias reales y asistente opcional por etapas", () =>
         {
             foreach (var kind in new[] { VisualTask.Image, VisualTask.Edit })
@@ -511,8 +542,8 @@ static class VisualTests
                 File.WriteAllText(file, "model");
             }
             new StorageCleanup(paths, new()).Delete([StorageCategory.Legacy]);
-            assert(VisualCatalog.Legacy.Append(VisualCatalog.FluxVae).All(m => !File.Exists(VisualCatalog.PathFor(paths, m))), "Los modelos anteriores no se borraron.");
-            assert(VisualCatalog.Images.Concat(VisualCatalog.Animations).All(m => File.Exists(VisualCatalog.PathFor(paths, m))), "El borrado de anteriores tocó los modelos actuales.");
+            assert(VisualCatalog.Legacy.All(m => !File.Exists(VisualCatalog.PathFor(paths, m))), "Los modelos anteriores no se borraron.");
+            assert(VisualCatalog.Images.Concat(VisualCatalog.FiboModels).Concat(VisualCatalog.Animations).All(m => File.Exists(VisualCatalog.PathFor(paths, m))), "El borrado de anteriores tocó los modelos actuales.");
             return Task.CompletedTask;
         });
         await test("Visual: contrato HTTP, autenticación y resultado de trabajo sin GPU", async () =>

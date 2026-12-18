@@ -72,7 +72,7 @@ public partial class MainWindow : Window
             ?? voices.First(v => v.Id == "pocket-spanish-Assistant");
         UpdateVoiceUiState();
         visualPane = new(paths, () => settings, http, () => hardware?.SelectedGpu, RunOperationAsync,
-            message => StatusLabel.Text = message, () => UpdateConfigurationSummary(), p =>
+            message => StatusLabel.Text = message, () => { UpdateConfigurationSummary(); if (IsLoaded) RefreshControls(); }, p =>
             { if (closing) return; StatusLabel.Text = p.Stage.Split(" · hasta", StringSplitOptions.None)[0]; Progress.IsIndeterminate = p.Percentage is null; if (p.Percentage is { } percent) Progress.Value = percent; DetailLabel.Text = p.Stage.StartsWith("Generando") ? "Tu creación se está procesando en este equipo." : p.TransferDetails; });
         VisualContainer.Children.Add(visualPane);
         LicenseCheck.IsChecked = settings.LicenseAccepted;
@@ -442,7 +442,7 @@ public partial class MainWindow : Window
                 throw new InvalidDataException("El selector de proyecto debe estar únicamente en OpenCode.");
             WorkspaceChoice.SelectedIndex = 1; RefreshControls();
             if (settings.Mode != AppMode.Visual || VisualContainer.Visibility != Visibility.Visible || WelcomePane.Visibility == Visibility.Visible || ProgrammingOptions.Visibility != Visibility.Collapsed
-                || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains("HiDream")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
+                || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains(VisualCatalog.SupportsFibo(hardware?.SelectedGpu) && !settings.Visual.PreferHiDream ? "Fibo" : "HiDream")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
             if (StartButton.IsEnabled || ((SolidColorBrush)StartButton.Background).Color != Color.FromRgb(48, 49, 53)) throw new Exception("Iniciar IA se destaca o habilita con modelos pendientes.");
             busy = true; RefreshControls();
             if (CancelButton.Visibility != Visibility.Visible || WelcomePane.IsAncestorOf(CancelButton) || !Equals(CancelButton.Content, "Cancelar")) throw new Exception("La cancelación no es accesible desde el encabezado visual.");

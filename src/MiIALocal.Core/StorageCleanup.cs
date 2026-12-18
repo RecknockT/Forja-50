@@ -17,8 +17,8 @@ public sealed class StorageCleanup(AppPaths paths, AppSettings settings)
         var modelEntries = new List<StorageEntry>(); var partials = new List<string>();
         var managedModels = new[] { ReleaseProfile.Model, ReleaseProfile.NinferModel, InklingProfile.Model, InklingProfile.Draft, BasaltProfile.Model, QwenPlannerProfile.Model, QwenPlannerProfile.Embeddings }.Select(a => (Asset: a, Directory: paths.ModelDirectoryPath(settings), Category: StorageCategory.Models))
             .Concat(QwenPlannerProfile.PreviousWeights.Select(a => (Asset: a, Directory: paths.ModelDirectoryPath(settings), Category: StorageCategory.Legacy)))
-            .Concat(VisualCatalog.Images.Concat(VisualCatalog.Animations).Concat(VisualCatalog.GgufAnimations.Except(VisualCatalog.Animations)).Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.VisualModels)))
-            .Concat(VisualCatalog.Legacy.Append(VisualCatalog.FluxVae).Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.Legacy)));
+            .Concat(VisualCatalog.Images.Concat(VisualCatalog.FiboModels).Concat(VisualCatalog.Animations).Concat(VisualCatalog.GgufAnimations.Except(VisualCatalog.Animations)).Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.VisualModels)))
+            .Concat(VisualCatalog.Legacy.Select(m => (Asset: m.Asset, Directory: Path.GetDirectoryName(VisualCatalog.PathFor(paths, m))!, Category: StorageCategory.Legacy)));
         foreach (var (asset, modelDirectory, category) in managedModels)
         {
             ct.ThrowIfCancellationRequested();

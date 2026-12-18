@@ -1,6 +1,6 @@
 namespace MiIALocal.Core;
 
-public static class VisualWorkflows
+public static partial class VisualWorkflows
 {
     public static Dictionary<string, object> Build(VisualRequest r, string prefix, string? reference = null, string? preparedPrompt = null, string? referenceTitle = null)
     {
@@ -13,6 +13,8 @@ public static class VisualWorkflows
         object[] Link(string id, int slot = 0) => [id, slot];
         var animation = r.Task == VisualTask.Animation;
         if (reference is not null) Node("20", "LoadImage", ("image", reference));
+        if (!animation && r.Fibo)
+            return BuildFibo(r, prefix, reference, preparedPrompt ?? FiboCaption(null, r.Prompt, reference is not null));
         if (!animation)
         {
             Node("1", "CheckpointLoaderSimple", ("ckpt_name", VisualCatalog.HiDreamFull.Asset.FileName));
