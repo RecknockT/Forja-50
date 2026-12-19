@@ -40,7 +40,7 @@ public static partial class VisualWorkflows
             Node("28", "LTXVAudioVAEDecode", ("samples", Link("27", 1)), ("audio_vae", Link("30")));
         }
         else if (!animation && r.Fibo)
-            return BuildFibo(r, prefix, reference, preparedPrompt ?? FiboCaption(null, r.Prompt, reference is not null));
+            return BuildFibo(r, prefix, reference, preparedPrompt ?? FiboCaption(null, r.Prompt, reference is not null, VisualPrompts.IsPhotoConversion(r)));
         else if (!animation)
         {
             Node("1", "CheckpointLoaderSimple", ("ckpt_name", VisualCatalog.HiDreamFull.Asset.FileName));
@@ -194,13 +194,14 @@ public static partial class VisualWorkflows
     private static string SystemPrompt(VisualRequest r, bool hasReference) => r.Task switch
     {
         VisualTask.Animation => VisualPrompts.Animation,
+        VisualTask.Edit when VisualPrompts.IsPhotoConversion(r) => VisualPrompts.PhotoEdit,
         VisualTask.Edit => VisualPrompts.Edit,
         _ => hasReference ? VisualPrompts.NewScene : VisualPrompts.Create
     };
 
     private static string Instruction(VisualRequest r, bool hasReference) => r.Task == VisualTask.Image && hasReference
         ? "Create a new scene featuring the subject from the reference image. Preserve their identity and characteristic appearance. Scene request: " + r.Prompt
-        : r.Prompt;
+        : VisualPrompts.IsPhotoConversion(r) ? VisualPrompts.PhotoDirection + " " + r.Prompt : r.Prompt;
 
     private static void Validate(VisualRequest r, string? prefix, string? reference)
     {

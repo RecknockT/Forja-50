@@ -293,9 +293,9 @@ public sealed class ComfyClient
         {
             var description = preparedPrompt ?? request.Prompt;
             if (!string.IsNullOrWhiteSpace(referenceTitle)) description += "\nReference: " + referenceTitle;
-            var vgl = VisualWorkflows.BuildVgl(request, description, reference is not null);
+            var vgl = VisualWorkflows.BuildVgl(request, description, reference);
             var response = await RunAsync(vgl, progress, ct, useSocket, "Preparando VGL con Qwen3-VL local");
-            preparedPrompt = VisualWorkflows.FiboCaption(ReadPreparedPrompt(response), description, reference is not null);
+            preparedPrompt = VisualWorkflows.FiboCaption(ReadPreparedPrompt(response), description, reference is not null, VisualPrompts.IsPhotoConversion(request));
         }
         var graph = VisualWorkflows.Build(request, id, reference, preparedPrompt, referenceTitle);
         var result = await RunAsync(graph, progress, ct, useSocket, "Generando; la primera carga puede tardar varios minutos",

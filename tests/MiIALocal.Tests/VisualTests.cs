@@ -100,6 +100,33 @@ static class VisualTests
             assert(!previous.EnhancePrompt && !previous.IncludeAnimation, "Se sobrescribió una selección explícita anterior.");
             return Task.CompletedTask;
         });
+        await test("Editar: convertir en persona real usa la referencia y conserva rasgos en la descripción", () =>
+        {
+            var request = new VisualRequest(VisualTask.Edit, "Hacela una persona real. Mantené la bufanda.", 2048, 2048, 12, Fibo: true);
+            foreach (var text in new[] { request.Prompt, "Hacelo un hombre real", "Que no parezca anime, hacela una persona real", "Humanizala", "Que parezca una persona real", "Pasá este personaje de anime a una foto realista", "Pasá este personaje de anime a una persona real", "Hacela como si fuera una mujer real", "Versión live action", "Turn her into a real person" })
+                assert(VisualPrompts.IsPhotoConversion(request with { Prompt = text }), "Conversión no detectada: " + text);
+            foreach (var text in new[] { "Cambiá solo la bufanda", "No la conviertas en una persona real", "Pasá esta persona real a anime", "Poné el texto «persona real»", "Un fondo realista", "Conservala como anime", "No la hagas una persona real", "Cambiá la ropa sin convertirla en una persona real", "Hacé solo el fondo más realista", "Hacelo realista, es un auto" })
+                assert(!VisualPrompts.IsPhotoConversion(request with { Prompt = text }), "Cambio de estilo no solicitado: " + text);
+            assert(!VisualPrompts.IsPhotoConversion(request with { Task = VisualTask.Animation }), "Se alteró la animación.");
+            var vgl = JsonSerializer.SerializeToElement(VisualWorkflows.BuildVgl(request, request.Prompt, "ref.png"));
+            assert(vgl.GetProperty("20").GetProperty("inputs").GetProperty("image").GetString() == "ref.png"
+                && vgl.GetProperty("31").GetProperty("inputs").GetProperty("image")[0].GetString() == "22", "Qwen no recibe el personaje.");
+            var raw = """{"edit_instruction":"Keep the scarf.","short_description":"Red scarf and blue eyes."}""";
+            var caption = VisualWorkflows.FiboCaption(raw, request.Prompt, true, photo: true);
+            var graph = JsonSerializer.SerializeToElement(VisualWorkflows.Build(request, new string('b', 32), "ref.png", caption));
+            var inputs = graph.GetProperty("4").GetProperty("inputs");
+            using var decoded = JsonDocument.Parse(inputs.GetProperty("prompt").GetString()!);
+            assert(decoded.RootElement.GetProperty("structured_caption").GetProperty("short_description").GetString()!.Contains("blue eyes")
+                && decoded.RootElement.GetProperty("edit_instruction").GetString()!.Contains("Keep the scarf.")
+                && inputs.GetProperty("negative_prompt").GetString()!.Contains("cel shading")
+                && inputs.GetProperty("images.image_1")[0].GetString() == "20", "Se perdió la transformación o la referencia.");
+            var plain = request with { Prompt = "Cambiá solo el color de la bufanda." };
+            assert(!VisualWorkflows.BuildVgl(plain, plain.Prompt, "ref.png").ContainsKey("20"), "Se alteró una edición puntual.");
+            var hi = request with { Fibo = false };
+            assert(JsonSerializer.Serialize(VisualWorkflows.Build(hi, new string('a', 32), "ref.png")).Contains("live-action photograph"), "HiDream sin asistente perdió el pedido.");
+            assert(JsonSerializer.Serialize(VisualWorkflows.BuildPrepare(hi with { EnhancePrompt = true }, "ref.png")).Contains("live-action photograph"), "Gemma no recibió la transformación.");
+            return Task.CompletedTask;
+        });
         await test("Fibo: selección por GPU, licencias independientes, VGL y escalado exacto", () =>
         {
             var settings = new VisualSettings { HiDreamLicenseAccepted = true };
@@ -117,7 +144,7 @@ static class VisualTests
                 settings.PreferHiDream = false;
             }
             var request = new VisualRequest(VisualTask.Edit, "Cambiá el sombrero", 2048, 2048, 1, Fibo: true);
-            var vgl = JsonSerializer.Serialize(VisualWorkflows.BuildVgl(request, request.Prompt, true));
+            var vgl = JsonSerializer.Serialize(VisualWorkflows.BuildVgl(request, request.Prompt, "test.png"));
             assert(vgl.Contains(VisualCatalog.FiboEncoder.Asset.FileName) && !vgl.Contains("gemma"), "VGL exige Gemma.");
             var safe = VisualWorkflows.FiboCaption("""{"edit_instruction":"Turn hat green","short_description":"invented room","background_setting":"invented room"}""", request.Prompt, true);
             assert(!safe.Contains("invented") && safe.Contains("Turn hat green"), "Una edición inventó un fondo.");

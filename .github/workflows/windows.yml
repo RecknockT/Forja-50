@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
-            0.4.58 · Arranque de respaldo para el modo visual
+            0.4.59 · Conversión de personajes a fotografía
 
-            - Si ComfyUI con DynamicVRAM falla o no responde en 3 minutos, Forja cierra ese proceso y vuelve a intentar una vez sin DynamicVRAM. El respaldo tiene hasta 5 minutos y se puede cancelar.
-            - Fibo y LTX reutilizan el respaldo durante la sesión. Wan, HiDream y el perfil de la RTX 3090 conservan su inicio habitual.
-            - Comprobación de modelos con avance en GB, velocidad y tiempo restante. Registros separados para los dos intentos.
+            - En Editar, adjuntá una imagen y pedí la transformación en la descripción. Por ejemplo, «Hacé que este personaje de anime parezca una persona real. Conservá el peinado y la ropa».
+            - Con Fibo, Qwen3-VL analiza una vista previa local para describir rasgos, ropa, expresión y accesorios. Fibo recibe la imagen original.
+            - HiDream también recibe instrucciones específicas para esta conversión. La calidad visual final con personajes de anime sigue pendiente de evaluación.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
