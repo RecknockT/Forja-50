@@ -680,6 +680,64 @@ static class VisualTests
             try { await new ComfyClient(http, new("http://127.0.0.1:12345/"), "fixture", () => false).PreparePromptAsync(request, null, null, default, false); throw new Exception("No se detectó el cierre del proceso."); }
             catch (IOException ex) { assert(ex.Message.Contains("se cerró"), "Falta el diagnóstico de cierre del motor."); }
         });
+        await test("Visual: respaldo único, cierre previo y reutilización durante la sesión", async () =>
+        {
+            var steps = new List<string>();
+            Task Start(bool fallback, TimeSpan timeout)
+            {
+                steps.Add((fallback ? "respaldo" : "normal") + timeout.TotalMinutes);
+                if (!fallback) throw new IOException("Motor cerrado");
+                return Task.CompletedTask;
+            }
+            Task Stop() { steps.Add("cerrar"); return Task.CompletedTask; }
+            var used = await VisualRuntime.StartWithFallbackAsync(true, false, Start, Stop, default);
+            assert(used && steps.SequenceEqual(new[] { "normal3", "cerrar", "respaldo5" }), "Orden o duración de reintento incorrectos.");
+            steps.Clear();
+            used = await VisualRuntime.StartWithFallbackAsync(true, true, Start, Stop, default);
+            assert(used && steps.SequenceEqual(new[] { "respaldo8" }), "Se volvió a intentar DynamicVRAM en la sesión.");
+            steps.Clear();
+            try { await VisualRuntime.StartWithFallbackAsync(false, false, Start, Stop, default); throw new Exception("Se repitió un perfil sin DynamicVRAM."); }
+            catch (IOException) { assert(steps.SequenceEqual(new[] { "normal8" }), "Intento extra en un perfil estático."); }
+            used = await VisualRuntime.StartWithFallbackAsync(true, false, (backup, _) =>
+            {
+                assert(!backup, "Se forzó el respaldo en un inicio correcto.");
+                return Task.CompletedTask;
+            }, () => throw new Exception("Se cerró un motor sano."), default);
+            assert(!used, "Se anunció respaldo sin haber fallado.");
+        });
+        await test("Visual: cancelación y fallo doble no relanzan el motor", async () =>
+        {
+            int attempts = 0;
+            Task Fail(bool backup, TimeSpan timeout) { attempts++; throw new IOException("Inicio fallido"); }
+            using var cancel = new CancellationTokenSource();
+            try
+            {
+                await VisualRuntime.StartWithFallbackAsync(true, false, Fail, () => { cancel.Cancel(); return Task.CompletedTask; }, cancel.Token);
+                throw new Exception("Se ignoró la cancelación.");
+            }
+            catch (OperationCanceledException) { assert(attempts == 1, "Se inició un respaldo tras cancelar."); }
+            attempts = 0;
+            try
+            {
+                await VisualRuntime.StartWithFallbackAsync(true, false, Fail, () => Task.CompletedTask, default);
+                throw new Exception("Se ocultó un fallo doble.");
+            }
+            catch (IOException ex) { assert(attempts == 2 && ex.InnerException is AggregateException { InnerExceptions.Count: 2 }, "No se conservaron ambos errores."); }
+        });
+        await test("Visual: respaldo de Fibo y LTX mantiene aislamiento y reserva por modelo", () =>
+        {
+            var paths = new AppPaths(Path.Combine(root, "visual-fallback"));
+            foreach (var name in new[] { "RTX 5070 Ti", "RTX 5080", "RTX 3090" })
+            foreach (var ltx in new[] { true, false })
+            {
+                var gpu = new GpuInfo(0, "NVIDIA GeForce " + name, name.Contains("3090") ? 24576 : 16384, 15000, "fixture");
+                var args = VisualRuntime.Arguments(paths, gpu, 8000, !ltx, ltx, fallback: true);
+                assert(args.Count(x => x == "--disable-dynamic-vram") == 1 && args.Contains("--lowvram") && args.Contains("--disable-pinned-memory"), "Respaldo inválido.");
+                assert(args.Contains("--offline") && args.Contains("127.0.0.1") && args.Contains("forja_guard"), "Se perdió el aislamiento.");
+                assert(args[Array.IndexOf(args, "--reserve-vram") + 1] == (gpu.IsRtx3090 ? "2" : ltx ? "5.5" : "3.6"), "Reserva incorrecta.");
+            }
+            return Task.CompletedTask;
+        });
         await test("Visual: progreso acumulado, cancelación y modelos alterados", async () =>
         {
             var paths = new AppPaths(Path.Combine(root, "visual-check"));

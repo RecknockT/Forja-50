@@ -95,7 +95,7 @@ public sealed class VisualPane : UserControl
     public bool IsPreparing => preparing;
     public bool IsPrepared => provisioner.IsPrepared(false, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan);
     private bool AllSelectedPrepared => provisioner.IsPrepared(settings().Visual.IncludeAnimation, gpu(), Assistant, fibo: Fibo, preferWan: settings().Visual.PreferWan);
-    public string Summary => $"Imágenes y animación · independiente\nComfyUI {VisualCatalog.ComfyVersion}\nCrear y editar: {(Fibo ? "Fibo 2.0 Dev INT8 · VGL automático\nReal-ESRGAN ×2 · 50 pasos · CFG 5" : "HiDream-O1 Full · FP8\n40 pasos · CFG 5 · DPM++ 2M SDE\nSuavizado de costuras activado")}\nGemma 4 12B INT8: {(Assistant ? (settings().Visual.ReviewPreparedPrompt ? "activado, con revisión previa" : "activado, por etapas") : "desactivado")}\n{(settings().Visual.IncludeAnimation ? Ltx ? "LTX-2.5 · NVFP4 · 960 nativo · 8 pasos · audio\n" : gpu()?.IsRtx3090 == true ? "Wan 2.2 A14B · GGUF Q4_K_S · LightX2V · 4 pasos\n" : $"Wan 2.2 A14B · NVFP4 · 4 pasos · {(settings().Visual.AnimationSol ? "Sol experimental" : "Normal")}\n" : "Animaciones: descarga opcional\n")}1 trabajo a la vez\nAsistente y generador se cargan por turnos\nApoyo en RAM según memoria libre\nSolo conexión local protegida\nPerfil unificado: prueba física pendiente";
+    public string Summary => $"Imágenes y animación · independiente\nComfyUI {VisualCatalog.ComfyVersion}\n{(runtime.IsReady && runtime.UsingFallback ? "Respaldo sin DynamicVRAM\n" : "")}Crear y editar: {(Fibo ? "Fibo 2.0 Dev INT8 · VGL automático\nReal-ESRGAN ×2 · 50 pasos · CFG 5" : "HiDream-O1 Full · FP8\n40 pasos · CFG 5 · DPM++ 2M SDE\nSuavizado de costuras activado")}\nGemma 4 12B INT8: {(Assistant ? (settings().Visual.ReviewPreparedPrompt ? "activado, con revisión previa" : "activado, por etapas") : "desactivado")}\n{(settings().Visual.IncludeAnimation ? Ltx ? "LTX-2.5 · NVFP4 · 960 nativo · 8 pasos · audio\n" : gpu()?.IsRtx3090 == true ? "Wan 2.2 A14B · GGUF Q4_K_S · LightX2V · 4 pasos\n" : $"Wan 2.2 A14B · NVFP4 · 4 pasos · {(settings().Visual.AnimationSol ? "Sol experimental" : "Normal")}\n" : "Animaciones: descarga opcional\n")}1 trabajo a la vez\nAsistente y generador se cargan por turnos\nApoyo en RAM según memoria libre\nSolo conexión local protegida\nPerfil unificado: prueba física pendiente";
 
 
     public VisualPane(AppPaths paths, Func<AppSettings> settings, HttpClient http, Func<GpuInfo?> gpu,
@@ -372,7 +372,7 @@ public sealed class VisualPane : UserControl
         var detected = gpu() ?? throw new InvalidOperationException("No se detectó una placa compatible.");
         if (detected.FreeMiB < 11000) throw new InvalidOperationException("El modo visual necesita al menos 11 GB libres para intentar iniciar. Cerrá otras aplicaciones que usen la GPU.");
         loading = true; Refresh(); progress(new("Comprobando modelos visuales…"));
-        try { await runtime.StartAsync(settings().Visual, detected, ct, new Progress<PreparationProgress>(progress)); status("Modo visual listo. Escribí una descripción o elegí una referencia."); }
+        try { await runtime.StartAsync(settings().Visual, detected, ct, new Progress<PreparationProgress>(progress)); status(runtime.UsingFallback ? "Modo visual listo con respaldo sin DynamicVRAM." : "Modo visual listo. Escribí una descripción o elegí una referencia."); }
         finally { loading = false; Refresh(); }
     }
     public async Task StopAsync() { await runtime.StopAsync(); Refresh(); }

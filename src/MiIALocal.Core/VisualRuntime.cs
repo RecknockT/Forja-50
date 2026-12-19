@@ -11,30 +11,91 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
     private OwnedProcess? worker;
     private ComfyClient? client;
     private GpuInfo? activeGpu;
-    private bool promptAssistant, fibo, dynamicProfile, ltxProfile, ltxSelected, ltxAccepted;
+    private bool promptAssistant, fibo, fiboProfile, ltxProfile, ltxSelected, ltxAccepted;
     private readonly SemaphoreSlim gate = new(1, 1);
     public bool IsReady => worker is { HasExited: false } && client is not null;
+    public bool UsingFallback { get; private set; }
     public bool HasProcess => worker is not null;
-    public static string[] Arguments(AppPaths paths, GpuInfo gpu, int port, bool fibo = false, bool ltx = false) =>
+    public static string[] Arguments(AppPaths paths, GpuInfo gpu, int port, bool fibo = false, bool ltx = false, bool fallback = false) =>
     ["-s", Path.Combine(paths.ComfyRoot, "ComfyUI", "main.py"), "--windows-standalone-build", "--disable-auto-launch",
      "--listen", "127.0.0.1", "--port", port.ToString(), "--cuda-device", gpu.Index.ToString(),
      "--extra-model-paths-config", Path.Combine(paths.VisualRoot, "models.yaml"), "--output-directory", paths.VisualOutputs,
      "--input-directory", paths.VisualInputs, "--user-directory", Path.Combine(paths.VisualRoot, "user"),
      "--disable-all-custom-nodes", "--whitelist-custom-nodes", "forja_guard", "ComfyUI-GGUF",
      "--offline", "--disable-assets", "--cache-none",
+     .. fallback && (ltx || fibo) && VisualCatalog.SupportsLtx(gpu)
+         ? new[] { "--disable-dynamic-vram", "--disable-pinned-memory", "--lowvram" } : Array.Empty<string>(),
      .. ltx && VisualCatalog.SupportsLtx(gpu) ? new[] { "--reserve-vram", "5.5", "--preview-method", "none" }
          : fibo && VisualCatalog.SupportsFibo(gpu) ? new[] { "--reserve-vram", "3.6" }
          : new[] { "--disable-pinned-memory", "--disable-dynamic-vram", "--lowvram", "--reserve-vram", gpu.IsRtx3090 ? "2" : "1.5" }];
 
-    private async Task StartWorkerAsync(GpuInfo gpu, bool dynamicVram, CancellationToken ct, bool ltx = false, IProgress<PreparationProgress>? progress = null)
+    private async Task StartWorkerAsync(GpuInfo gpu, bool useFibo, CancellationToken ct, bool ltx = false, IProgress<PreparationProgress>? progress = null)
     {
+        var dynamicVram = (ltx && VisualCatalog.SupportsLtx(gpu)) || (useFibo && VisualCatalog.SupportsFibo(gpu));
+        var run = Path.Combine(paths.Logs, "visual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+        string? failure = null;
+        var fallback = await StartWithFallbackAsync(dynamicVram, UsingFallback, async (backup, timeout) =>
+        {
+            var logBase = run + (backup ? "-respaldo" : "");
+            try
+            {
+                await StartAttemptAsync(gpu, useFibo, ltx, backup, timeout, logBase, progress, ct);
+            }
+            catch (Exception ex) when (ex is TimeoutException or IOException or HttpRequestException or JsonException)
+            {
+                failure = ex.Message;
+                throw new IOException($"No se pudo iniciar ComfyUI. {ex.Message} Registro: {Path.GetFileName(logBase)}.err.log", ex);
+            }
+        }, async () =>
+        {
+            await StopWorkerAsync();
+            // Wait for the log pumps to close before recording why this attempt ended.
+            try { await File.AppendAllTextAsync(run + ".err.log", $"[Forja] {failure}{Environment.NewLine}", ct); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* Logging must not prevent recovery. */ }
+        }, ct);
+        // Keep the requested model profile separate from the memory policy. Reuse
+        // a working fallback across Fibo/LTX switches until the next manual start.
+        UsingFallback |= fallback;
+        fiboProfile = useFibo;
+        ltxProfile = ltx;
+    }
+
+    internal static async Task<bool> StartWithFallbackAsync(bool dynamicVram, bool previousFallback,
+        Func<bool, TimeSpan, Task> start, Func<Task> stop, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var retry = dynamicVram && !previousFallback;
+        try
+        {
+            await start(dynamicVram && previousFallback, TimeSpan.FromMinutes(retry ? 3 : 8));
+            return dynamicVram && previousFallback;
+        }
+        catch (IOException first) when (retry && !ct.IsCancellationRequested)
+        {
+            await stop();
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await start(true, TimeSpan.FromMinutes(5));
+                return true;
+            }
+            catch (IOException second)
+            {
+                throw new IOException($"También falló el respaldo sin DynamicVRAM. {second.Message}",
+                    new AggregateException(first, second));
+            }
+        }
+    }
+
+    private async Task StartAttemptAsync(GpuInfo gpu, bool useFibo, bool ltx, bool fallback, TimeSpan timeout,
+        string logBase, IProgress<PreparationProgress>? progress, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         var port = RuntimeSupervisor.FreePort(); var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        var logBase = Path.Combine(paths.Logs, "visual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-        var logName = Path.GetFileName(logBase) + ".err.log";
-        progress?.Report(new("Iniciando ComfyUI…"));
-        worker = OwnedProcess.Start(paths.ComfyPython, Arguments(paths, gpu, port, dynamicVram, ltx), paths.ComfyRoot, logBase,
+        var stage = fallback ? "Iniciando ComfyUI de respaldo sin DynamicVRAM" : "Iniciando ComfyUI";
+        progress?.Report(new(stage + "…"));
+        worker = OwnedProcess.Start(paths.ComfyPython, Arguments(paths, gpu, port, useFibo, ltx, fallback), paths.ComfyRoot, logBase,
             new Dictionary<string, string> { ["FORJA_VISUAL_TOKEN"] = token, ["PYTHONUTF8"] = "1", ["PYTHONNOUSERSITE"] = "1", ["HF_HUB_OFFLINE"] = "1", ["TRANSFORMERS_OFFLINE"] = "1" });
-        var timeout = TimeSpan.FromMinutes(8);
         int lastSecond = -1;
         int? lastStatus = null;
         try
@@ -42,24 +103,24 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
             await worker.WaitForReadyAsync(http, new($"http://127.0.0.1:{port}/forja/health"), "Bearer " + token, timeout, ct, (elapsed, code) =>
             {
                 if (code is 401 or 403 or 404)
-                    throw new IOException($"ComfyUI respondió HTTP {code} al comprobar el puente local. Revisá {logName} en Diagnóstico.");
+                    throw new IOException($"ComfyUI respondió HTTP {code} al comprobar el puente local.");
                 lastStatus = code;
                 if ((int)elapsed.TotalSeconds == lastSecond) return;
                 lastSecond = (int)elapsed.TotalSeconds;
-                progress?.Report(new($"Iniciando ComfyUI · {elapsed:mm\\:ss} de {timeout:mm\\:ss}"));
+                progress?.Report(new($"{stage} · {elapsed:mm\\:ss} de {timeout:mm\\:ss}"));
             });
         }
         catch (TimeoutException ex)
         {
             var reason = lastStatus is int code ? $"Última respuesta HTTP {code}." : "Sin respuesta del servidor local.";
-            throw new TimeoutException($"ComfyUI no inició en {timeout.TotalMinutes:0} minutos. {reason} Revisá {logName} en Diagnóstico.", ex);
+            throw new TimeoutException($"ComfyUI no inició en {timeout.TotalMinutes:0} minutos. {reason}", ex);
         }
-        client = new(http, new($"http://127.0.0.1:{port}/"), token, () => worker is { HasExited: false },
+        var candidate = new ComfyClient(http, new($"http://127.0.0.1:{port}/"), token, () => worker is { HasExited: false },
             async cancel => (await HardwareDetector.ReadMemoryAsync(gpu.Index, cancel)).FreeMiB);
-        using var health = await client.GetAsync("forja/health", ct);
+        using var health = await candidate.GetAsync("forja/health", ct);
         if (!health.RootElement.TryGetProperty("forja", out var guard) || !guard.GetBoolean()) throw new IOException("El motor visual no confirmó su aislamiento.");
-        dynamicProfile = dynamicVram;
-        ltxProfile = ltx;
+        ct.ThrowIfCancellationRequested();
+        client = candidate;
     }
 
     public async Task StartAsync(VisualSettings settings, GpuInfo gpu, CancellationToken ct, IProgress<PreparationProgress>? progress = null)
@@ -71,6 +132,7 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
             if (IsReady) return;
             await StopWorkerAsync();
             var provisioner = new VisualProvisioner(paths, new VerifiedDownloader(http));
+            UsingFallback = false;
             fibo = settings.Fibo(gpu);
             ltxSelected = settings.Ltx(gpu);
             ltxAccepted = settings.LtxLicenseAccepted;
@@ -133,11 +195,11 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
             if (request.Task == VisualTask.Animation)
                 await new VisualProvisioner(paths, new VerifiedDownloader(http)).VerifyModelsAsync(true, ct, activeGpu, promptAssistant, true, true, fibo, preferWan: !request.Ltx, progress: progress, animationOnly: true);
             // Wan needs its original low-VRAM launch flags even if Fibo is selected.
-            var useDynamic = fibo && request.Task != VisualTask.Animation;
-            if (useDynamic != dynamicProfile || request.Ltx != ltxProfile)
+            var useFibo = fibo && request.Task != VisualTask.Animation;
+            if (useFibo != fiboProfile || request.Ltx != ltxProfile)
             {
                 await StopWorkerAsync();
-                await StartWorkerAsync(activeGpu!, useDynamic, ct, request.Ltx, progress);
+                await StartWorkerAsync(activeGpu!, useFibo, ct, request.Ltx, progress);
             }
             var input = prepared?.StagedReference ?? StageReference(reference);
             job = new() { Request = request, Reference = input, OnlineReference = onlineReference, Status = "Generando" }; store.Save(job);
