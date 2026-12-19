@@ -6,6 +6,14 @@ namespace MiIALocal.Core;
 
 public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloader)
 {
+    static VisualProvisioner()
+    {
+        // The SHA-256-pinned ComfyUI 0.49.0 archive declares LZMA2 property 0x23
+        // (3 << 28 bytes). SharpCompress defaults to 64 MiB. Configure once
+        // before the first extraction, retaining a finite bound on history.
+        SharpCompress.Common.DictionarySizeLimits.Lzma2 = 768L * 1024 * 1024;
+    }
+
     private string Marker => Path.Combine(paths.ComfyRoot, ".forja-" + VisualCatalog.Runtime.Sha256[..16]);
     public bool IsPrepared(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false, bool preferWan = false) => !RuntimeMissing && Missing(animation, gpu, assistant, fullEdit, largeAssistant, fibo, preferWan).Length == 0
         && (!animation || gpu?.IsRtx3090 != true || new GgufRuntime(paths, downloader).IsPrepared);
