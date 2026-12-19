@@ -20,6 +20,9 @@ public sealed class VisualSettings
     /// <summary>Retained for old settings; the only active assistant is now Gemma 4 12B.</summary>
     public bool LargeAssistant { get; set; } = true;
     public bool IncludeAnimation { get; set; } = true;
+    public bool PreferWan { get; set; }
+    public bool LtxLicenseAccepted { get; set; }
+    public bool Ltx(GpuInfo? gpu) => !PreferWan && VisualCatalog.SupportsLtx(gpu);
     public bool AnimationHighDetail { get; set; }
     public bool AnimationSol { get; set; } = true;
     public bool WebReferencesEnabled { get; set; } = true;
@@ -74,7 +77,20 @@ public static class VisualCatalog
     public static bool SupportsAnimation(GpuInfo? gpu) => gpu is not null && (gpu.IsRtx3090 || gpu.Name.Contains("5080") || gpu.Name.Contains("5070 Ti"));
     public static VisualModel[] Animations => [Wan, WanLow, WanText, WanVae];
     public static VisualModel[] GgufAnimations => [WanGguf, WanGgufLow, WanLora, WanLoraLow, WanText, WanVae];
-    public static VisualModel[] AnimationFor(GpuInfo? gpu) => gpu?.IsRtx3090 == true ? GgufAnimations : Animations;
+    private static VisualModel LtxFile(string id, string title, string path, long bytes, string sha) =>
+        new(new("visual-ltx25-" + id, title, $"https://huggingface.co/DmitryDB/LTX-2.5-ComfyUI-Quants/resolve/a7136f485a7a469cbcc4fbacc067cf880766d754/{path}", sha, Path.GetFileName(path), bytes), path.Split('/')[0]);
+    public static readonly VisualModel LtxTransformer = LtxFile("transformer", "LTX-2.5 · Distilled 22B NVFP4",
+        "diffusion_models/ltx-2.5-22b-distilled-transformer-nvfp4.safetensors", 13572563959, "a7362a59f295a73fd79cdf16bd9120a7f1d47e69fc3de4dcd9662a4f8413e91e");
+    public static readonly VisualModel LtxText = LtxFile("text", "LTX-2.5 · Gemma 4 12B NVFP4",
+        "text_encoders/gemma4-12b-with-proj-ltx-2.5-nvfp4.safetensors", 11197310236, "63a34c47ec4ec1972faf289e9e2d58845f0b6ffb96d564761386d2c2887bf6d1");
+    public static readonly VisualModel LtxVideo = LtxFile("video", "LTX-2.5 · VAE de video",
+        "vae/ltx-2.5-video-vae-bf16.safetensors", 1472223346, "847e14ca7f3355debca0cea4eaa24ac0fbcdf0061da054ac89ca638a869ddba3");
+    public static readonly VisualModel LtxAudio = LtxFile("audio", "LTX-2.5 · VAE de audio",
+        "vae/ltx-2.5-audio-vae-bf16.safetensors", 364866540, "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5");
+    public static VisualModel[] LtxModels => [LtxTransformer, LtxText, LtxVideo, LtxAudio];
+    public static bool SupportsLtx(GpuInfo? gpu) => SupportsAnimation(gpu) && gpu?.IsRtx3090 == false;
+    public static VisualModel[] AnimationFor(GpuInfo? gpu, bool preferWan = false) =>
+        gpu?.IsRtx3090 == true ? GgufAnimations : !preferWan && SupportsLtx(gpu) ? LtxModels : Animations;
     public static bool SupportsFibo(GpuInfo? gpu) => SupportsAnimation(gpu) && gpu?.IsRtx3090 == false;
     private static VisualModel FiboAsset(string id, string title, string file, long bytes, string sha) =>
         new(new("visual-fibo-" + id, title, "https://huggingface.co/Comfy-Org/Fibo-2.0/resolve/4742d4bec410034142c8e65559e5f00c6f29eccb/" + file,
@@ -87,14 +103,14 @@ public static class VisualCatalog
         "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth",
         "49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb", "RealESRGAN_x2plus.pth", 67061725), "upscale_models");
     public static VisualModel[] FiboModels => [FiboDev, FiboEncoder, FluxVae, Upscaler];
-    public static VisualModel[] All => [.. Images, .. Animations, .. GgufAnimations.Except(Animations), .. Legacy, .. FiboModels];
+    public static VisualModel[] All => [.. Images, .. Animations, .. GgufAnimations.Except(Animations), .. Legacy, .. FiboModels, .. LtxModels];
     // Old selection arguments remain readable for compatibility. They cannot select
     // retired models or duplicate Full; animation uses its own GPU-specific weights.
-    public static VisualModel[] For(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false) =>
-        [.. fibo && SupportsFibo(gpu) ? FiboModels : new[] { HiDreamFull }, .. assistant ? new[] { PromptAssistant12B } : [], .. animation ? AnimationFor(gpu) : []];
+    public static VisualModel[] For(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false, bool preferWan = false) =>
+        [.. fibo && SupportsFibo(gpu) ? FiboModels : new[] { HiDreamFull }, .. assistant ? new[] { PromptAssistant12B } : [], .. animation ? AnimationFor(gpu, preferWan) : []];
     public static string PathFor(AppPaths paths, VisualModel model) => Path.Combine(paths.VisualModels, model.Folder, model.Asset.FileName);
-    public static long DownloadBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false) =>
-        Runtime.Bytes!.Value + For(animation, gpu, assistant, fullEdit, largeAssistant, fibo).Sum(m => m.Asset.Bytes!.Value)
+    public static long DownloadBytes(bool animation, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false, bool preferWan = false) =>
+        Runtime.Bytes!.Value + For(animation, gpu, assistant, fullEdit, largeAssistant, fibo, preferWan).Sum(m => m.Asset.Bytes!.Value)
         + (animation && gpu?.IsRtx3090 == true ? GgufRuntime.Assets.Sum(a => a.Bytes!.Value) : 0);
 
 }
@@ -128,12 +144,18 @@ public static class VisualSizes
     }
 }
 
-public sealed record VisualRequest(VisualTask Task, string Prompt, int Width, int Height, long Seed, int Frames = 73, int Steps = 4, bool HighPrecision = false, bool EnhancePrompt = false, bool FullEdit = false, bool LargeAssistant = false, bool AnimationSol = true, bool AnimationGguf = false, bool Fibo = false)
+public sealed record VisualRequest(VisualTask Task, string Prompt, int Width, int Height, long Seed, int Frames = 73, int Steps = 4, bool HighPrecision = false, bool EnhancePrompt = false, bool FullEdit = false, bool LargeAssistant = false, bool AnimationSol = true, bool AnimationGguf = false, bool Fibo = false, bool Ltx = false)
 {
     public void Validate()
     {
         if (!Enum.IsDefined(Task) || string.IsNullOrWhiteSpace(Prompt) || Prompt.Length > 6000) throw new InvalidDataException("Escribí una descripción de hasta 6000 caracteres.");
-        if (Task == VisualTask.Animation)
+        if (Ltx)
+        {
+            if (Task != VisualTask.Animation || AnimationGguf || Steps != 8 || Frames is not (73 or 121)
+                || Width is < 256 or > 1280 || Height is < 256 or > 1280 || Width % 32 != 0 || Height % 32 != 0 || Width * Height > 960 * 960)
+                throw new InvalidDataException("Perfil LTX-2.5 inválido. Usá 8 pasos, 73 o 121 cuadros y hasta 960 × 960 píxeles en múltiplos de 32.");
+        }
+        else if (Task == VisualTask.Animation)
         {
             if (Width < 256 || Height < 256 || Width > 832 || Height > 832 || Width % 16 != 0 || Height % 16 != 0)
                 throw new InvalidDataException("La resolución de animación supera el perfil o no es múltiplo de 16.");

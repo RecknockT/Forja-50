@@ -11,30 +11,33 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
     private OwnedProcess? worker;
     private ComfyClient? client;
     private GpuInfo? activeGpu;
-    private bool promptAssistant, fibo, dynamicProfile;
+    private bool promptAssistant, fibo, dynamicProfile, ltxProfile, ltxSelected, ltxAccepted;
     private readonly SemaphoreSlim gate = new(1, 1);
     public bool IsReady => worker is { HasExited: false } && client is not null;
     public bool HasProcess => worker is not null;
-    public static string[] Arguments(AppPaths paths, GpuInfo gpu, int port, bool fibo = false) =>
+    public static string[] Arguments(AppPaths paths, GpuInfo gpu, int port, bool fibo = false, bool ltx = false) =>
     ["-s", Path.Combine(paths.ComfyRoot, "ComfyUI", "main.py"), "--windows-standalone-build", "--disable-auto-launch",
      "--listen", "127.0.0.1", "--port", port.ToString(), "--cuda-device", gpu.Index.ToString(),
      "--extra-model-paths-config", Path.Combine(paths.VisualRoot, "models.yaml"), "--output-directory", paths.VisualOutputs,
      "--input-directory", paths.VisualInputs, "--user-directory", Path.Combine(paths.VisualRoot, "user"),
      "--disable-all-custom-nodes", "--whitelist-custom-nodes", "forja_guard", "ComfyUI-GGUF",
      "--offline", "--disable-assets", "--cache-none",
-     .. fibo && VisualCatalog.SupportsFibo(gpu) ? new[] { "--reserve-vram", "3.6" }
+     .. ltx && VisualCatalog.SupportsLtx(gpu) ? new[] { "--reserve-vram", "5.5", "--preview-method", "none" }
+         : fibo && VisualCatalog.SupportsFibo(gpu) ? new[] { "--reserve-vram", "3.6" }
          : new[] { "--disable-pinned-memory", "--disable-dynamic-vram", "--lowvram", "--reserve-vram", gpu.IsRtx3090 ? "2" : "1.5" }];
 
-    private async Task StartWorkerAsync(GpuInfo gpu, bool dynamicVram, CancellationToken ct)
+    private async Task StartWorkerAsync(GpuInfo gpu, bool dynamicVram, CancellationToken ct, bool ltx = false)
     {
         var port = RuntimeSupervisor.FreePort(); var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        worker = OwnedProcess.Start(paths.ComfyPython, Arguments(paths, gpu, port, dynamicVram), paths.ComfyRoot, Path.Combine(paths.Logs, "visual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")),
+        worker = OwnedProcess.Start(paths.ComfyPython, Arguments(paths, gpu, port, dynamicVram, ltx), paths.ComfyRoot, Path.Combine(paths.Logs, "visual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")),
             new Dictionary<string, string> { ["FORJA_VISUAL_TOKEN"] = token, ["PYTHONUTF8"] = "1", ["PYTHONNOUSERSITE"] = "1", ["HF_HUB_OFFLINE"] = "1", ["TRANSFORMERS_OFFLINE"] = "1" });
         await worker.WaitForReadyAsync(http, new($"http://127.0.0.1:{port}/forja/health"), "Bearer " + token, TimeSpan.FromMinutes(3), ct);
-        client = new(http, new($"http://127.0.0.1:{port}/"), token, () => worker is { HasExited: false });
+        client = new(http, new($"http://127.0.0.1:{port}/"), token, () => worker is { HasExited: false },
+            async cancel => (await HardwareDetector.ReadMemoryAsync(gpu.Index, cancel)).FreeMiB);
         using var health = await client.GetAsync("forja/health", ct);
         if (!health.RootElement.TryGetProperty("forja", out var guard) || !guard.GetBoolean()) throw new IOException("El motor visual no confirmó su aislamiento.");
         dynamicProfile = dynamicVram;
+        ltxProfile = ltx;
     }
 
     public async Task StartAsync(VisualSettings settings, GpuInfo gpu, CancellationToken ct)
@@ -47,6 +50,8 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
             await StopWorkerAsync();
             var provisioner = new VisualProvisioner(paths, new VerifiedDownloader(http));
             fibo = settings.Fibo(gpu);
+            ltxSelected = settings.Ltx(gpu);
+            ltxAccepted = settings.LtxLicenseAccepted;
             if (!settings.Accepted(gpu)) throw new InvalidOperationException("Revisá y aceptá las licencias del generador en Modelos y descargas.");
             await provisioner.VerifyModelsAsync(false, ct, gpu, settings.AssistantEnabled(gpu), settings.FullEdit, settings.LargeAssistant, fibo); activeGpu = gpu; promptAssistant = settings.AssistantEnabled(gpu); provisioner.WriteConfiguration();
             await StartWorkerAsync(gpu, fibo, ct);
@@ -98,14 +103,16 @@ public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDispo
             if (!IsReady || client is null) throw new InvalidOperationException("Iniciá primero la IA del modo visual.");
             if (prepared is not null && !request.EnhancePrompt) prepared = null;
             if (request.Task == VisualTask.Animation && request.AnimationGguf != (activeGpu?.IsRtx3090 == true)) throw new InvalidOperationException("El perfil de animación no coincide con la placa. Volvé a iniciar la IA.");
+            if (request.Task == VisualTask.Animation && (request.Ltx != ltxSelected || request.Ltx && !ltxAccepted))
+                throw new InvalidOperationException("Revisá el modelo de animación y su licencia antes de iniciar la IA.");
             if (request.Task == VisualTask.Animation)
-                await new VisualProvisioner(paths, new VerifiedDownloader(http)).VerifyModelsAsync(true, ct, activeGpu, promptAssistant, true, true, fibo);
+                await new VisualProvisioner(paths, new VerifiedDownloader(http)).VerifyModelsAsync(true, ct, activeGpu, promptAssistant, true, true, fibo, preferWan: !request.Ltx);
             // Wan needs its original low-VRAM launch flags even if Fibo is selected.
             var useDynamic = fibo && request.Task != VisualTask.Animation;
-            if (useDynamic != dynamicProfile)
+            if (useDynamic != dynamicProfile || request.Ltx != ltxProfile)
             {
                 await StopWorkerAsync();
-                await StartWorkerAsync(activeGpu!, useDynamic, ct);
+                await StartWorkerAsync(activeGpu!, useDynamic, ct, request.Ltx);
             }
             var input = prepared?.StagedReference ?? StageReference(reference);
             job = new() { Request = request, Reference = input, OnlineReference = onlineReference, Status = "Generando" }; store.Save(job);
@@ -149,10 +156,11 @@ public sealed class ComfyClient
     private readonly Uri endpoint;
     private readonly string token;
     private readonly Func<bool>? workerAlive;
-    public ComfyClient(HttpClient http, Uri endpoint, string token, Func<bool>? workerAlive = null)
+    private readonly Func<CancellationToken, Task<long>>? freeVram;
+    public ComfyClient(HttpClient http, Uri endpoint, string token, Func<bool>? workerAlive = null, Func<CancellationToken, Task<long>>? freeVram = null)
     {
         if (endpoint.Scheme != "http" || endpoint.Host != "127.0.0.1" || endpoint.AbsolutePath != "/" || !string.IsNullOrEmpty(endpoint.UserInfo)) throw new ArgumentException("El motor visual debe ser local.");
-        this.http = http; this.endpoint = endpoint; this.token = token; this.workerAlive = workerAlive;
+        this.http = http; this.endpoint = endpoint; this.token = token; this.workerAlive = workerAlive; this.freeVram = freeVram;
     }
     public async Task<JsonDocument> GetAsync(string route, CancellationToken ct)
     {
@@ -203,12 +211,13 @@ public sealed class ComfyClient
             preparedPrompt = VisualWorkflows.FiboCaption(ReadPreparedPrompt(response), description, reference is not null);
         }
         var graph = VisualWorkflows.Build(request, id, reference, preparedPrompt, referenceTitle);
-        var result = await RunAsync(graph, progress, ct, useSocket, "Generando; la primera carga puede tardar varios minutos");
+        var result = await RunAsync(graph, progress, ct, useSocket, "Generando; la primera carga puede tardar varios minutos",
+            monitorAnimation: request.Task == VisualTask.Animation && !request.AnimationGguf);
         LastPreparedPrompt = request.Task == VisualTask.Animation ? preparedPrompt : ReadPreparedPrompt(result) ?? preparedPrompt;
         if (request.Task != VisualTask.Animation && LastPreparedPrompt is null) throw new IOException("El generador terminó sin registrar la descripción utilizada. Revisá Diagnóstico.");
         return ReadFiles(result, outputRoot, id);
     }
-    private async Task<JsonElement> RunAsync(Dictionary<string, object> graph, IProgress<PreparationProgress>? progress, CancellationToken ct, bool useSocket, string submitted)
+    private async Task<JsonElement> RunAsync(Dictionary<string, object> graph, IProgress<PreparationProgress>? progress, CancellationToken ct, bool useSocket, string submitted, bool monitorAnimation = false)
     {
         // Check the installed node contract before accepting a potentially long generation.
         using var schema = await GetAsync("object_info", ct);
@@ -251,6 +260,9 @@ public sealed class ComfyClient
                     if (status.TryGetProperty("status_str", out var state) && state.GetString() == "error") throw new IOException(DescribeFailure(status));
                     if (status.TryGetProperty("completed", out var completed) && completed.GetBoolean()) return result.Clone();
                 }
+                // Leave headroom above 500 MiB for other applications between history polls.
+                if (monitorAnimation && freeVram is not null && await freeVram(ct) < 768)
+                    throw new IOException("Se detuvo la animación porque quedan menos de 768 MiB de VRAM libres. Cerrá otras aplicaciones que usen la GPU y volvé a iniciar la IA.");
                 await Task.Delay(1000, ct);
             }
         }

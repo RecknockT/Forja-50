@@ -32,16 +32,20 @@ public sealed class VisualPane : UserControl
     private bool syncing;
     private bool Fibo => settings().Visual.Fibo(gpu());
     private bool Assistant => settings().Visual.AssistantEnabled(gpu());
+    private bool Ltx => settings().Visual.Ltx(gpu());
+    private bool UsesLtx => Ltx && settings().Visual.IncludeAnimation;
+    private readonly ComboBox animationModel = new() { ItemsSource = new[] { "LTX-2.5 · NVFP4 · principal RTX 50", "Wan 2.2 A14B · NVFP4" } };
     private bool Accepted
     {
-        get => settings().Visual.Accepted(gpu());
+        get => settings().Visual.Accepted(gpu()) && (!UsesLtx || settings().Visual.LtxLicenseAccepted);
         set
         {
+            if (UsesLtx) settings().Visual.LtxLicenseAccepted = value;
             if (Fibo) settings().Visual.FiboLicenseAccepted = value;
             else settings().Visual.HiDreamLicenseAccepted = value;
         }
     }
-    private readonly CheckBox animation = new() { Content = "Wan 14B · animaciones y GIF (perfil automático por GPU)" };
+    private readonly CheckBox animation = new() { Content = "Incluir animaciones MP4 y GIF" };
     private readonly CheckBox license = new() { Content = "Revisé y acepto las licencias del modo visual" };
     private readonly CheckBox enhancePrompt = new() { Content = "Gemma 4 12B · asistente visual (12,1 GB)" };
     private readonly CheckBox reviewPreparedPrompt = new() { Content = "Revisar y editar la descripción preparada antes de generar", FontSize = 12 };
@@ -89,9 +93,9 @@ public sealed class VisualPane : UserControl
     public bool IsReady => runtime.IsReady;
     public bool IsActive => runtime.HasProcess;
     public bool IsPreparing => preparing;
-    public bool IsPrepared => provisioner.IsPrepared(false, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo);
-    private bool AllSelectedPrepared => provisioner.IsPrepared(settings().Visual.IncludeAnimation, gpu(), Assistant, fibo: Fibo);
-    public string Summary => $"Imágenes y animación · independiente\nComfyUI {VisualCatalog.ComfyVersion}\nCrear y editar: {(Fibo ? "Fibo 2.0 Dev INT8 · VGL automático\nReal-ESRGAN ×2 · 50 pasos · CFG 5" : "HiDream-O1 Full · FP8\n40 pasos · CFG 5 · DPM++ 2M SDE\nSuavizado de costuras activado")}\nGemma 4 12B INT8: {(Assistant ? (settings().Visual.ReviewPreparedPrompt ? "activado, con revisión previa" : "activado, por etapas") : "desactivado")}\n{(settings().Visual.IncludeAnimation ? gpu()?.IsRtx3090 == true ? "Wan 2.2 A14B · GGUF Q4_K_S · LightX2V · 4 pasos\n" : $"Wan 2.2 A14B · NVFP4 · 4 pasos · {(settings().Visual.AnimationSol ? "Sol experimental" : "Normal")}\n" : "Animaciones: descarga opcional\n")}1 trabajo a la vez\nAsistente y generador se cargan por turnos\nApoyo en RAM según memoria libre\nSolo conexión local protegida\nPerfil unificado: prueba física pendiente";
+    public bool IsPrepared => provisioner.IsPrepared(false, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan);
+    private bool AllSelectedPrepared => provisioner.IsPrepared(settings().Visual.IncludeAnimation, gpu(), Assistant, fibo: Fibo, preferWan: settings().Visual.PreferWan);
+    public string Summary => $"Imágenes y animación · independiente\nComfyUI {VisualCatalog.ComfyVersion}\nCrear y editar: {(Fibo ? "Fibo 2.0 Dev INT8 · VGL automático\nReal-ESRGAN ×2 · 50 pasos · CFG 5" : "HiDream-O1 Full · FP8\n40 pasos · CFG 5 · DPM++ 2M SDE\nSuavizado de costuras activado")}\nGemma 4 12B INT8: {(Assistant ? (settings().Visual.ReviewPreparedPrompt ? "activado, con revisión previa" : "activado, por etapas") : "desactivado")}\n{(settings().Visual.IncludeAnimation ? Ltx ? "LTX-2.5 · NVFP4 · 960 nativo · 8 pasos · audio\n" : gpu()?.IsRtx3090 == true ? "Wan 2.2 A14B · GGUF Q4_K_S · LightX2V · 4 pasos\n" : $"Wan 2.2 A14B · NVFP4 · 4 pasos · {(settings().Visual.AnimationSol ? "Sol experimental" : "Normal")}\n" : "Animaciones: descarga opcional\n")}1 trabajo a la vez\nAsistente y generador se cargan por turnos\nApoyo en RAM según memoria libre\nSolo conexión local protegida\nPerfil unificado: prueba física pendiente";
 
 
     public VisualPane(AppPaths paths, Func<AppSettings> settings, HttpClient http, Func<GpuInfo?> gpu,
@@ -110,12 +114,19 @@ public sealed class VisualPane : UserControl
         preparation.Children.Add(imageModel); imageModel.Margin = new(0, 0, 0, 10);
         preparation.Children.Add(enhancePrompt); enhancePrompt.Margin = new(0, 0, 0, 10);
         preparation.Children.Add(animation); animation.Margin = new(0, 0, 0, 12);
+        preparation.Children.Add(animationModel); animationModel.Margin = new(0, 0, 0, 10);
+        animationModel.SelectionChanged += (_, _) =>
+        {
+            if (syncing || IsActive || animationModel.SelectedIndex < 0 || !VisualCatalog.SupportsLtx(gpu())) return;
+            settings().Visual.PreferWan = animationModel.SelectedIndex == 1;
+            Save(); UpdatePackage(); Refresh();
+        };
         preparation.Children.Add(modelHint);
         imageModel.SelectionChanged += (_, _) =>
         {
             if (syncing || IsActive || imageModel.SelectedIndex < 0 || !VisualCatalog.SupportsFibo(gpu())) return;
             settings().Visual.PreferHiDream = imageModel.SelectedIndex == 1;
-            Save(); Refresh();
+            Save(); UpdatePackage(); Refresh();
         };
         details.Children.Add(importModels);
         var licenses = new Button { Content = "Leer licencias", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 10) };
@@ -127,7 +138,7 @@ public sealed class VisualPane : UserControl
             {
                 Directory.CreateDirectory(paths.Logs);
                 var file = Path.Combine(paths.Logs, "comprobacion-visual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
-                File.WriteAllText(file, provisioner.Report(settings().Visual.IncludeAnimation, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo));
+                File.WriteAllText(file, provisioner.Report(settings().Visual.IncludeAnimation, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan));
                 status(StartProblem is { Length: > 0 } reason ? reason : "Todo listo para iniciar.");
                 OpenPath(file);
             }
@@ -208,7 +219,7 @@ public sealed class VisualPane : UserControl
             if (picker.ShowDialog(Window.GetWindow(this)) != true) return;
             await run(async ct => { await provisioner.ImportModelsAsync(picker.FileNames, new Progress<PreparationProgress>(progress), ct); status("Archivos importados y verificados. Pulsá Descargar y preparar para completar el motor y los componentes faltantes."); }); Refresh();
         };
-        task.SelectionChanged += (_, _) => { Refresh(); if (task.SelectedIndex == 2 && !provisioner.IsPrepared(true, gpu(), Assistant, false, settings().Visual.LargeAssistant, Fibo)) status("Para animar, detené la IA, abrí Modelos y descargas y marcá la descarga de Wan. Después pulsá Descargar y preparar."); };
+        task.SelectionChanged += (_, _) => { Refresh(); if (task.SelectedIndex == 2 && !provisioner.IsPrepared(true, gpu(), Assistant, false, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan)) status("Para animar, detené la IA, abrí Modelos y descargas y marcá Incluir animaciones y elegí el modelo. Después pulsá Descargar y preparar."); };
         prepare.Click += async (_, _) =>
         {
             if (!available || !compatible) return;
@@ -265,20 +276,26 @@ public sealed class VisualPane : UserControl
     private string MissingDescription(bool selected = false)
     {
         if (provisioner.RuntimeMissing) return "Falta el motor visual ComfyUI (2,0 GB comprimidos). Pulsá Descargar y preparar.";
-        var missing = provisioner.Missing(selected && settings().Visual.IncludeAnimation, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo);
+        var missing = provisioner.Missing(selected && settings().Visual.IncludeAnimation, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan);
         if (missing.Length == 0) return selected && !AllSelectedPrepared ? "Falta preparar los componentes de animación. Pulsá Descargar y preparar." : "Modelos listos. Pulsá Iniciar IA arriba a la derecha.";
         var detail = string.Join(" · ", missing.Select(m => m.Asset.Name + " (" + (m.Asset.Bytes!.Value / 1e9).ToString("0.0") + " GB)"));
         var hint = " Pulsá Descargar y preparar; lo descargado se reutiliza. Podés desactivar el asistente si preferís usar tu descripción directamente.";
         return "Falta descargar: " + detail + "." + hint;
     }
-    private void UpdatePackage() => package.Text = $"Descarga completa: {VisualCatalog.DownloadBytes(settings().Visual.IncludeAnimation, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo) / 1e9:0.0} GB (motor y modelos; lo descargado se reutiliza).\nUbicación: {paths.VisualModels}\nCreaciones: {paths.VisualOutputs}";
+    private void UpdatePackage() => package.Text = $"Descarga completa: {VisualCatalog.DownloadBytes(settings().Visual.IncludeAnimation, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan) / 1e9:0.0} GB (motor y modelos; lo descargado se reutiliza).\nUbicación: {paths.VisualModels}\nCreaciones: {paths.VisualOutputs}";
     private (int Width, int Height) AnimationCanvas() => size.SelectedIndex == 0 && referencePixels is { } frame
-        ? VisualAnimation.ForReference(frame.Width, frame.Height, settings().Visual.AnimationHighDetail)
-        : VisualAnimation.Dimensions(Math.Max(0, size.SelectedIndex - 1), settings().Visual.AnimationHighDetail);
+        ? VisualAnimation.ForReference(frame.Width, frame.Height, settings().Visual.AnimationHighDetail, Ltx)
+        : VisualAnimation.Dimensions(Math.Max(0, size.SelectedIndex - 1), settings().Visual.AnimationHighDetail, Ltx);
     private void Refresh()
     {
         syncing = true;
         imageModel.SelectedIndex = Fibo ? 0 : 1;
+        animationModel.SelectedIndex = Ltx ? 0 : 1;
+        animationModel.Visibility = VisualCatalog.SupportsLtx(gpu()) ? Visibility.Visible : Visibility.Collapsed;
+        animationModel.IsEnabled = available && !IsActive && !preparing;
+        license.Content = UsesLtx
+            ? new TextBlock { Text = "Acepto las licencias visuales y la de LTX-2.x, incluidas la sección 4 y las restricciones del anexo A.", TextWrapping = TextWrapping.Wrap }
+            : "Revisé y acepto las licencias de los modelos seleccionados y del motor";
         syncing = false;
         imageModel.IsEnabled = VisualCatalog.SupportsFibo(gpu()) && available && !IsActive && !preparing;
         license.IsChecked = Accepted;
@@ -290,7 +307,7 @@ public sealed class VisualPane : UserControl
         var prepared = IsPrepared;
         ApplyPreparationState(AllSelectedPrepared);
         generate.IsEnabled = available && compatible && IsReady && (task.SelectedIndex != 1 || reference is not null)
-            && (task.SelectedIndex != 2 || reference is not null && VisualCatalog.SupportsAnimation(gpu()) && provisioner.IsPrepared(true, gpu(), Assistant, false, settings().Visual.LargeAssistant, Fibo));
+            && (task.SelectedIndex != 2 || reference is not null && (!Ltx || settings().Visual.LtxLicenseAccepted) && VisualCatalog.SupportsAnimation(gpu()) && provisioner.IsPrepared(true, gpu(), Assistant, false, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan));
         prompt.IsEnabled = example.IsEnabled = available; task.IsEnabled = available;
         for (var index = 0; index < taskTabs.Length; index++) { taskTabs[index].IsEnabled = available; taskTabs[index].Background = new SolidColorBrush(index == task.SelectedIndex ? Color.FromRgb(8, 127, 112) : Color.FromRgb(38, 55, 67)); }
         license.IsEnabled = available && !IsActive; animation.IsEnabled = available && !IsActive && VisualCatalog.SupportsAnimation(gpu());
@@ -300,7 +317,7 @@ public sealed class VisualPane : UserControl
         attach.IsEnabled = clear.IsEnabled = gallery.IsEnabled = useIdentity.IsEnabled = available;
         imageQuality.IsEnabled = available && task.SelectedIndex != 2; imageQuality.Visibility = task.SelectedIndex == 2 ? Visibility.Collapsed : Visibility.Visible;
         size.IsEnabled = available; duration.IsEnabled = available && task.SelectedIndex == 2;
-        seed.IsEnabled = available; animationMode.IsEnabled = available && gpu()?.IsRtx3090 != true; animationMode.Visibility = task.SelectedIndex == 2 && gpu()?.IsRtx3090 != true ? Visibility.Visible : Visibility.Collapsed;
+        seed.IsEnabled = available; animationMode.IsEnabled = available && gpu()?.IsRtx3090 != true; animationMode.Visibility = task.SelectedIndex == 2 && !Ltx && gpu()?.IsRtx3090 != true ? Visibility.Visible : Visibility.Collapsed;
         webReferences.Content = Assistant ? "Buscar referencias en Wikipedia con Gemma" : "Buscar referencias en Wikipedia";
         webReferences.IsEnabled = available && task.SelectedIndex == 0;
         webReferences.Visibility = onlineOptions.Visibility = task.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -311,20 +328,21 @@ public sealed class VisualPane : UserControl
             size.ItemsSource = animationFormats ? new[] { "Automático · proporciones de la imagen", "Cuadrada", "Horizontal", "Vertical" } : new[] { "Cuadrada · 1024 × 1024", "Horizontal · 1024 × 768", "Vertical · 768 × 1024" };
             size.SelectedIndex = animationFormats ? 0 : Math.Clamp(format - 1, 0, 2);
         }
-        animationQuality.Visibility = task.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed; animationQuality.IsEnabled = available;
+        animationQuality.Visibility = task.SelectedIndex == 2 && !Ltx ? Visibility.Visible : Visibility.Collapsed; animationQuality.IsEnabled = available;
         animationHint.Visibility = task.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-        animationHint.Text = reference is null ? "Wan 14B necesita una imagen inicial. Elegí una de tu PC o creala primero en Crear imagen. Forja elige NVFP4 para RTX 50 y GGUF para RTX 3090." : "Automático adapta el lienzo a las proporciones de tu imagen. Los formatos fijos recortan los bordes para llenar el cuadro, sin franjas repetidas. Describí el movimiento y la cámara. Más detalle y 5 segundos requieren más memoria; compará también NVFP4 normal si Sol cambia detalles.";
+        animationHint.Text = Ltx ? "LTX-2.5 · 8 pasos · 24 fps. Usá Cuadrada para 960 × 960 nativo o Automático para adaptar el formato. El MP4 incluye audio. Para ahorrar memoria elegí 3 segundos."
+            : reference is null ? "Wan 14B necesita una imagen inicial. Elegí una de tu PC o creala primero en Crear imagen. Forja elige NVFP4 para RTX 50 y GGUF para RTX 3090." : "Automático adapta el lienzo a las proporciones de tu imagen. Los formatos fijos recortan los bordes para llenar el cuadro, sin franjas repetidas. Describí el movimiento y la cámara. Más detalle y 5 segundos requieren más memoria; compará también NVFP4 normal si Sol cambia detalles.";
         if (task.SelectedIndex == 2 && reference is not null) { var canvas = AnimationCanvas(); animationHint.Text = $"Salida: {canvas.Width} × {canvas.Height} · {(duration.SelectedIndex == 1 ? 5 : 3)} segundos. " + animationHint.Text; }
         duration.Visibility = task.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         open.IsEnabled = export.IsEnabled = resultFile is not null && File.Exists(resultFile);
         generate.Content = task.SelectedIndex switch { 1 => "Aplicar cambio", 2 => "Crear animación", _ => "Crear imagen" };
-        taskHelp.Text = task.SelectedIndex switch { 1 => "Elegí una imagen y contá qué detalle querés cambiar. El resultado conserva su encuadre, en una resolución entrenada.", 2 => "Elegí una imagen y describí su movimiento. Wan 14B · 4 pasos. En RTX 50 podés cambiar Normal / Sol en Más opciones; RTX 3090 usa GGUF.", _ => "Describí la escena que imaginás." };
+        taskHelp.Text = task.SelectedIndex switch { 1 => "Elegí una imagen y contá qué detalle querés cambiar. El resultado conserva su encuadre, en una resolución entrenada.", 2 when Ltx => "Elegí una imagen y describí el movimiento y los sonidos de la escena.", 2 => "Elegí una imagen y describí su movimiento. Wan 14B · 4 pasos. En RTX 50 podés cambiar Normal / Sol en Más opciones; RTX 3090 usa GGUF.", _ => "Describí la escena que imaginás." };
         referenceActions.Visibility = Visibility.Visible;
         useIdentity.Visibility = task.SelectedIndex == 0 && reference is not null ? Visibility.Visible : Visibility.Collapsed;
         clear.Visibility = reference is null ? Visibility.Collapsed : Visibility.Visible;
         referenceLabel.Visibility = reference is not null || task.SelectedIndex != 0 ? Visibility.Visible : Visibility.Collapsed;
         referenceLabel.Text = reference is null ? "Elegí una imagen para usarla como punto de partida." : task.SelectedIndex == 0 ? "Imagen disponible. Marcá la opción de referencia para usar su personaje en una escena nueva." : IsOwnedExistingResult(reference) ? "Imagen seleccionada de tus creaciones. Escribí qué querés cambiar." : "Imagen seleccionada: " + Path.GetFileName(reference);
-        creationHint.Text = generating ? "Creando… Podés cancelar desde el botón de arriba." : !prepared ? "Descargá los modelos en Modelos y descargas para empezar." : !IsReady ? "Pulsá Iniciar IA arriba a la derecha para crear." : task.SelectedIndex == 1 && reference is null ? "Primero elegí la imagen que querés editar." : task.SelectedIndex == 2 && !VisualCatalog.SupportsAnimation(gpu()) ? "No se detectó una placa compatible con animación." : task.SelectedIndex == 2 && reference is null ? "Elegí una imagen inicial para animar." : task.SelectedIndex == 2 && !provisioner.IsPrepared(true, gpu(), Assistant, false, settings().Visual.LargeAssistant, Fibo) ? "Agregá el modelo de animación en Modelos y descargas." : "";
+        creationHint.Text = generating ? "Creando… Podés cancelar desde el botón de arriba." : !prepared ? "Descargá los modelos en Modelos y descargas para empezar." : !IsReady ? "Pulsá Iniciar IA arriba a la derecha para crear." : task.SelectedIndex == 1 && reference is null ? "Primero elegí la imagen que querés editar." : task.SelectedIndex == 2 && !VisualCatalog.SupportsAnimation(gpu()) ? "No se detectó una placa compatible con animación." : task.SelectedIndex == 2 && reference is null ? "Elegí una imagen inicial para animar." : task.SelectedIndex == 2 && !provisioner.IsPrepared(true, gpu(), Assistant, false, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan) ? "Agregá el modelo de animación en Modelos y descargas." : "";
         creationHint.Visibility = string.IsNullOrEmpty(creationHint.Text) ? Visibility.Collapsed : Visibility.Visible;
     }
     private void ApplyPreparationState(bool selectedPrepared)
@@ -338,7 +356,7 @@ public sealed class VisualPane : UserControl
         downloads.Header = complete ? "Modelos y descargas · todo listo" : selectedPrepared ? "Modelos y descargas · aceptar licencias" : "Modelos y descargas";
         setupStatus.Text = preparing ? "Descargando. Podés pausar desde el botón de arriba y continuar después."
             : loading ? "Iniciando la IA…"
-            : !Accepted ? "Revisá las licencias y marcá Revisé y acepto para continuar."
+            : !Accepted ? "Revisá las licencias y marcá la casilla de aceptación para continuar."
             : selectedPrepared ? "Todo listo. Pulsá Iniciar IA arriba a la derecha."
             : "Listo para descargar. Pulsá Descargar y preparar.";
         setupStatus.Visibility = complete && !preparing && !loading ? Visibility.Collapsed : Visibility.Visible;
@@ -375,7 +393,7 @@ public sealed class VisualPane : UserControl
             visual.AnimationFrames = frames; visual.AnimationSteps = 4; Save();
             var chosenSeed = (long)RandomNumberGenerator.GetInt32(int.MaxValue);
             if (!string.IsNullOrWhiteSpace(seed.Text) && !long.TryParse(seed.Text, out chosenSeed)) throw new InvalidDataException("La semilla debe ser un número entero positivo o estar vacía.");
-            var request = new VisualRequest(kind, prompt.Text.Trim(), width, height, chosenSeed, frames, visual.AnimationSteps, false, Assistant, kind != VisualTask.Animation, true, gpu()?.IsRtx3090 != true && visual.AnimationSol, gpu()?.IsRtx3090 == true, Fibo);
+            var request = new VisualRequest(kind, prompt.Text.Trim(), width, height, chosenSeed, frames, kind == VisualTask.Animation && Ltx ? 8 : visual.AnimationSteps, false, Assistant, kind != VisualTask.Animation, true, !Ltx && gpu()?.IsRtx3090 != true && visual.AnimationSol, gpu()?.IsRtx3090 == true, Fibo, kind == VisualTask.Animation && Ltx);
             request.Validate();
             var chosenReference = kind == VisualTask.Image && useIdentity.IsChecked != true ? null : reference;
             VisualReference? discovered = chosenReference is null ? null : onlineReference;
@@ -535,15 +553,21 @@ public sealed class VisualPane : UserControl
         try
         {
             if (imageModel.SelectedIndex != (Fibo ? 0 : 1) || enhancePrompt.IsChecked != Assistant || animation.IsChecked != settings().Visual.IncludeAnimation)
-                throw new Exception("La lista de modelos no muestra el generador, Gemma y Wan seleccionados según el perfil.");
+                throw new Exception("La lista no muestra los modelos seleccionados para este perfil.");
             if (VisualCatalog.SupportsFibo(gpu()))
             {
                 var original = imageModel.SelectedIndex;
+                var previousAnimation = animationModel.SelectedIndex;
+                animationModel.SelectedIndex = 1;
+                if (Ltx || AnimationCanvas().Width > 832) throw new Exception("No se activó Wan.");
+                animationModel.SelectedIndex = 0;
+                if (!Ltx || AnimationCanvas() != (960, 960)) throw new Exception("No se activó LTX nativo.");
+                animationModel.SelectedIndex = previousAnimation;
                 imageModel.SelectedIndex = 1;
-                if (Fibo || !Summary.Contains("HiDream") || license.IsChecked != settings().Visual.HiDreamLicenseAccepted)
+                if (Fibo || !Summary.Contains("HiDream") || license.IsChecked != Accepted)
                     throw new Exception("No se seleccionó HiDream con su propia licencia.");
                 imageModel.SelectedIndex = 0;
-                if (!Fibo || !Summary.Contains("Fibo") || license.IsChecked != settings().Visual.FiboLicenseAccepted)
+                if (!Fibo || !Summary.Contains("Fibo") || license.IsChecked != Accepted)
                     throw new Exception("No se recuperó Fibo con su propia licencia.");
                 imageModel.SelectedIndex = original;
             }

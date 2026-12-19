@@ -13,9 +13,35 @@ public static partial class VisualWorkflows
         object[] Link(string id, int slot = 0) => [id, slot];
         var animation = r.Task == VisualTask.Animation;
         if (reference is not null) Node("20", "LoadImage", ("image", reference));
-        if (!animation && r.Fibo)
+        if (r.Ltx)
+        {
+            Node("1", "UNETLoader", ("unet_name", VisualCatalog.LtxTransformer.Asset.FileName), ("weight_dtype", "default"));
+            Node("2", "CLIPLoader", ("clip_name", VisualCatalog.LtxText.Asset.FileName), ("type", "ltxv"), ("device", "default"));
+            Node("3", "VAELoader", ("vae_name", VisualCatalog.LtxVideo.Asset.FileName));
+            Node("30", "VAELoader", ("vae_name", VisualCatalog.LtxAudio.Asset.FileName));
+            Node("4", "CLIPTextEncode", ("clip", Link("2")), ("text", VisualAnimation.Prompt(preparedPrompt ?? r.Prompt, true)));
+            Node("5", "CLIPTextEncode", ("clip", Link("2")), ("text", VisualAnimation.NegativePrompt));
+            Node("6", "LTXVConditioning", ("positive", Link("4")), ("negative", Link("5")), ("frame_rate", 24.0));
+            Node("7", "LTXVDualCFGGuider", ("model", Link("1")), ("positive", Link("6")), ("negative", Link("6", 1)), ("video_cfg", 1.0), ("audio_cfg", 1.0));
+            // Preserve the requested framing before the VAE reduces the reference to the native canvas.
+            Node("21", "ImageScale", ("image", Link("20")), ("width", r.Width * 8 / 5), ("height", r.Height * 8 / 5),
+                ("upscale_method", "lanczos"), ("crop", "center"));
+            Node("22", "LTXVPreprocess", ("image", Link("21")), ("img_compression", 18));
+            Node("23", "EmptyLTXVLatentVideo", ("width", r.Width), ("height", r.Height), ("length", r.Frames), ("batch_size", 1));
+            Node("24", "LTXVImgToVideoInplace", ("vae", Link("3")), ("image", Link("22")), ("latent", Link("23")), ("strength", 0.7), ("bypass", false));
+            Node("25", "LTXVEmptyLatentAudio", ("audio_vae", Link("30")), ("frames_number", r.Frames), ("frame_rate", 24), ("batch_size", 1));
+            Node("26", "LTXVConcatAVLatent", ("video_latent", Link("24")), ("audio_latent", Link("25")));
+            Node("8", "ManualSigmas", ("sigmas", "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"));
+            Node("9", "KSamplerSelect", ("sampler_name", "euler_ancestral"));
+            Node("10", "RandomNoise", ("noise_seed", r.Seed));
+            Node("11", "SamplerCustomAdvanced", ("noise", Link("10")), ("guider", Link("7")), ("sampler", Link("9")), ("sigmas", Link("8")), ("latent_image", Link("26")));
+            Node("27", "LTXVSeparateAVLatent", ("av_latent", Link("11")));
+            Node("12", "VAEDecodeTiled", ("samples", Link("27")), ("vae", Link("3")), ("tile_size", 384), ("overlap", 64), ("temporal_size", 32), ("temporal_overlap", 8));
+            Node("28", "LTXVAudioVAEDecode", ("samples", Link("27", 1)), ("audio_vae", Link("30")));
+        }
+        else if (!animation && r.Fibo)
             return BuildFibo(r, prefix, reference, preparedPrompt ?? FiboCaption(null, r.Prompt, reference is not null));
-        if (!animation)
+        else if (!animation)
         {
             Node("1", "CheckpointLoaderSimple", ("ckpt_name", VisualCatalog.HiDreamFull.Asset.FileName));
             if (reference is not null)
@@ -82,11 +108,12 @@ public static partial class VisualWorkflows
                     ("latent_image", start == 0 ? Link("6", 2) : Link("10")), ("start_at_step", start), ("end_at_step", end),
                     ("return_with_leftover_noise", start == 0 ? "enable" : "disable"));
         }
-        Node("12", "VAEDecode", ("samples", Link("11")), ("vae", animation ? Link("3") : Link("1", 2)));
+        if (!r.Ltx) Node("12", "VAEDecode", ("samples", Link("11")), ("vae", animation ? Link("3") : Link("1", 2)));
         if (!animation) Node("13", "SaveImage", ("images", Link("12")), ("filename_prefix", prefix));
         else
         {
-            Node("13", "CreateVideo", ("images", Link("12")), ("fps", 24.0));
+            var video = Node("13", "CreateVideo", ("images", Link("12")), ("fps", 24.0));
+            if (r.Ltx) video["audio"] = Link("28");
             // ComfyUI's API accepts flattened DynamicCombo inputs; nesting silently drops format.
             Node("14", "SaveVideo", ("video", Link("13")), ("filename_prefix", prefix), ("format", "mp4"), ("format.codec", "h264"));
             Node("15", "ForjaSaveGif", ("images", Link("12")), ("filename_prefix", prefix), ("fps", 24));
@@ -180,7 +207,7 @@ public static partial class VisualWorkflows
         r.Validate();
         if (prefix is not null && (prefix.Length != 32 || !prefix.All(Uri.IsHexDigit))) throw new InvalidDataException("Destino visual inválido.");
         if (reference is not null && (Path.GetFileName(reference) != reference || reference.IndexOfAny(['/', '\\', ':']) >= 0)) throw new InvalidDataException("Referencia visual inválida.");
-        if (r.Task == VisualTask.Animation && reference is null) throw new InvalidDataException("Elegí una imagen inicial para animar con Wan 14B.");
+        if (r.Task == VisualTask.Animation && reference is null) throw new InvalidDataException("Elegí una imagen inicial para animar.");
         if (r.Task == VisualTask.Edit && reference is null) throw new InvalidDataException("Seleccioná una imagen para editar.");
     }
 }

@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
-            0.4.55 · Imágenes y edición en RTX 50
+            0.4.56 · Animación con LTX-2.5 en RTX 50
 
-            - Fibo 2.0 Dev INT8 como generador principal para RTX 5070 Ti y 5080. Solo uso no comercial (BRIA, CC BY-NC 4.0). Requiere aceptar la licencia por separado.
-            - Qwen3-VL prepara VGL automáticamente en la PC. Real-ESRGAN x2plus amplía a 2048 a partir de 1024.
-            - HiDream Full sigue disponible en Modelos y descargas y es el generador de la RTX 3090. Wan 2.2 se conserva para animación.
+            - LTX-2.5 Distilled NVFP4 es el modelo principal de animación en RTX 5070 Ti y 5080. Formato cuadrado nativo de 960 × 960, 8 pasos, 24 fps, MP4 con audio y GIF.
+            - En Modelos y descargas, revisá la licencia LTX-2.x antes de preparar sus 26,6 GB de pesos o elegí Wan 2.2 para reutilizar tu descarga.
+            - La RTX 3090 conserva Wan 2.2 GGUF. Fibo y HiDream siguen disponibles para imágenes.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

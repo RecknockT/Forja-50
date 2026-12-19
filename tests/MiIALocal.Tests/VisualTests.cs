@@ -469,12 +469,58 @@ static class VisualTests
             try { _ = new ComfyClient(new(), new("http://example.com/"), "secret"); throw new Exception("Se admitió un motor externo."); } catch (ArgumentException) { }
             return Task.CompletedTask;
         });
+        await test("LTX-2.5: descarga exclusiva, lienzo nativo, audio y reserva de VRAM", () =>
+        {
+            var settings = new VisualSettings { FiboLicenseAccepted = true };
+            assert(!settings.LtxLicenseAccepted, "La licencia de imágenes habilitó LTX.");
+            foreach (var name in new[] { "RTX 5080", "RTX 5070 Ti", "RTX 3090" })
+            {
+                var gpu = new GpuInfo(0, "NVIDIA GeForce " + name, name.Contains("3090") ? 24576 : 16384, 15000, "fixture");
+                var models = VisualCatalog.For(true, gpu, false, fibo: true);
+                assert(settings.Ltx(gpu) == !gpu.IsRtx3090 && !models.Contains(VisualCatalog.Wan), "Perfil de animación incorrecto.");
+                assert(models.Intersect(VisualCatalog.LtxModels).Count() == (gpu.IsRtx3090 ? 0 : 4), "Descarga LTX incorrecta.");
+                var args = VisualRuntime.Arguments(new AppPaths(root), gpu, 8000, ltx: true);
+                assert(args.Contains("5.5") != gpu.IsRtx3090 && args.Contains("--lowvram") == gpu.IsRtx3090, "Perfil de memoria incorrecto.");
+            }
+            assert(VisualAnimation.ForReference(2048, 2048, ltx: true) == (960, 960), "Lienzo cuadrado incorrecto.");
+            var request = new VisualRequest(VisualTask.Animation, "Llueve", 960, 960, 42, Steps: 8, Fibo: true, Ltx: true);
+            foreach (var shape in new[] { (960, 960), (1920, 1080), (600, 1200) })
+            {
+                var (w, h) = VisualAnimation.ForReference(shape.Item1, shape.Item2, ltx: true);
+                (request with { Width = w, Height = h, Frames = 121 }).Validate();
+            }
+            foreach (var bad in new[] { request with { Frames = 77 }, request with { Width = 992 }, request with { AnimationGguf = true }, request with { Steps = 4 } })
+            {
+                try { bad.Validate(); throw new Exception("Perfil LTX inválido aceptado."); } catch (InvalidDataException) { }
+            }
+            var graph = JsonSerializer.SerializeToElement(VisualWorkflows.Build(request, new string('a', 32), "ref.png"));
+            assert(graph.GetProperty("23").GetProperty("inputs").GetProperty("width").GetInt32() == 960
+                && graph.GetProperty("13").GetProperty("inputs").TryGetProperty("audio", out _)
+                && graph.GetProperty("15").GetProperty("class_type").GetString() == "ForjaSaveGif"
+                && !graph.GetRawText().Contains("Wan"), "Flujo audiovisual incorrecto.");
+            return Task.CompletedTask;
+        });
+        await test("Animación: interrumpir ante presión de VRAM después de enviar la tarea", async () =>
+        {
+            var request = new VisualRequest(VisualTask.Animation, "Llueve", 960, 960, 42, Steps: 8, Ltx: true);
+            var id = new string('a', 32);
+            var graph = VisualWorkflows.Build(request, id, "ref.png");
+            var nodes = graph.Values.Select(n => JsonSerializer.SerializeToElement(n).GetProperty("class_type").GetString()!).Distinct().ToDictionary(x => x, _ => new { });
+            using var http = new HttpClient(new AsyncHandler((message, _) => Task.FromResult(message.RequestUri!.AbsolutePath switch
+            {
+                "/object_info" => Json(nodes), "/prompt" => Json(new { prompt_id = Guid.NewGuid().ToString() }), _ => Json(new { })
+            })));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var client = new ComfyClient(http, new("http://127.0.0.1:12345/"), "fixture", freeVram: _ => Task.FromResult(700L));
+            try { await client.GenerateAsync(request, id, "ref.png", root, null, timeout.Token, false); throw new Exception("Se ignoró la reserva."); }
+            catch (IOException ex) { assert(ex.Message.Contains("768 MiB"), "Se perdió la causa de la interrupción."); }
+        });
         await test("Wan 14B: perfiles por GPU, GGUF sin Sol y descarga sin pesos duplicados", () =>
         {
             foreach (var name in new[] { "RTX 3090", "RTX 5080", "RTX 5070 Ti" })
             {
                 var gpu = new GpuInfo(0, "NVIDIA GeForce " + name, name.Contains("3090") ? 24576 : 16384, 16000, "fixture");
-                var models = VisualCatalog.For(true, gpu);
+                var models = VisualCatalog.For(true, gpu, preferWan: true);
                 assert(VisualCatalog.SupportsAnimation(gpu) && !models.Contains(VisualCatalog.LegacyWan), "GPU sin perfil o heredó Wan 5B.");
                 assert(models.Contains(VisualCatalog.WanGguf) == gpu.IsRtx3090 && models.Contains(VisualCatalog.Wan) != gpu.IsRtx3090, "Se descargan ambos formatos de pesos.");
                 var request = new VisualRequest(VisualTask.Animation, "Saluda", 576, 576, 42, AnimationSol: !gpu.IsRtx3090, AnimationGguf: gpu.IsRtx3090);
@@ -543,7 +589,7 @@ static class VisualTests
             }
             new StorageCleanup(paths, new()).Delete([StorageCategory.Legacy]);
             assert(VisualCatalog.Legacy.All(m => !File.Exists(VisualCatalog.PathFor(paths, m))), "Los modelos anteriores no se borraron.");
-            assert(VisualCatalog.Images.Concat(VisualCatalog.FiboModels).Concat(VisualCatalog.Animations).All(m => File.Exists(VisualCatalog.PathFor(paths, m))), "El borrado de anteriores tocó los modelos actuales.");
+            assert(VisualCatalog.All.Except(VisualCatalog.Legacy).All(m => File.Exists(VisualCatalog.PathFor(paths, m))), "El borrado de anteriores tocó los modelos actuales.");
             return Task.CompletedTask;
         });
         await test("Visual: contrato HTTP, autenticación y resultado de trabajo sin GPU", async () =>

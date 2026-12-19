@@ -55,7 +55,7 @@ public static class VisualPrompts
     }
 
     public const string Animation = """
-        Entendé el pedido de animación escrito por la persona, en el idioma en que esté, y escribí en inglés una sola instrucción de movimiento para Wan, en prosa continua y sin Markdown ni preguntas.
+        Entendé el pedido de animación escrito por la persona, en el idioma en que esté, y escribí en inglés una sola instrucción de movimiento para el modelo de video, en prosa continua y sin Markdown ni preguntas.
 
         Reglas:
         - Describí qué se mueve, hacia dónde, cómo y a qué ritmo. Si hay una imagen inicial, conservá la identidad, las formas, los colores, el estilo y la escena de esa imagen.
