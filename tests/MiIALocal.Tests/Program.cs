@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using MiIALocal.Core;
 
+if (args.Contains("--wait-fixture")) { await Task.Delay(30000); return 0; }
 if (args.Contains("--early-exit-fixture"))
 {
     Console.OutputEncoding = Encoding.UTF8;
@@ -390,6 +391,22 @@ await Test("Actualizador: consulta GitHub sin credenciales y maneja acceso priva
 });
 if (OperatingSystem.IsWindows())
 {
+    await Test("Proceso: arranque lento, cancelación y tiempo de espera", async () =>
+    {
+        var executable = Environment.ProcessPath!;
+        string[] arguments = Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+            ? [typeof(Program).Assembly.Location, "--wait-fixture"] : ["--wait-fixture"];
+        await using var child = OwnedProcess.Start(executable, arguments, root, Path.Combine(root, "waiting"));
+        var attempts = 0;
+        using var client = new HttpClient(new Handler(_ => new(++attempts == 2 ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable)));
+        var endpoint = new Uri("http://127.0.0.1:12345/forja/health");
+        int? lastCode = null;
+        await child.WaitForReadyAsync(client, endpoint, "Bearer fixture", TimeSpan.FromSeconds(5), default, (_, code) => lastCode = code);
+        Assert(lastCode == 503 && attempts == 2, "El motor no volvió a intentar un error transitorio.");
+        using var cancel = new CancellationTokenSource();
+        await Throws<OperationCanceledException>(() => child.WaitForReadyAsync(client, endpoint, "Bearer fixture", TimeSpan.FromSeconds(5), cancel.Token, (_, _) => cancel.Cancel()));
+        await Throws<TimeoutException>(() => child.WaitForReadyAsync(client, endpoint, "Bearer fixture", TimeSpan.FromMilliseconds(150), default));
+    });
     await Test("Proceso: salida rápida 0 y Unicode sin falso error", async () =>
     {
         var executable = Environment.ProcessPath!;

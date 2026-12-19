@@ -42,8 +42,9 @@ public sealed class OwnedProcess : IAsyncDisposable
         await using var output = new StreamWriter(path, false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
         while (await reader.ReadLineAsync() is { } line) await output.WriteLineAsync(line);
     }
-    public async Task WaitForReadyAsync(HttpClient client, Uri endpoint, string authorization, TimeSpan timeout, CancellationToken ct)
+    public async Task WaitForReadyAsync(HttpClient client, Uri endpoint, string authorization, TimeSpan timeout, CancellationToken ct, Action<TimeSpan, int?>? onAttempt = null)
     {
+        var elapsed = Stopwatch.StartNew();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(timeout);
         try
         {
@@ -58,8 +59,16 @@ public sealed class OwnedProcess : IAsyncDisposable
                 using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
                 request.Headers.TryAddWithoutValidation("Authorization", authorization);
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token); attempt.CancelAfter(TimeSpan.FromSeconds(2));
-                try { using var response = await client.SendAsync(request, attempt.Token); if (response.IsSuccessStatusCode) return; }
+                int? status = null;
+                try
+                {
+                    using var response = await client.SendAsync(request, attempt.Token);
+                    if (response.IsSuccessStatusCode) return;
+                    status = (int)response.StatusCode;
+                }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }
+                deadline.Token.ThrowIfCancellationRequested();
+                onAttempt?.Invoke(elapsed.Elapsed, status);
                 await Task.Delay(300, deadline.Token);
             }
         }

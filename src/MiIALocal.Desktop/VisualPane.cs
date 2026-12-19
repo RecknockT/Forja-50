@@ -371,8 +371,8 @@ public sealed class VisualPane : UserControl
     {
         var detected = gpu() ?? throw new InvalidOperationException("No se detectó una placa compatible.");
         if (detected.FreeMiB < 11000) throw new InvalidOperationException("El modo visual necesita al menos 11 GB libres para intentar iniciar. Cerrá otras aplicaciones que usen la GPU.");
-        loading = true; Refresh(); status("Comprobando modelos e iniciando el modo visual…");
-        try { await runtime.StartAsync(settings().Visual, detected, ct); status("Modo visual listo. Escribí una descripción o elegí una referencia."); }
+        loading = true; Refresh(); progress(new("Comprobando modelos visuales…"));
+        try { await runtime.StartAsync(settings().Visual, detected, ct, new Progress<PreparationProgress>(progress)); status("Modo visual listo. Escribí una descripción o elegí una referencia."); }
         finally { loading = false; Refresh(); }
     }
     public async Task StopAsync() { await runtime.StopAsync(); Refresh(); }

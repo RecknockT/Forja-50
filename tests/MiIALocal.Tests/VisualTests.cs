@@ -5,6 +5,11 @@ using MiIALocal.Core;
 
 static class VisualTests
 {
+    private sealed class ModelProgress : IProgress<PreparationProgress>
+    {
+        public List<PreparationProgress> Updates { get; } = [];
+        public void Report(PreparationProgress update) => Updates.Add(update);
+    }
     public static async Task RunAsync(string root, Action<bool, string> assert, Func<string, Func<Task>, Task> test)
     {
         await test("Referencias: personaje y estilo de los 90 se tratan por separado", () =>
@@ -674,6 +679,30 @@ static class VisualTests
             catch (IOException ex) { assert(ex.Message.Contains("tiempo de preparación"), "El timeout se confunde con cancelación."); }
             try { await new ComfyClient(http, new("http://127.0.0.1:12345/"), "fixture", () => false).PreparePromptAsync(request, null, null, default, false); throw new Exception("No se detectó el cierre del proceso."); }
             catch (IOException ex) { assert(ex.Message.Contains("se cerró"), "Falta el diagnóstico de cierre del motor."); }
+        });
+        await test("Visual: progreso acumulado, cancelación y modelos alterados", async () =>
+        {
+            var paths = new AppPaths(Path.Combine(root, "visual-check"));
+            var provisioner = new VisualProvisioner(paths, null!);
+            var data = new byte[1024 * 1024 + 1];
+            var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data));
+            var models = new[] { "a", "b" }.Select(name => new VisualModel(new(name, name, "https://example.org", sha, name, data.Length), "vae")).ToArray();
+            foreach (var model in models)
+            {
+                var file = VisualCatalog.PathFor(paths, model);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllBytes(file, data);
+            }
+            var progress = new ModelProgress();
+            await provisioner.VerifyFilesAsync(models, progress, default);
+            assert(progress.Updates.First().Percentage == 0 && progress.Updates.Last().Percentage == 100
+                && progress.Updates.Any(u => u.Done == data.Length && u.Total == data.Length * 2), "Progreso acumulado incorrecto.");
+            data[^1] = 1;
+            File.WriteAllBytes(VisualCatalog.PathFor(paths, models[1]), data);
+            try { await provisioner.VerifyFilesAsync(models, null, default); throw new Exception("Se ignoró una alteración al final del archivo."); }
+            catch (InvalidDataException) { }
+            try { await provisioner.VerifyFilesAsync(models, null, new CancellationToken(true)); throw new Exception("No se canceló la lectura."); }
+            catch (OperationCanceledException) { }
         });
         await test("Visual: la app informa qué modelo falta para iniciar", () =>
         {

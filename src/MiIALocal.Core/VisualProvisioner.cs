@@ -127,13 +127,49 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
     }
-    public async Task VerifyModelsAsync(bool animation, CancellationToken ct, GpuInfo? gpu = null, bool assistant = true, bool fullEdit = false, bool largeAssistant = false, bool fibo = false, bool preferWan = false)
+    public Task VerifyModelsAsync(bool animation, CancellationToken ct, GpuInfo? gpu = null, bool assistant = true,
+        bool fullEdit = false, bool largeAssistant = false, bool fibo = false, bool preferWan = false,
+        IProgress<PreparationProgress>? progress = null, bool animationOnly = false)
     {
         if (!IsPrepared(animation, gpu, assistant, fullEdit, largeAssistant, fibo, preferWan)) throw new InvalidOperationException("Prepará el modo visual antes de iniciar.");
-        foreach (var model in VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant, fibo, preferWan))
-            if (!await VerifiedDownloader.MatchesAsync(VisualCatalog.PathFor(paths, model), model.Asset, ct))
-                throw new InvalidDataException("Un modelo visual está incompleto o fue modificado. Prepará el modo para repararlo.");
+        // Image weights were verified on startup and are not part of the animation graph.
+        var models = animation && animationOnly ? VisualCatalog.AnimationFor(gpu, preferWan)
+            : VisualCatalog.For(animation, gpu, assistant, fullEdit, largeAssistant, fibo, preferWan);
+        return VerifyFilesAsync(models, progress, ct);
     }
+
+    public Task VerifyFilesAsync(VisualModel[] models, IProgress<PreparationProgress>? progress, CancellationToken ct) => Task.Run(() =>
+    {
+        var total = models.Sum(model => model.Asset.Bytes!.Value);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        long done = 0, lastReport = 0;
+        var buffer = new byte[1024 * 1024];
+        foreach (var model in models)
+        {
+            ct.ThrowIfCancellationRequested();
+            var asset = model.Asset;
+            void Report()
+            {
+                lastReport = timer.ElapsedMilliseconds;
+                progress?.Report(new($"Comprobando {asset.Name}", done, total, lastReport > 0 ? done * 1000d / lastReport : null));
+            }
+            Report();
+            using var stream = new FileStream(VisualCatalog.PathFor(paths, model), FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            int count;
+            while ((count = stream.Read(buffer)) > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                hash.AppendData(buffer, 0, count);
+                done += count;
+                if (timer.ElapsedMilliseconds - lastReport >= 250) Report();
+            }
+            if (stream.Length != asset.Bytes || !Convert.ToHexStringLower(hash.GetHashAndReset()).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"El archivo de {asset.Name} está incompleto o fue modificado. Prepará el modo para repararlo.");
+            Report();
+        }
+    }, ct);
+
     public void WriteConfiguration()
     {
         foreach (var dir in new[] { paths.VisualInputs, paths.VisualOutputs, paths.VisualJobs, Path.Combine(paths.VisualRoot, "user"), Path.Combine(paths.VisualRoot, "temp") }) Directory.CreateDirectory(dir);
