@@ -371,6 +371,17 @@ public partial class MainWindow : Window
         { if (!closing) { VramUsage.Text = "Medición de VRAM no disponible"; VramBar.Visibility = Visibility.Collapsed; VramTotal.Text = "Se volverá a intentar automáticamente."; } }
         finally { readingMemory = false; }
     }
+    private async void GromiShare_Click(object sender, RoutedEventArgs e)
+    {
+        GromiShare.IsEnabled = false;
+        try { await runtime.ShareWithGromiAsync(GromiShare.IsChecked == true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("No se pudo compartir el modelo. Revisá si otra instancia de Forja ya lo comparte.", "Gromi");
+        }
+        finally { RefreshControls(); }
+    }
+
     private void RefreshControls()
     {
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
@@ -381,6 +392,9 @@ public partial class MainWindow : Window
         StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !provisioner.IsPrepared(settings) ? "Prepará los modelos y herramientas de programación."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
             : runtime.State != RuntimeState.Ready && hardware!.SelectedGpu!.FreeMiB < GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu) ? $"El perfil elegido requiere {GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu):N0} MiB de VRAM libre." : null;
+        GromiShare.Visibility = runtime.State == RuntimeState.Ready ? Visibility.Visible : Visibility.Collapsed;
+        GromiShare.IsChecked = runtime.SharingWithGromi;
+        GromiShare.IsEnabled = available;
         StartButton.Content = runtime.State == RuntimeState.Ready ? "Volver al chat" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
         PrepareButton.IsEnabled = available && compatible && runtime.State != RuntimeState.Ready;

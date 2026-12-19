@@ -89,13 +89,12 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
-            0.4.60 · HiDream Full como generador principal
+            0.4.61 · Usá el modelo local desde Gromi
 
-            - En Editar, adjuntá una imagen y pedí la transformación en la descripción. Por ejemplo, «Hacé que este personaje de anime parezca una persona real. Conservá el peinado y la ropa».
-            - Con Fibo, Qwen3-VL analiza una vista previa local para describir rasgos, ropa, expresión y accesorios. Fibo recibe la imagen original.
-            - HiDream-O1 Full FP8 usa 50 pasos y CFG 5. Fibo queda como alternativa en RTX 50. Revisá la selección y la licencia antes de preparar el motor.
-            - En la RTX 5080 se probó la edición a 2048 sin Gemma. Describí los rasgos y accesorios que querés conservar. El parecido puede variar.
-            - Con Gemma opcional, HiDream puede reconstruir la escena a partir de la descripción. Esta variante queda pendiente de validación visual.
+            - En Programación, iniciá la IA y marcá Gromi. En una versión compatible de Gromi para Windows, elegí Forja 50 al crear un agente personal.
+            - El agente usa el modelo cargado en esta PC. La clave se queda en Forja y las consultas no tienen acceso a OpenCode, los archivos ni la terminal.
+            - Mientras esté activo, otros programas de tu usuario de Windows también pueden consultar el modelo. Desmarcá Gromi o detené la IA para dejar de compartirlo.
+            - La conexión se probó con un modelo simulado. Falta validarla con un modelo en GPU.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

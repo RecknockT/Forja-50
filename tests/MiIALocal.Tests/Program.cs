@@ -11,6 +11,7 @@ if (args.Contains("--early-exit-fixture"))
     Console.WriteLine("Revisión correcta");
     return 0;
 }
+if (args.Contains("--gromi")) { await GromiTests.RunAsync(); return 0; }
 if (args.Contains("--integration")) return await Integration.RunAsync(args);
 if (args.Contains("--reference-probe"))
 {
@@ -127,6 +128,7 @@ void Assert(bool condition, string message) { if (!condition) throw new Exceptio
 async Task Throws<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Se esperaba " + typeof(T).Name); }
 DownloadAsset Asset(byte[] bytes) => new("test", "Prueba", "https://example.invalid/model", Convert.ToHexStringLower(SHA256.HashData(bytes)), "model.bin", bytes.Length);
 
+await Test("Gromi comparte solo el modelo mientras está habilitado", GromiTests.RunAsync);
 await DownloadTests.RunAsync(root, Assert, Test);
 await StorageCleanupTests.RunAsync(root, Assert, Test);
 await Rtx3090Tests.RunAsync(root, Assert, Test);

@@ -10,6 +10,29 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     private readonly SemaphoreSlim gate = new(1, 1);
     private OwnedProcess? model, agent;
     public ChatHistory? History { get; private set; }
+    private GromiBridge? bridge;
+    private string activeModel = "";
+    public bool SharingWithGromi => bridge is not null;
+
+    public async Task ShareWithGromiAsync(bool enabled)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            if (!enabled) await CloseBridgeAsync();
+            else if (State == RuntimeState.Ready && ProcessesHealthy)
+                bridge ??= new GromiBridge(ModelPort, modelKey, activeModel);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task CloseBridgeAsync()
+    {
+        var previous = bridge;
+        bridge = null;
+        if (previous is not null) await previous.DisposeAsync();
+    }
+
     private string modelKey = "";
     private string loadedProfile = "";
     private string agentProfile = "";
@@ -52,6 +75,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             selectedProject = Directory.Exists(selectedProject) ? Path.GetFullPath(selectedProject) : "";
             if (ProcessesHealthy && agentProfile == agentKey)
                 return await History!.ResumeAsync(selectedProject, ct);
+            await CloseBridgeAsync();
             var workingDirectory = selectedProject;
             if (workingDirectory.Length == 0)
             {
@@ -132,6 +156,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             agent = OwnedProcess.Start(paths.AgentExe, ["serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString(), "--pure"], workingDirectory, NewLog("agente"), environment);
             var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
             await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/global/health"), auth, TimeSpan.FromMinutes(1), ct);
+            activeModel = agentModelId;
             agentProfile = agentKey;
             History = new ChatHistory(paths, client, AgentPort, AgentPassword);
             settings.LastProject = selectedProject;
@@ -156,6 +181,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     }
     private async Task StopOwnedAsync()
     {
+        await CloseBridgeAsync();
         History = null;
         var previousAgent = agent; agent = null;
         var previousModel = model; model = null;
