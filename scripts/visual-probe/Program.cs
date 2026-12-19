@@ -33,7 +33,7 @@ if (args[1] == "download")
 if (!args.Contains("--allow-gpu")) throw new InvalidOperationException("La prueba física requiere --allow-gpu.");
 var memory = await HardwareDetector.ReadMemoryAsync(gpu.Index, default);
 if (memory.FreeMiB < 11000) throw new InvalidOperationException("No hay 11 GiB libres. No se cierra ninguna otra aplicación.");
-var settings = new VisualSettings { PreferHiDream = !fibo, FiboLicenseAccepted = fibo, HiDreamLicenseAccepted = !fibo, EnhancePrompt = assistant, FiboAssistant = assistant, IncludeAnimation = false };
+var settings = new VisualSettings { PreferFibo = fibo, FiboLicenseAccepted = fibo, HiDreamLicenseAccepted = !fibo, EnhancePrompt = assistant, FiboAssistant = assistant, IncludeAnimation = false };
 await using var runtime = new VisualRuntime(paths, http);
 await runtime.StartAsync(settings, gpu, default);
 if (fibo)

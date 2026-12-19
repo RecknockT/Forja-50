@@ -22,12 +22,12 @@ public sealed class VisualPane : UserControl
     private readonly VisualRuntime runtime;
     private readonly TextBox prompt = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxLength = 6000, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ComboBox task = new() { ItemsSource = new[] { "Crear una imagen nueva", "Editar la imagen seleccionada", "Crear una animación" }, SelectedIndex = 0 };
-    private readonly ComboBox size = new() { ItemsSource = new[] { "Cuadrada · 1024 × 1024", "Horizontal · 1024 × 768", "Vertical · 768 × 1024" }, SelectedIndex = 0 };
+    private readonly ComboBox size = new() { ItemsSource = new[] { "Cuadrada", "Horizontal · 4:3", "Vertical · 3:4" }, SelectedIndex = 0 };
     private readonly ComboBox duration = new() { ItemsSource = new[] { "3 segundos", "5 segundos" }, SelectedIndex = 0 };
     private readonly TextBox seed = new() { MinWidth = 180, MaxLength = 16 };
     private readonly ComboBox animationQuality = new() { ItemsSource = new[] { "Detalle estándar", "Más detalle · experimental (más VRAM y tiempo)" }, SelectedIndex = 0 };
     private readonly ComboBox animationMode = new() { ItemsSource = new[] { "Rápido · NVFP4 + Sol (experimental)", "Normal · NVFP4" }, SelectedIndex = 0 };
-    private readonly ComboBox imageModel = new() { ItemsSource = new[] { "Fibo 2.0 Dev INT8 · principal RTX 50", "HiDream-O1 Full FP8" } };
+    private readonly ComboBox imageModel = new() { ItemsSource = new[] { "HiDream-O1 Full FP8 · principal", "Fibo 2.0 Dev INT8 · RTX 50" } };
     private readonly TextBlock modelHint = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.LightGray, Margin = new(0, 0, 0, 12) };
     private bool syncing;
     private bool Fibo => settings().Visual.Fibo(gpu());
@@ -50,7 +50,7 @@ public sealed class VisualPane : UserControl
     private readonly CheckBox enhancePrompt = new() { Content = "Gemma 4 12B · asistente visual (12,1 GB)" };
     private readonly CheckBox reviewPreparedPrompt = new() { Content = "Revisar y editar la descripción preparada antes de generar", FontSize = 12 };
     private readonly Button importModels = new() { Content = "Usar modelos ya descargados", HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly ComboBox imageQuality = new() { ItemsSource = new[] { "Prueba rápida · 1024 píxeles (menos fiel)", "Equilibrada · 1536 píxeles", "Recomendada · 2048 píxeles" }, SelectedIndex = 2 };
+    private readonly ComboBox imageQuality = new() { ItemsSource = new[] { "Prueba rápida · 1024 píxeles (menos fiel)", "Equilibrada · 1536 píxeles", "Alta calidad · 2048 píxeles" }, SelectedIndex = 2 };
     private readonly CheckBox webReferences = new() { Content = "Buscar referencias en Wikipedia con Gemma" };
     private readonly TextBlock animationHint = new() { Foreground = Brushes.LightGray, Margin = new(0, 8, 0, 10), Visibility = Visibility.Collapsed };
     private readonly TextBox webSubject = new() { MaxLength = 100, ToolTip = "Opcional: escribí solo el personaje u objeto, por ejemplo Frieren. Vacío: se intenta detectar en tu descripción." };
@@ -95,7 +95,7 @@ public sealed class VisualPane : UserControl
     public bool IsPreparing => preparing;
     public bool IsPrepared => provisioner.IsPrepared(false, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan);
     private bool AllSelectedPrepared => provisioner.IsPrepared(settings().Visual.IncludeAnimation, gpu(), Assistant, fibo: Fibo, preferWan: settings().Visual.PreferWan);
-    public string Summary => $"Imágenes y animación · independiente\nComfyUI {VisualCatalog.ComfyVersion}\n{(runtime.IsReady && runtime.UsingFallback ? "Respaldo sin DynamicVRAM\n" : "")}Crear y editar: {(Fibo ? "Fibo 2.0 Dev INT8 · VGL automático\nReal-ESRGAN ×2 · 50 pasos · CFG 5" : "HiDream-O1 Full · FP8\n40 pasos · CFG 5 · DPM++ 2M SDE\nSuavizado de costuras activado")}\nGemma 4 12B INT8: {(Assistant ? (settings().Visual.ReviewPreparedPrompt ? "activado, con revisión previa" : "activado, por etapas") : "desactivado")}\n{(settings().Visual.IncludeAnimation ? Ltx ? "LTX-2.5 · NVFP4 · 960 nativo · 8 pasos · audio\n" : gpu()?.IsRtx3090 == true ? "Wan 2.2 A14B · GGUF Q4_K_S · LightX2V · 4 pasos\n" : $"Wan 2.2 A14B · NVFP4 · 4 pasos · {(settings().Visual.AnimationSol ? "Sol experimental" : "Normal")}\n" : "Animaciones: descarga opcional\n")}1 trabajo a la vez\nAsistente y generador se cargan por turnos\nApoyo en RAM según memoria libre\nSolo conexión local protegida\nPerfil unificado: prueba física pendiente";
+    public string Summary => $"Imágenes y animación · independiente\nComfyUI {VisualCatalog.ComfyVersion}\n{(runtime.IsReady && runtime.UsingFallback ? "Respaldo sin DynamicVRAM\n" : "")}Crear y editar: {(Fibo ? "Fibo 2.0 Dev INT8 · VGL automático\nReal-ESRGAN ×2 · 50 pasos · CFG 5" : "HiDream-O1 Full · FP8\n50 pasos · CFG 5 · DPM++ 2M SDE\nSuavizado de costuras activado")}\nGemma 4 12B INT8: {(Assistant ? (settings().Visual.ReviewPreparedPrompt ? "activado, con revisión previa" : "activado, por etapas") : "desactivado")}\n{(settings().Visual.IncludeAnimation ? Ltx ? "LTX-2.5 · NVFP4 · 960 nativo · 8 pasos · audio\n" : gpu()?.IsRtx3090 == true ? "Wan 2.2 A14B · GGUF Q4_K_S · LightX2V · 4 pasos\n" : $"Wan 2.2 A14B · NVFP4 · 4 pasos · {(settings().Visual.AnimationSol ? "Sol experimental" : "Normal")}\n" : "Animaciones: descarga opcional\n")}1 trabajo a la vez\nAsistente y generador se cargan por turnos\nApoyo en RAM según memoria libre\nSolo conexión local protegida\nPerfil unificado: prueba física pendiente";
 
 
     public VisualPane(AppPaths paths, Func<AppSettings> settings, HttpClient http, Func<GpuInfo?> gpu,
@@ -125,7 +125,8 @@ public sealed class VisualPane : UserControl
         imageModel.SelectionChanged += (_, _) =>
         {
             if (syncing || IsActive || imageModel.SelectedIndex < 0 || !VisualCatalog.SupportsFibo(gpu())) return;
-            settings().Visual.PreferHiDream = imageModel.SelectedIndex == 1;
+            settings().Visual.PreferFibo = imageModel.SelectedIndex == 1;
+            if (!Fibo) imageQuality.SelectedIndex = 2;
             Save(); UpdatePackage(); Refresh();
         };
         details.Children.Add(importModels);
@@ -254,7 +255,7 @@ public sealed class VisualPane : UserControl
     {
         var visual = settings().Visual;
         enhancePrompt.IsChecked = Assistant; reviewPreparedPrompt.IsChecked = visual.ReviewPreparedPrompt;
-        imageQuality.SelectedIndex = visual.Width > 1536 || visual.Height > 1536 ? 2 : visual.Width > 1024 || visual.Height > 1024 ? 1 : 0;
+        imageQuality.SelectedIndex = !Fibo || visual.Width > 1536 || visual.Height > 1536 ? 2 : visual.Width > 1024 || visual.Height > 1024 ? 1 : 0;
         animation.IsChecked = visual.IncludeAnimation; license.IsChecked = Accepted;
         webReferences.IsChecked = visual.WebReferencesEnabled;
         size.SelectedIndex = visual.Width > visual.Height ? 1 : visual.Height > visual.Width ? 2 : 0;
@@ -289,7 +290,7 @@ public sealed class VisualPane : UserControl
     private void Refresh()
     {
         syncing = true;
-        imageModel.SelectedIndex = Fibo ? 0 : 1;
+        imageModel.SelectedIndex = Fibo ? 1 : 0;
         animationModel.SelectedIndex = Ltx ? 0 : 1;
         animationModel.Visibility = VisualCatalog.SupportsLtx(gpu()) ? Visibility.Visible : Visibility.Collapsed;
         animationModel.IsEnabled = available && !IsActive && !preparing;
@@ -302,7 +303,7 @@ public sealed class VisualPane : UserControl
         enhancePrompt.IsChecked = Assistant;
         modelHint.Text = Fibo
             ? "Solo uso no comercial · BRIA CC BY-NC 4.0. Incluye Qwen3-VL para VGL automático y Real-ESRGAN ×2 para alta resolución (13,7 GB en total). Gemma es opcional."
-            : "HiDream Full · 8,1 GB. Generación a resolución nativa. Gemma es opcional.";
+            : "HiDream Full · 8,1 GB. Resolución nativa · 50 pasos. Para convertir dibujos en fotos, activá el asistente Gemma.";
         UpdatePackage();
         var prepared = IsPrepared;
         ApplyPreparationState(AllSelectedPrepared);
@@ -325,7 +326,7 @@ public sealed class VisualPane : UserControl
         if (animationFormats != (task.SelectedIndex == 2))
         {
             var format = Math.Max(0, size.SelectedIndex); animationFormats = task.SelectedIndex == 2;
-            size.ItemsSource = animationFormats ? new[] { "Automático · proporciones de la imagen", "Cuadrada", "Horizontal", "Vertical" } : new[] { "Cuadrada · 1024 × 1024", "Horizontal · 1024 × 768", "Vertical · 768 × 1024" };
+            size.ItemsSource = animationFormats ? new[] { "Automático · proporciones de la imagen", "Cuadrada", "Horizontal", "Vertical" } : new[] { "Cuadrada", "Horizontal · 4:3", "Vertical · 3:4" };
             size.SelectedIndex = animationFormats ? 0 : Math.Clamp(format - 1, 0, 2);
         }
         animationQuality.Visibility = task.SelectedIndex == 2 && !Ltx ? Visibility.Visible : Visibility.Collapsed; animationQuality.IsEnabled = available;
@@ -336,7 +337,7 @@ public sealed class VisualPane : UserControl
         duration.Visibility = task.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         open.IsEnabled = export.IsEnabled = resultFile is not null && File.Exists(resultFile);
         generate.Content = task.SelectedIndex switch { 1 => "Aplicar cambio", 2 => "Crear animación", _ => "Crear imagen" };
-        taskHelp.Text = task.SelectedIndex switch { 1 => "Elegí una imagen y contá qué detalle querés cambiar. El resultado conserva su encuadre, en una resolución entrenada.", 2 when Ltx => "Elegí una imagen y describí el movimiento y los sonidos de la escena.", 2 => "Elegí una imagen y describí su movimiento. Wan 14B · 4 pasos. En RTX 50 podés cambiar Normal / Sol en Más opciones; RTX 3090 usa GGUF.", _ => "Describí la escena que imaginás." };
+        taskHelp.Text = task.SelectedIndex switch { 1 => "Elegí una imagen y describí el cambio. Para pasar de anime a foto, detallá el peinado, la ropa, los accesorios y el fondo que querés conservar.", 2 when Ltx => "Elegí una imagen y describí el movimiento y los sonidos de la escena.", 2 => "Elegí una imagen y describí su movimiento. Wan 14B · 4 pasos. En RTX 50 podés cambiar Normal / Sol en Más opciones; RTX 3090 usa GGUF.", _ => "Describí la escena que imaginás." };
         referenceActions.Visibility = Visibility.Visible;
         useIdentity.Visibility = task.SelectedIndex == 0 && reference is not null ? Visibility.Visible : Visibility.Collapsed;
         clear.Visibility = reference is null ? Visibility.Collapsed : Visibility.Visible;
@@ -389,7 +390,12 @@ public sealed class VisualPane : UserControl
             var frames = duration.SelectedIndex == 1 ? 121 : 73;
             if (kind == VisualTask.Animation)
                 (width, height) = AnimationCanvas();
-            if (kind != VisualTask.Animation) { visual.Width = width; visual.Height = height; }
+            if (kind != VisualTask.Animation)
+            {
+                visual.Width = width; visual.Height = height;
+                if (!Fibo && side == 2048)
+                    (width, height) = VisualSizes.ForReference(width, height);
+            }
             visual.AnimationFrames = frames; visual.AnimationSteps = 4; Save();
             var chosenSeed = (long)RandomNumberGenerator.GetInt32(int.MaxValue);
             if (!string.IsNullOrWhiteSpace(seed.Text) && !long.TryParse(seed.Text, out chosenSeed)) throw new InvalidDataException("La semilla debe ser un número entero positivo o estar vacía.");
@@ -552,7 +558,7 @@ public sealed class VisualPane : UserControl
         var oldConsent = Accepted;
         try
         {
-            if (imageModel.SelectedIndex != (Fibo ? 0 : 1) || enhancePrompt.IsChecked != Assistant || animation.IsChecked != settings().Visual.IncludeAnimation)
+            if (imageModel.SelectedIndex != (Fibo ? 1 : 0) || enhancePrompt.IsChecked != Assistant || animation.IsChecked != settings().Visual.IncludeAnimation)
                 throw new Exception("La lista no muestra los modelos seleccionados para este perfil.");
             if (VisualCatalog.SupportsFibo(gpu()))
             {
@@ -563,10 +569,10 @@ public sealed class VisualPane : UserControl
                 animationModel.SelectedIndex = 0;
                 if (!Ltx || AnimationCanvas() != (960, 960)) throw new Exception("No se activó LTX nativo.");
                 animationModel.SelectedIndex = previousAnimation;
-                imageModel.SelectedIndex = 1;
+                imageModel.SelectedIndex = 0;
                 if (Fibo || !Summary.Contains("HiDream") || license.IsChecked != Accepted)
                     throw new Exception("No se seleccionó HiDream con su propia licencia.");
-                imageModel.SelectedIndex = 0;
+                imageModel.SelectedIndex = 1;
                 if (!Fibo || !Summary.Contains("Fibo") || license.IsChecked != Accepted)
                     throw new Exception("No se recuperó Fibo con su propia licencia.");
                 imageModel.SelectedIndex = original;
@@ -612,7 +618,7 @@ public sealed class VisualPane : UserControl
         if (!animationFormats || !size.IsEnabled || !size.Items[3].ToString()!.Contains("Vertical") || animationHint.Visibility != Visibility.Visible) throw new Exception("La orientación de la animación no se puede elegir.");
         if (reviewPreparedPrompt.Visibility != (Assistant ? Visibility.Visible : Visibility.Collapsed)) throw new Exception("La revisión de la descripción no sigue al asistente al animar.");
         task.SelectedIndex = 0; Refresh();
-        if (animationFormats || !size.Items[2].ToString()!.Contains("768 × 1024")) throw new Exception("La animación alteró los formatos de imagen.");
+        if (animationFormats || !size.Items[2].ToString()!.Contains("Vertical")) throw new Exception("La animación alteró los formatos de imagen.");
         if (reviewPreparedPrompt.Visibility != (Assistant ? Visibility.Visible : Visibility.Collapsed)) throw new Exception("La revisión de la descripción no sigue al asistente.");
     }
     private void Export()

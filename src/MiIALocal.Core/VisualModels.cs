@@ -6,10 +6,11 @@ public enum VisualTask { Image, Edit, Animation }
 public sealed class VisualSettings
 {
     public bool LicenseAccepted { get; set; }
-    public bool PreferHiDream { get; set; }
+    // Older settings wrote PreferHiDream=false even when Fibo was never explicitly selected.
+    public bool PreferFibo { get; set; }
     public bool FiboLicenseAccepted { get; set; }
     public bool FiboAssistant { get; set; }
-    public bool Fibo(GpuInfo? gpu) => !PreferHiDream && VisualCatalog.SupportsFibo(gpu);
+    public bool Fibo(GpuInfo? gpu) => PreferFibo && VisualCatalog.SupportsFibo(gpu);
     public bool Accepted(GpuInfo? gpu) => Fibo(gpu) ? FiboLicenseAccepted : HiDreamLicenseAccepted;
     public bool AssistantEnabled(GpuInfo? gpu) => Fibo(gpu) ? FiboAssistant : EnhancePrompt;
     public bool HiDreamLicenseAccepted { get; set; }
@@ -50,8 +51,8 @@ public static class VisualCatalog
     public const string HiDreamRevision = "377ec7124bc46a15736c68cd9e4ad6d7da7a7614";
     public static readonly VisualModel HiDream = new(new("visual-hidream-dev-fp8", "HiDream-O1 Dev · FP8 escalado", $"https://huggingface.co/Comfy-Org/HiDream-O1-Image/resolve/{HiDreamRevision}/checkpoints/hidream_o1_image_dev_fp8_scaled.safetensors", "7cbf53a475e0a13f92f2ec08bcffdb9b9de4305ef3b6f35cdd784d09dcd8d0cc", "hidream_o1_image_dev_fp8_scaled.safetensors", 8067535296), "checkpoints");
     public static readonly VisualModel HiDreamBf16 = new(new("visual-hidream-dev-bf16", "HiDream-O1 Dev · BF16 para RTX 3090", $"https://huggingface.co/Comfy-Org/HiDream-O1-Image/resolve/{HiDreamRevision}/checkpoints/hidream_o1_image_dev_bf16.safetensors", "cede93912730dd046fd39a20af008344a7dce75dafabd16e419a222c3e504051", "hidream_o1_image_dev_bf16.safetensors", 16365209824), "checkpoints");
-    // The model author recommends the Full (undistilled) checkpoint for editing; the Comfy template
-    // runs it at 40 steps, CFG 5, ModelNoiseScale 8 and patch seam smoothing.
+    // Full uses the author’s 50-step budget with the ComfyUI sampler and seam smoothing.
+    public const int HiDreamSteps = 50;
     public static readonly VisualModel HiDreamFull = new(new("visual-hidream-full-fp8", "HiDream-O1 Full · crear y editar · FP8 escalado", $"https://huggingface.co/Comfy-Org/HiDream-O1-Image/resolve/{HiDreamRevision}/checkpoints/hidream_o1_image_fp8_scaled.safetensors", "05ad98bc4a94557697f31b839f6dbf6dba293a353d9e3c52eef7818b5802d206", "hidream_o1_image_fp8_scaled.safetensors", 8067535296), "checkpoints");
     public static readonly VisualModel PromptAssistant = new(new("visual-gemma4-e4b-int8", "Asistente visual Gemma 4 E4B · INT8", "https://huggingface.co/Comfy-Org/gemma-4/resolve/63d0f7c476756b88910170c1df75e2384ea1af31/text_encoders/gemma4_e4b_it_int8_convrot.safetensors", "974d0c838ef4ac1a989b06ccb4e57691c21b6270dd8e345ffa7531f9388f117c", "gemma4_e4b_it_int8_convrot.safetensors", 8090965702), "text_encoders");
     // Single optional assistant; loaded in its own stage before the generator.

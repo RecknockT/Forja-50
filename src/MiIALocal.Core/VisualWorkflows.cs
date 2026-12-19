@@ -12,7 +12,10 @@ public static partial class VisualWorkflows
         { var values = inputs.ToDictionary(x => x.Item1, x => x.Item2); graph[id] = new { class_type = type, inputs = values }; return values; }
         object[] Link(string id, int slot = 0) => [id, slot];
         var animation = r.Task == VisualTask.Animation;
-        if (reference is not null) Node("20", "LoadImage", ("image", reference));
+        var photo = !r.Fibo && VisualPrompts.IsPhotoConversion(r);
+        // Let Gemma see the drawing, but never condition the reconstructed face on its pixels.
+        var reconstruct = photo && r.EnhancePrompt;
+        if (reference is not null && (!reconstruct || preparedPrompt is null)) Node("20", "LoadImage", ("image", reference));
         if (r.Ltx)
         {
             Node("1", "UNETLoader", ("unet_name", VisualCatalog.LtxTransformer.Asset.FileName), ("weight_dtype", "default"));
@@ -44,7 +47,7 @@ public static partial class VisualWorkflows
         else if (!animation)
         {
             Node("1", "CheckpointLoaderSimple", ("ckpt_name", VisualCatalog.HiDreamFull.Asset.FileName));
-            if (reference is not null)
+            if (reference is not null && !reconstruct)
                 Node("21", "ForjaFitReference", ("image", Link("20")), ("width", r.Width), ("height", r.Height));
             if (preparedPrompt is not null)
                 // The person already reviewed the assistant text: the diffusion stage receives it verbatim.
@@ -61,12 +64,11 @@ public static partial class VisualWorkflows
                 Node("32", "ForjaPreparedPrompt", ("text", prepared));
                 Node("4", "CLIPTextEncode", ("clip", Link("1", 1)), ("text", Link("32")));
             }
-            // The Full checkpoint is not distilled: it needs a real negative branch for CFG 5 and the
-            // recipe of the official Full template (40 steps, dpmpp_2m_sde_gpu, seam smoothing).
-            Node("5", "CLIPTextEncode", ("clip", Link("1", 1)), ("text", ""));
+            Node("5", "CLIPTextEncode", ("clip", Link("1", 1)),
+                ("text", reconstruct ? "cel shading, anime illustration, ink outlines, oversized cartoon eyes, doll face, plastic skin, CGI render" : ""));
             Node("6", "EmptyHiDreamO1LatentImage", ("width", r.Width), ("height", r.Height), ("batch_size", 1));
             var positive = Link("4"); var negative = Link("5");
-            if (reference is not null)
+            if (reference is not null && !reconstruct)
             {
                 Node("23", "HiDreamO1ReferenceImages", ("positive", positive), ("negative", negative), ("images.image_1", Link("21")));
                 positive = Link("23"); negative = Link("23", 1);
@@ -75,7 +77,7 @@ public static partial class VisualWorkflows
             Node("10", "HiDreamO1PatchSeamSmoothing", ("model", Link("7")), ("start_percent", 0.8), ("end_percent", 1.0),
                 ("pattern", "single_shift"), ("passes", "ramp_2_4"), ("blend", "median"), ("strength", 1.0));
             var model = Link("10");
-            Node("8", "BasicScheduler", ("model", model), ("scheduler", "normal"), ("steps", 40), ("denoise", 1.0));
+            Node("8", "BasicScheduler", ("model", model), ("scheduler", "normal"), ("steps", VisualCatalog.HiDreamSteps), ("denoise", 1.0));
             Node("9", "KSamplerSelect", ("sampler_name", "dpmpp_2m_sde_gpu"));
             Node("11", "SamplerCustom", ("model", model), ("positive", positive), ("negative", negative), ("latent_image", Link("6")),
                 ("add_noise", true), ("noise_seed", r.Seed), ("cfg", 5.0), ("sampler", Link("9")), ("sigmas", Link("8")));
@@ -194,14 +196,14 @@ public static partial class VisualWorkflows
     private static string SystemPrompt(VisualRequest r, bool hasReference) => r.Task switch
     {
         VisualTask.Animation => VisualPrompts.Animation,
-        VisualTask.Edit when VisualPrompts.IsPhotoConversion(r) => VisualPrompts.PhotoEdit,
+        VisualTask.Edit when VisualPrompts.IsPhotoConversion(r) => r.Fibo ? VisualPrompts.PhotoEdit : VisualPrompts.PhotoReconstruction,
         VisualTask.Edit => VisualPrompts.Edit,
         _ => hasReference ? VisualPrompts.NewScene : VisualPrompts.Create
     };
 
     private static string Instruction(VisualRequest r, bool hasReference) => r.Task == VisualTask.Image && hasReference
         ? "Create a new scene featuring the subject from the reference image. Preserve their identity and characteristic appearance. Scene request: " + r.Prompt
-        : VisualPrompts.IsPhotoConversion(r) ? VisualPrompts.PhotoDirection + " " + r.Prompt : r.Prompt;
+        : VisualPrompts.IsPhotoConversion(r) ? "Change only the art style of this exact image into a live-action photograph of the same person with natural human facial proportions. Keep every hairstyle, accessory, color, expression and background detail unchanged. " + r.Prompt : r.Prompt;
 
     private static void Validate(VisualRequest r, string? prefix, string? reference)
     {

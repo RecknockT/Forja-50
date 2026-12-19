@@ -127,9 +127,30 @@ static class VisualTests
             assert(JsonSerializer.Serialize(VisualWorkflows.BuildPrepare(hi with { EnhancePrompt = true }, "ref.png")).Contains("live-action photograph"), "Gemma no recibió la transformación.");
             return Task.CompletedTask;
         });
+        await test("HiDream principal: migración, selección manual y reconstrucción de retrato", () =>
+        {
+            var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16384, 15000, "fixture");
+            assert(VisualSizes.ForReference(2048, 1536) == (2304, 1728) && VisualSizes.ForReference(1536, 2048) == (1728, 2304), "Formato de máxima calidad incorrecto.");
+            var old = JsonSerializer.Deserialize<VisualSettings>("""{"PreferHiDream":false,"FiboLicenseAccepted":true}""")!;
+            assert(!old.Fibo(gpu) && !old.Accepted(gpu) && old.Ltx(gpu), "Migración de generador o licencia incorrecta.");
+            old.PreferFibo = true;
+            assert(JsonSerializer.Deserialize<VisualSettings>(JsonSerializer.Serialize(old))!.Fibo(gpu), "Se perdió la selección explícita de Fibo.");
+            var r = new VisualRequest(VisualTask.Edit, "Hacela una persona real", 2048, 2048, 17, EnhancePrompt: true);
+            var id = new string('a', 32);
+            var stage = JsonSerializer.SerializeToElement(VisualWorkflows.BuildPrepare(r, "ref.png"));
+            assert(stage.GetProperty("31").GetProperty("inputs").TryGetProperty("image", out _), "Gemma perdió la referencia.");
+            var final = JsonSerializer.SerializeToElement(VisualWorkflows.Build(r, id, "ref.png", "A photographic portrait."));
+            assert(!final.TryGetProperty("23", out _) && !final.TryGetProperty("20", out _)
+                && final.GetProperty("5").GetProperty("inputs").GetProperty("text").GetString()!.Contains("cel shading"), "Se copiaron los píxeles de la ilustración.");
+            var direct = JsonSerializer.SerializeToElement(VisualWorkflows.Build(r with { EnhancePrompt = false }, id, "ref.png"));
+            assert(direct.TryGetProperty("23", out _) && direct.GetProperty("5").GetProperty("inputs").GetProperty("text").GetString() == "",
+                "La conversión directa debe mantener la referencia y la guía negativa vacía.");
+            assert(VisualWorkflows.Build(r with { Prompt = "Cambiá el color del pelo" }, id, "ref.png", "Change hair color.").ContainsKey("23"), "La edición puntual perdió su referencia.");
+            return Task.CompletedTask;
+        });
         await test("Fibo: selección por GPU, licencias independientes, VGL y escalado exacto", () =>
         {
-            var settings = new VisualSettings { HiDreamLicenseAccepted = true };
+            var settings = new VisualSettings { HiDreamLicenseAccepted = true, PreferFibo = true };
             foreach (var name in new[] { "RTX 5080", "RTX 5070 Ti", "RTX 3090" })
             {
                 var gpu = new GpuInfo(0, "NVIDIA GeForce " + name, name.Contains("3090") ? 24576 : 16384, 15000, "fixture");
@@ -139,9 +160,9 @@ static class VisualTests
                 assert(fibo ? files.SequenceEqual(VisualCatalog.FiboModels) : files.Single() == VisualCatalog.HiDreamFull, "Perfil cruzado.");
                 var args = VisualRuntime.Arguments(new AppPaths(root), gpu, 8000, true);
                 assert(args.Contains("3.6") == fibo && args.Contains("--lowvram") != fibo, "Reserva de VRAM incorrecta.");
-                settings.PreferHiDream = true;
-                assert(!settings.Fibo(gpu) && settings.Accepted(gpu), "No se conserva la opción secundaria.");
-                settings.PreferHiDream = false;
+                settings.PreferFibo = false;
+                assert(!settings.Fibo(gpu) && settings.Accepted(gpu), "No se recupera HiDream.");
+                settings.PreferFibo = true;
             }
             var request = new VisualRequest(VisualTask.Edit, "Cambiá el sombrero", 2048, 2048, 1, Fibo: true);
             var vgl = JsonSerializer.Serialize(VisualWorkflows.BuildVgl(request, request.Prompt, "test.png"));
@@ -166,7 +187,7 @@ static class VisualTests
                 var graph = JsonSerializer.SerializeToElement(VisualWorkflows.Build(new(kind, "El brazo rojo", 1024, 1024, 42, EnhancePrompt: assistant), new string('a', 32), "reference.png"));
                 File.WriteAllText(Path.Combine(root, $"hidream-{kind}-{assistant}-graph.json"), graph.GetRawText());
                 assert(graph.GetProperty("1").GetProperty("class_type").GetString() == "CheckpointLoaderSimple", "No se carga el checkpoint integrado.");
-                assert(graph.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 40, "Full no usa su calendario de 40 pasos.");
+                assert(graph.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 50, "Full no usa su calendario de 50 pasos.");
                 assert(graph.GetProperty("23").GetProperty("inputs").GetProperty("images.image_1")[0].GetString() == "21", "La referencia no llega a HiDream.");
                 assert(graph.TryGetProperty("31", out _) == assistant, "Asistente obligatorio o ignorado.");
                 if (assistant) assert(graph.GetProperty("31").GetProperty("inputs").GetProperty("image")[0].GetString() == "22"
@@ -217,7 +238,7 @@ static class VisualTests
             assert(edit.GetProperty("9").GetProperty("inputs").GetProperty("sampler_name").GetString() == "dpmpp_2m_sde_gpu", "La edición no usa el muestreador Full.");
             assert(!edit.GetProperty("9").GetProperty("inputs").TryGetProperty("noise_clip_std", out _), "La edición reinyecta ruido por paso.");
             assert(edit.GetProperty("7").GetProperty("inputs").GetProperty("noise_scale").GetDouble() == 8.0, "La edición pierde la escala de ruido de Full.");
-            assert(edit.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 40 && edit.GetProperty("11").GetProperty("inputs").GetProperty("cfg").GetDouble() == 5.0, "La edición cambió el calendario o la guía.");
+            assert(edit.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 50 && edit.GetProperty("11").GetProperty("inputs").GetProperty("cfg").GetDouble() == 5.0, "La edición cambió el calendario o la guía.");
             var personalized = JsonSerializer.SerializeToElement(VisualWorkflows.Build(new(VisualTask.Image, "Frieren volando", 1024, 1024, 42), prefix, "wiki-reference.png"));
             assert(personalized.GetProperty("9").GetProperty("class_type").GetString() == "KSamplerSelect", "Una referencia única no usa el programador de edición.");
             var create = JsonSerializer.SerializeToElement(VisualWorkflows.Build(new(VisualTask.Image, "Robot", 1024, 1024, 42), prefix));
@@ -271,7 +292,7 @@ static class VisualTests
             var prefix = new string('a', 32);
             var full = JsonSerializer.SerializeToElement(VisualWorkflows.Build(new(VisualTask.Edit, "Cambiá el brazo", 2048, 2048, 42, FullEdit: true), prefix, "reference.png"));
             assert(full.GetProperty("1").GetProperty("inputs").GetProperty("ckpt_name").GetString() == VisualCatalog.HiDreamFull.Asset.FileName, "La edición con Full no carga su checkpoint.");
-            assert(full.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 40 && full.GetProperty("11").GetProperty("inputs").GetProperty("cfg").GetDouble() == 5.0, "La edición con Full no usa 40 pasos y CFG 5.");
+            assert(full.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 50 && full.GetProperty("11").GetProperty("inputs").GetProperty("cfg").GetDouble() == 5.0, "La edición con Full no usa 50 pasos y CFG 5.");
             assert(full.GetProperty("9").GetProperty("inputs").GetProperty("sampler_name").GetString() == "dpmpp_2m_sde_gpu", "La edición con Full no usa el muestreador oficial.");
             assert(full.GetProperty("5").GetProperty("class_type").GetString() == "CLIPTextEncode", "La edición con Full necesita rama negativa para CFG.");
             assert(full.GetProperty("10").GetProperty("class_type").GetString() == "HiDreamO1PatchSeamSmoothing"
@@ -284,7 +305,7 @@ static class VisualTests
             {
                 var unified = JsonSerializer.SerializeToElement(VisualWorkflows.Build(new(task, "Robot", 2048, 2048, 42, FullEdit: historicalFlag, HighPrecision: historicalFlag), prefix, task == VisualTask.Edit ? "reference.png" : null));
                 assert(unified.GetProperty("1").GetProperty("inputs").GetProperty("ckpt_name").GetString() == VisualCatalog.HiDreamFull.Asset.FileName
-                    && unified.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 40
+                    && unified.GetProperty("8").GetProperty("inputs").GetProperty("steps").GetInt32() == 50
                     && unified.GetProperty("11").GetProperty("inputs").GetProperty("cfg").GetDouble() == 5
                     && unified.GetProperty("10").GetProperty("class_type").GetString() == "HiDreamO1PatchSeamSmoothing", "Los ajustes heredados reactivan Dev o pierden la receta Full.");
             }
