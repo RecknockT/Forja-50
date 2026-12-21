@@ -16,7 +16,7 @@ public partial class MainWindow
 
     private void ShowChatPage(Uri? page)
     {
-        var home = page is null || page.AbsolutePath == "/";
+        var home = AgentConfiguration.IsLandingPage(page, runtime.AgentPort);
         ChatLanding.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         Chat.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
         VoiceTools.Visibility = !home && VoiceAllowed ? Visibility.Visible : Visibility.Collapsed;

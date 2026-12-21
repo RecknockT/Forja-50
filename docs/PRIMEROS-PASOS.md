@@ -90,9 +90,13 @@ Si hay una descarga en curso, pulsá **Cancelar** o **Pausar** y esperá a que s
 
 En la edición portable, **Descargar portable** guarda el ZIP verificado y muestra cómo conservar la carpeta `datos`. El reemplazo del portable sigue siendo manual.
 
-### Prueba opcional de OpenCode 2
+### Actualización a OpenCode 2
 
-Para probar la versión 2.6.6, cerrá Forja y abrila con la variable de entorno `FORJA_OPENCODE_V2=1` definida solo para esa sesión. Usá **Preparar IA** para obtener el ejecutable correspondiente. La versión 2 usa su propio historial. Los chats anteriores siguen en la versión 1 y no se convierten automáticamente. Para volver, cerrá Forja e iniciala sin esa variable.
+Desde Forja 0.4.63-dev se usa OpenCode 2.6.6. Si falta el nuevo componente, pulsá **Preparar IA**. Al iniciar la IA por primera vez, Forja convierte una copia de los chats de OpenCode 1 y los incorpora al historial de la versión 2. Dejá espacio en el disco para esa copia temporal. La duración depende del tamaño del historial.
+
+Se conservan los originales, los proyectos ocultos, los chats fijados y archivados y la última selección por carpeta. Si ya probaste la versión 2, tienen prioridad sus conversaciones y selecciones. Una interrupción permite reintentar al iniciar la IA. La migración no traslada autorizaciones de herramientas.
+
+Para consultar el historial original, cerrá Forja e iniciala con la variable de entorno `FORJA_OPENCODE_V2=0`. Al quitarla volvés a la versión 2. La migración se hace una vez. Los cambios posteriores en cada versión se guardan por separado.
 
 ## Datos y diagnóstico
 

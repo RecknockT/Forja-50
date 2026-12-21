@@ -516,6 +516,30 @@ await Test("OpenCode 2 conserva el proveedor local, los permisos y la lectura de
         "La voz debe leer únicamente el texto nuevo y completo.");
     return Task.CompletedTask;
 });
+await Test("OpenCode 2 combina el estado anterior sin reemplazar selecciones nuevas", () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "migracion"));
+    Assert(!ChatMigration.Needed(paths), "Una instalación nueva no necesita conversión.");
+    var state = Path.Combine(paths.Root, "agent-state");
+    var target = Path.Combine(state, "v2");
+    AppPaths.AtomicWrite(Path.Combine(state, "forja-chats.json"), """{"A":"ses_old","B":"ses_b"}""");
+    AppPaths.AtomicWrite(Path.Combine(target, "forja-chats.json"), """{"a":"ses_new"}""");
+    AppPaths.AtomicWrite(Path.Combine(state, "forja-chat-flags.json"), """{"ses_old":"pin","ses_b":"archive"}""");
+    AppPaths.AtomicWrite(Path.Combine(target, "forja-chat-flags.json"), """{"ses_old":"archive"}""");
+    AppPaths.AtomicWrite(Path.Combine(state, "forja-hidden-projects.json"), """["A","B"]""");
+    AppPaths.AtomicWrite(Path.Combine(target, "forja-hidden-projects.json"), """["a","C"]""");
+    ChatMigration.MergeState(paths);
+    ChatMigration.MergeState(paths);
+    string Read(string name) => File.ReadAllText(Path.Combine(target, $"forja-{name}.json"));
+    var chats = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(Read("chats"))!;
+    var flags = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(Read("chat-flags"))!;
+    var hidden = System.Text.Json.JsonSerializer.Deserialize<string[]>(Read("hidden-projects"))!;
+    Assert(chats.Count == 2 && chats["a"] == "ses_new" && chats["B"] == "ses_b"
+        && flags["ses_old"] == "archive" && flags["ses_b"] == "archive"
+        && hidden.Length == 3 && hidden.Contains("B") && hidden.Contains("C"), "Estado perdido o duplicado.");
+    Assert(File.ReadAllText(Path.Combine(state, "forja-chats.json")).Contains("ses_old"), "Se modificó V1.");
+    return Task.CompletedTask;
+});
 await Test("OpenCode 2: historial independiente, sesiones por carpeta y respuestas 204", async () =>
 {
     var paths = new AppPaths(Path.Combine(root, "chats-v2"));
@@ -541,6 +565,8 @@ await Test("OpenCode 2: historial independiente, sesiones por carpeta y respuest
     var history = new ChatHistory(paths, http, 18103, "test", true);
     var url = await history.NewAsync(folder, default);
     Assert(url == "http://127.0.0.1:18103/?session=ses_v2"
+        && !AgentConfiguration.IsLandingPage(new Uri(url), 18103)
+        && AgentConfiguration.IsLandingPage(new Uri(history.Home), 18103)
         && AgentConfiguration.SessionId(new Uri(url), 18103, folder) == "ses_v2"
         && AgentConfiguration.SessionId(new Uri(url + "&session=ses_other"), 18103, folder) is null,
         "Falta el chat creado o se confundieron las sesiones de OpenCode 2.");
@@ -615,7 +641,7 @@ await Test("OpenCode sin proyecto, selección, historial por carpeta y recuperac
     Assert(await first.ResumeAsync("", default) == first.Home, "La IA debe abrir sin proyecto.");
     var chats = await first.ListAsync(dir, default);
     Assert(chats.Length == 2 && chats[0].Id == "ses_b", "El historial debe aislar carpetas y ocultar archivados y subagentes.");
-    Assert(await first.NewAsync(dir, default) == AgentConfiguration.ChatUrl(18101, "ses_a"), "Crear chat en la carpeta elegida.");
+    Assert(await first.NewAsync(dir, default) == AgentConfiguration.ChatUrl(18101, "ses_a", false), "Crear chat en la carpeta elegida.");
     first.Remember(chats[1]);
     var sample = Path.Combine(dir, "trabajo.txt");
     File.WriteAllText(sample, "conservar");
@@ -625,15 +651,15 @@ await Test("OpenCode sin proyecto, selección, historial por carpeta y recuperac
     Assert(recent.Length == 1 && recent[0].Directory == other, "Quitar de recientes debe ocultar sólo la carpeta elegida incluso al reiniciar.");
     Assert(File.ReadAllText(sample) == "conservar" && (await reopened.ListAsync(dir, default)).Length == 2,
         "Quitar de recientes debe conservar archivos e historial.");
-    Assert(await reopened.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_a"), "Reabrir debe conservar la selección anterior.");
+    Assert(await reopened.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_a", false), "Reabrir debe conservar la selección anterior.");
     reopened.Remember(chats[1]);
     Assert((await reopened.ListAsync("", default)).Length == 3, "Al abrir otra vez la carpeta debe reaparecer en recientes.");
     var next = new ChatHistory(paths, http, 18102, "test");
-    Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_a"), "Reabrir el chat elegido con el puerto actual.");
-    Assert(await next.ResumeAsync(other, default) == AgentConfiguration.ChatUrl(18102, "ses_otro"), "No mezclar proyectos.");
+    Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_a", false), "Reabrir el chat elegido con el puerto actual.");
+    Assert(await next.ResumeAsync(other, default) == AgentConfiguration.ChatUrl(18102, "ses_otro", false), "No mezclar proyectos.");
     deleted = true;
-    Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_b"), "Si se borró el chat, usar el más reciente.");
-    Assert(AgentConfiguration.SessionId(new Uri(AgentConfiguration.ChatUrl(18102, "ses_a")), 18102, "") == "ses_a",
+    Assert(await next.ResumeAsync(dir, default) == AgentConfiguration.ChatUrl(18102, "ses_b", false), "Si se borró el chat, usar el más reciente.");
+    Assert(AgentConfiguration.SessionId(new Uri(AgentConfiguration.ChatUrl(18102, "ses_a", false)), 18102, "") == "ses_a",
         "La primera sesión abierta en OpenCode debe reconocerse incluso sin una carpeta inicial.");
 });
 await Test("Chats: fijar, archivar, restaurar, renombrar y eliminar sólo la sesión elegida", async () =>
@@ -695,7 +721,7 @@ await Test("Replanificación: identifica el chat del proyecto y conserva evidenc
     Assert(AgentConfiguration.SessionId(new Uri(url + "/ses_123"), 12345, project) == "ses_123", "Debe conservar el ID del chat activo.");
     Assert(AgentConfiguration.SessionId(new Uri(url + "/ses_123"), 12345, root) is null, "No debe aceptar un chat de otro proyecto.");
     Assert(AgentConfiguration.SessionId(new Uri(url + "/ses_123/more"), 12345, project) is null, "Debe reconocer solo la ruta de una sesión.");
-    var webUrl = AgentConfiguration.ChatUrl(55153, "ses_123");
+    var webUrl = AgentConfiguration.ChatUrl(55153, "ses_123", false);
     Assert(webUrl == "http://127.0.0.1:55153/server/aHR0cDovLzEyNy4wLjAuMTo1NTE1Mw/session/ses_123"
         && AgentConfiguration.SessionId(new Uri(webUrl), 55153, project) == "ses_123", "Debe reconocer la ruta actual de OpenCode.");
     Assert(AgentConfiguration.SessionId(new Uri(webUrl.Replace(":55153", ":12345")), 12345, project) is null,

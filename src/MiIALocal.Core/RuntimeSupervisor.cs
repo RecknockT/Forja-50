@@ -169,6 +169,11 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             activeModel = agentModelId;
             agentProfile = agentKey;
             History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
+            if (v2 && ChatMigration.Needed(paths))
+            {
+                SetState(RuntimeState.Loading, "Migrando los chats de OpenCode 1. Se conserva el historial original…");
+                await ChatMigration.RunAsync(paths, client, History, ct);
+            }
             settings.LastProject = selectedProject;
             paths.SaveSettings(settings);
             SetState(RuntimeState.Ready, $"IA lista. {agentModelName} está cargado.");

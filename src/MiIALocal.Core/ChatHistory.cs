@@ -17,6 +17,7 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
     // Sólo se guardan referencias locales. Los mensajes y títulos pertenecen a OpenCode.
     private string FlagsFile => Path.Combine(State, "forja-chat-flags.json");
     private Dictionary<string, string>? flags;
+    internal void ReloadFlags() => flags = null;
     private Dictionary<string, string> Flags
     {
         get
@@ -84,10 +85,35 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
         AppPaths.AtomicWrite(Index, JsonSerializer.Serialize(index));
     }
 
+    internal Task<JsonElement> ExportAsync(string id, CancellationToken ct) =>
+        RequestAsync($"experimental/session/{id}/export", ct);
+
+    internal async Task ImportAsync(string id, JsonElement export, CancellationToken ct)
+    {
+        var info = export.GetProperty("info");
+        var location = info.GetProperty("location");
+        var messages = export.GetProperty("messages");
+        if (info.GetProperty("id").GetString() != id) throw new InvalidDataException("Chat de origen incorrecto.");
+        try
+        {
+            var result = await RequestAsync("experimental/session/import", ct, HttpMethod.Post, new { info, location, messages });
+            if (result.GetProperty("id").GetString() != id) throw new InvalidDataException("No se confirmó la importación.");
+        }
+        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            // Una conversación ya importada puede tener respuestas nuevas. Nunca reemplazarla.
+            var existing = await ExportAsync(id, ct);
+            var current = existing.GetProperty("info");
+            if (current.GetProperty("id").GetString() != id || !SameFolder(
+                location.GetProperty("directory").GetString()!, current.GetProperty("location").GetProperty("directory").GetString()!))
+                throw;
+        }
+    }
+
     private async Task<JsonElement> RequestAsync(string route, CancellationToken ct, HttpMethod? method = null, object? body = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        timeout.CancelAfter(TimeSpan.FromSeconds(route.StartsWith("experimental/session/", StringComparison.Ordinal) ? 120 : 12));
         using var request = new HttpRequestMessage(method ?? HttpMethod.Get, Home + (v2 ? "api/" : "") + route);
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", auth);
         if (body is not null) request.Content = JsonContent.Create(body);

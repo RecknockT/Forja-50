@@ -13,7 +13,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.4.62-dev";
+    public const string Version = "0.4.63-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -29,7 +29,7 @@ public static class ReleaseProfile
         return new(id, name, $"https://github.com/kvmem/kvmem/releases/download/v{KvMemVersion}/{file}", sha256, file, bytes);
     }
     public static readonly DownloadAsset NativeEngine = new("ninfer5080", "Motor NInfer nativo Windows", "https://github.com/RecknockT/Forja-50/releases/download/ninfer-native-aee9106/ninfer-native-windows-sm120a-aee9106.zip", "db7b60c45f880dfdfed92a964270759b02ffb3b9e94817127593d49d1ff80524", "ninfer-native-windows-sm120a-aee9106.zip", 243616338);
-    public static readonly bool AgentV2 = Environment.GetEnvironmentVariable("FORJA_OPENCODE_V2") == "1";
+    public static readonly bool AgentV2 = Environment.GetEnvironmentVariable("FORJA_OPENCODE_V2") != "0";
     public static string AgentVersion => AgentV2 ? "2.6.6" : "1.19.6";
     public static readonly DownloadAsset Agent = AgentV2
         ? new("opencode-v2", "OpenCode 2", "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-windows-x64.zip",

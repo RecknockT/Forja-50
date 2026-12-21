@@ -232,6 +232,8 @@ public partial class MainWindow : Window
             }
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-visible.txt"), body);
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-location.txt"), Chat.Source?.AbsoluteUri ?? "sin dirección");
+            if (!Chat.IsVisible || ChatLanding.IsVisible || CurrentSession() is null)
+                throw new InvalidDataException("El chat está oculto o no tiene sesión activa.");
             await using (var capture = File.Create(Path.Combine(folder, "chat.png"))) await Chat.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, capture).WaitAsync(TimeSpan.FromSeconds(10));
             if (!(body.Contains("Qwen") || body.Contains("Inkling")) || body.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("El chat no mostró el modelo local autenticado.");
             AppPaths.AtomicWrite(Path.Combine(folder, "resultado.json"), System.Text.Json.JsonSerializer.Serialize(new { status = "PASS", gpu = gpu.Name, context = settings.ContextTokens, bodyCharacters = body.Length, date = DateTimeOffset.Now }, AppPaths.JsonOptions));

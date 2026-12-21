@@ -25,6 +25,9 @@ public static class AgentConfiguration
     private static string EncodePathSegment(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
         .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
+    public static bool IsLandingPage(Uri? page, int port) =>
+        page is null || (page.AbsolutePath == "/" && SessionId(page, port, "") is null);
+
     public static string? SessionId(Uri? source, int port, string project)
     {
         if (source is not { IsAbsoluteUri: true } || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != port)
