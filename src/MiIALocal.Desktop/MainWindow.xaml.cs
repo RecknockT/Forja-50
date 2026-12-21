@@ -68,8 +68,6 @@ public partial class MainWindow : Window
             new(QwenVoice.Warm, "Narradora cálida · Qwen3", Qwen: qwenVoice)
         ];
         VoiceChoice.ItemsSource = voices;
-        VoiceChoice.SelectedItem = voices.FirstOrDefault(v => v.Id == settings.ReplyVoice)
-            ?? voices.First(v => v.Id == "pocket-spanish-Assistant");
         UpdateVoiceUiState();
         visualPane = new(paths, () => settings, http, () => hardware?.SelectedGpu, RunOperationAsync,
             message => StatusLabel.Text = message, () => { UpdateConfigurationSummary(); if (IsLoaded) RefreshControls(); }, p =>
@@ -321,11 +319,19 @@ public partial class MainWindow : Window
                 else if (ModeChoice.SelectedIndex != 3 || settings.ContextTokens != QwenPlannerProfile.ExtendedContext || !ConfigurationSummary.Text.Contains("Basalt NVFP4")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
                 else
                 {
-                    if (VoiceChatButton.IsEnabled || DictateButton.IsEnabled || PreviewVoice.IsEnabled || TestMicrophone.IsEnabled || ReadReplies.IsEnabled)
+                    if (VoiceChoice.IsEnabled || VoiceChoice.SelectedItem is not ReplyVoice { Id: "none" }
+                        || VoiceChatButton.IsEnabled || DictateButton.IsEnabled || PreviewVoice.IsEnabled || TestMicrophone.IsEnabled || ReadReplies.IsEnabled)
                         throw new InvalidDataException("La voz debe estar bloqueada en 128K.");
                     ContextChoice.SelectedIndex = 0;
                     if (settings.ContextTokens != 98304 || !VoiceChatButton.IsEnabled || !DictateButton.IsEnabled || !VoiceChoice.IsEnabled)
                         throw new InvalidDataException("La voz debe habilitarse al elegir 96K.");
+                    VoiceChoice.SelectedItem = VoiceChoice.Items.Cast<ReplyVoice>().First(v => v.Id == QwenVoice.Warm);
+                    ContextChoice.SelectedIndex = 1;
+                    if (VoiceChoice.SelectedItem is not ReplyVoice { Id: "none" } || settings.ReplyVoice != QwenVoice.Warm)
+                        throw new InvalidDataException("128K debe mostrar Ninguno sin perder la voz elegida.");
+                    ContextChoice.SelectedIndex = 0;
+                    if (VoiceChoice.SelectedItem is not ReplyVoice { Id: QwenVoice.Warm })
+                        throw new InvalidDataException("96K debe recuperar la voz elegida.");
                     ModeChoice.SelectedIndex = 2;
                     ContextChoice.SelectedIndex = 1;
                     if (settings.UseRecommendedEngine || settings.EngineMode != EngineMode.Qwen4 || VoiceChatButton.IsEnabled)
@@ -807,6 +813,7 @@ public partial class MainWindow : Window
     }
 
     private bool VoiceAllowed => settings.ContextTokens < QwenPlannerProfile.ExtendedContext;
+    private bool syncingVoiceChoice;
     private const string VoiceLimit = "Voz desactivada en 128K para reservar RAM. Detené la IA y elegí un contexto menor para usar la voz.";
 
     private void UpdateVoiceUiState()
@@ -818,6 +825,14 @@ public partial class MainWindow : Window
             Silence();
         }
         VoiceChoice.IsEnabled = TestMicrophone.IsEnabled = allowed;
+        // El límite de contexto cambia la selección visible, no la preferencia guardada.
+        var visibleId = allowed ? settings.ReplyVoice : "none";
+        if (VoiceChoice.SelectedItem is not ReplyVoice current || current.Id != visibleId)
+        {
+            syncingVoiceChoice = true;
+            try { VoiceChoice.SelectedItem = VoiceChoice.Items.Cast<ReplyVoice>().FirstOrDefault(v => v.Id == visibleId); }
+            finally { syncingVoiceChoice = false; }
+        }
         if (dictation is null) DictateButton.IsEnabled = VoiceChatButton.IsEnabled = allowed;
         if (!allowed)
         {
@@ -880,13 +895,14 @@ public partial class MainWindow : Window
 
     private void VoiceChoice_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
+        if (syncingVoiceChoice || !VoiceAllowed) return;
         StopVoiceChat();
         Silence();
         ReadReplies.IsChecked = false;
         if (VoiceChoice.SelectedItem is not ReplyVoice voice) return;
+        settings.ReplyVoice = voice.Id;
         UpdateVoiceUiState();
         if (!IsLoaded) return;
-        settings.ReplyVoice = voice.Id;
         try { paths.SaveSettings(settings); }
         catch (Exception ex) { VoiceHint.Text = ex.Message; }
     }
