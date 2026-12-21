@@ -141,24 +141,34 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var agentModelName = basalt ? BasaltProfile.ModelName : qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
             var agentModelId = qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
 
+            var v2 = ReleaseProfile.AgentV2;
             var environment = new Dictionary<string, string>
             {
                 ["XDG_DATA_HOME"] = Path.Combine(paths.Root, "agent-data"), ["XDG_STATE_HOME"] = Path.Combine(paths.Root, "agent-state"),
                 ["XDG_CACHE_HOME"] = Path.Combine(paths.Root, "agent-cache"), ["XDG_CONFIG_HOME"] = Path.Combine(paths.Root, "agent-config"),
                 ["OPENCODE_CONFIG_CONTENT"] = AgentConfiguration.Build(ModelPort, modelKey, instruction, context, agentTuning,
                     agentModelName, agentModelId, mode),
-                ["OPENCODE_SERVER_PASSWORD"] = AgentPassword, ["OPENCODE_SERVER_USERNAME"] = "opencode",
+                [v2 ? "OPENCODE_PASSWORD" : "OPENCODE_SERVER_PASSWORD"] = AgentPassword,
                 ["OPENCODE_DISABLE_AUTOUPDATE"] = "true", ["OPENCODE_DISABLE_LSP_DOWNLOAD"] = "true", ["OPENCODE_DISABLE_DEFAULT_PLUGINS"] = "true",
                 ["OPENCODE_DISABLE_SHARE"] = "true", ["DO_NOT_TRACK"] = "1", ["OTEL_SDK_DISABLED"] = "true",
                 ["PATH"] = Path.GetDirectoryName(paths.GitExe) + ";" + Path.GetDirectoryName(paths.NodeExe) + ";" + Environment.GetEnvironmentVariable("PATH")
             };
             foreach (var (key, value) in gitEnvironment) environment[key] = value;
-            agent = OwnedProcess.Start(paths.AgentExe, ["serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString(), "--pure"], workingDirectory, NewLog("agente"), environment);
+            if (v2)
+            {
+                environment["OPENCODE_CONFIG_CONTENT"] = AgentConfiguration.ForV2(environment["OPENCODE_CONFIG_CONTENT"]);
+                environment["FORJA_LOCAL_API_KEY"] = modelKey;
+                foreach (var name in new[] { "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME" })
+                    environment[name] = Path.Combine(environment[name], "v2");
+            }
+            var arguments = new List<string> { "serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString() };
+            if (!v2) arguments.Add("--pure");
+            agent = OwnedProcess.Start(paths.AgentExe, arguments.ToArray(), workingDirectory, NewLog("agente"), environment);
             var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
-            await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/global/health"), auth, TimeSpan.FromMinutes(1), ct);
+            await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/{(v2 ? "api/info" : "global/health")}"), auth, TimeSpan.FromMinutes(1), ct);
             activeModel = agentModelId;
             agentProfile = agentKey;
-            History = new ChatHistory(paths, client, AgentPort, AgentPassword);
+            History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
             settings.LastProject = selectedProject;
             paths.SaveSettings(settings);
             SetState(RuntimeState.Ready, $"IA lista. {agentModelName} está cargado.");

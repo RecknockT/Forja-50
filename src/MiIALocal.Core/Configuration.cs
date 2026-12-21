@@ -13,7 +13,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.4.61-dev";
+    public const string Version = "0.4.62-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -29,7 +29,12 @@ public static class ReleaseProfile
         return new(id, name, $"https://github.com/kvmem/kvmem/releases/download/v{KvMemVersion}/{file}", sha256, file, bytes);
     }
     public static readonly DownloadAsset NativeEngine = new("ninfer5080", "Motor NInfer nativo Windows", "https://github.com/RecknockT/Forja-50/releases/download/ninfer-native-aee9106/ninfer-native-windows-sm120a-aee9106.zip", "db7b60c45f880dfdfed92a964270759b02ffb3b9e94817127593d49d1ff80524", "ninfer-native-windows-sm120a-aee9106.zip", 243616338);
-    public static readonly DownloadAsset Agent = new("opencode", "Agente OpenCode", "https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-windows-x64.zip", "fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc", "opencode-1.19.6.zip", 81943749);
+    public static readonly bool AgentV2 = Environment.GetEnvironmentVariable("FORJA_OPENCODE_V2") == "1";
+    public static string AgentVersion => AgentV2 ? "2.6.6" : "1.19.6";
+    public static readonly DownloadAsset Agent = AgentV2
+        ? new("opencode-v2", "OpenCode 2", "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-windows-x64.zip",
+            "27c459b7507a9d1c9177130113ddfc030dd2002a6377492a619eb0d8719bed02", "opencode-2.6.6.zip", 131844363)
+        : new("opencode", "Agente OpenCode", "https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-windows-x64.zip", "fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc", "opencode-1.19.6.zip", 81943749);
     public static readonly DownloadAsset Git = new("git", "Git portable", "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip", "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28", "mingit-2.56.1.2.zip", 52686313);
     public static readonly DownloadAsset GitHubCredentialManager = new("github-gcm", "Inicio de sesión de GitHub", "https://github.com/git-ecosystem/git-credential-manager/releases/download/v3.0.2/gcm-win-x64-3.0.2.zip", "9d2bef6e42a37654ea7ef33172bbcf1b6a1df6191fcf6a57dfbf39e1cbc27a0f", "gcm-win-x64-3.0.2.zip", 20793237);
     public static readonly DownloadAsset Node = new("node", "Node y npm portables", "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip", "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc", "node-24.24.0.zip");
@@ -122,7 +127,7 @@ public sealed class AppPaths
     public string EngineExe => KvMemWorker(ReleaseProfile.Engine);
     public string KvMemEngineExe(AppSettings settings) => KvMemWorker(ReleaseProfile.KvMemEngineFor(settings));
     public string KvMemCudaDirectory(AppSettings settings) => Path.Combine(KvMemRoot(ReleaseProfile.KvMemEngineFor(settings)), "runtime", "cuda");
-    public string AgentExe => Path.Combine(Runtime, "opencode", "opencode.exe");
+    public string AgentExe => Path.Combine(Runtime, ReleaseProfile.Agent.Id, "opencode.exe");
     public string GitExe => Path.Combine(Runtime, "git", "cmd", "git.exe");
     public string GitHubCredentialExe => Path.Combine(Runtime, ReleaseProfile.GitHubCredentialManager.Id, "git-credential-manager.exe");
     public string GitHubCredentialStore => Path.Combine(Root, "github-auth");

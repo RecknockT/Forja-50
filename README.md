@@ -6,7 +6,7 @@
 
 Aplicación de Windows 11 para trabajar con archivos, terminal y Git usando IA local. RTX 5070 Ti y RTX 5080 de escritorio (16 GB), o RTX 3090 (24 GB), con 32 GB de RAM.
 
-La versión en desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Git. En RTX 50 el perfil principal es Qwen4 NVFP4 con Basalt y MTP. En RTX 3090 se usa Qwen4 GSQ-RCO IQ3_XXS con KVMem PolyStrata sm86. Como alternativa podés elegir Inkling 2 Mini en RTX 50 o Swift en la RTX 3090. **Iniciar IA** carga el modelo seleccionado antes de abrir OpenCode. El modelo elegido planifica y ejecuta desde un único chat. En 128K la voz queda desactivada para reservar RAM. Con un contexto menor admite dictado local con Whisper en CPU por turnos y lectura de respuestas con Estilo JARVIS por defecto o dos voces opcionales de Qwen3-TTS en CPU. [Configuración de voz](docs/PRIMEROS-PASOS.md#un-solo-chat-en-opencode). El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full FP8 como generador principal, Fibo 2.0 Dev INT8 como alternativa con VGL automático y Real-ESRGAN ×2 en las RTX 50 (solo uso no comercial, [CC BY-NC 4.0](licenses/visual/CC-BY-NC-4.0.txt)), Gemma 4 12B INT8 como asistente opcional, [LTX-2.5 Distilled NVFP4](licenses/visual/LTX-2.x-LICENSE.md) como animador principal en RTX 50 y Wan 2.2 A14B como alternativa (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.
+La versión en desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Git. En RTX 50 el perfil principal es Qwen4 NVFP4 con Basalt y DFlash 2. En RTX 3090 se usa Qwen4 GSQ-RCO IQ3_XXS con KVMem PolyStrata sm86. Como alternativa podés elegir Inkling 2 Mini en RTX 50 o Swift en la RTX 3090. **Iniciar IA** carga el modelo seleccionado antes de abrir OpenCode. El modelo elegido planifica y ejecuta desde un único chat. En 128K la voz queda desactivada para reservar RAM. Con un contexto menor admite dictado local con Whisper en CPU por turnos y lectura de respuestas con Estilo JARVIS por defecto o dos voces opcionales de Qwen3-TTS en CPU. [Configuración de voz](docs/PRIMEROS-PASOS.md#un-solo-chat-en-opencode). El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full FP8 como generador principal, Fibo 2.0 Dev INT8 como alternativa con VGL automático y Real-ESRGAN ×2 en las RTX 50 (solo uso no comercial, [CC BY-NC 4.0](licenses/visual/CC-BY-NC-4.0.txt)), Gemma 4 12B INT8 como asistente opcional, [LTX-2.5 Distilled NVFP4](licenses/visual/LTX-2.x-LICENSE.md) como animador principal en RTX 50 y Wan 2.2 A14B como alternativa (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.
 
 **Administrar almacenamiento** permite eliminar modelos, componentes, caché, conversaciones y ajustes, mostrando rutas y espacio y pidiendo confirmación. El desinstalador ofrece la misma limpieza opcional; conservar datos es la opción inicial. Los archivos importados, los proyectos y los repositorios Git quedan protegidos. Ver [limpieza y desinstalación](docs/PRIMEROS-PASOS.md#administrar-almacenamiento-y-desinstalar).
 
@@ -14,15 +14,15 @@ La versión en desarrollo ofrece Programación con Inkling o Qwen, OpenCode y Gi
 
 | Ajuste inicial | RTX 5080 | RTX 5070 Ti | RTX 3090 |
 | --- | --- | --- | --- |
-| Motor | Basalt 0.8.0 | Basalt 0.8.0 | KVMem 0.20.poly2 sm86 |
+| Motor | Basalt 0.10.0 | Basalt 0.10.0 | KVMem 0.20.poly2 sm86 |
 | Modelo | Qwen4 NVFP4 | Qwen4 NVFP4 | Qwen4 GSQ-RCO IQ3_XXS |
 | Contexto lógico | 131.072 | 131.072 | 131.072 |
 | Historial / KV en GPU | KV completo | KV completo | 65.536 seleccionados + 8.192 de reserva |
 | Caché KV | INT8 | INT8 | Q8 con recuperación en RAM |
-| Decodificación especulativa | MTP · 8 borradores | MTP · 8 borradores | MTP · 3 borradores |
+| Decodificación especulativa | DFlash 2 · 8 borradores | DFlash 2 · 8 borradores | MTP · 3 borradores |
 | Validación física del perfil | RTX 5080 | Pendiente | Pendiente |
 
-En RTX 50 podés elegir 128K o 96K. [Pruebas de memoria con OpenCode y voz](docs/BASALT.md). El respaldo seleccionable usa llama.cpp b13435 con MTP de 2 borradores y Qwen4 GSQ-RCO IQ3_XXS con su tabla Q8. Cada motor necesita su propio modelo. Inkling 2 Mini con DSpark queda como alternativa seleccionable, con 64K predeterminados. Las selecciones manuales y los archivos descargados se conservan.
+En RTX 50 podés elegir 128K o 96K. [Pruebas de memoria con OpenCode y voz](docs/BASALT.md). El respaldo seleccionable usa llama.cpp b13581 con MTP de 2 borradores y Qwen4 GSQ-RCO IQ3_XXS con su tabla Q8. Cada motor necesita su propio modelo. Inkling 2 Mini con DSpark queda como alternativa seleccionable, con 64K predeterminados. Las selecciones manuales y los archivos descargados se conservan.
 
 En la 3090 se selecciona KVMem automáticamente y se deshabilita el motor exclusivo de RTX 50. Sus 128K emplean recuperación de historial; no equivalen a atender todos los tokens a la vez en GPU. Podés elegir 96K para reducir el consumo. Ver [perfil y límites de la 3090](docs/RTX3090.md).
 

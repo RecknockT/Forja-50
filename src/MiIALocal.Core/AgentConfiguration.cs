@@ -15,8 +15,10 @@ public static class AgentConfiguration
 
     private static string ChatPath(int port) => $"/server/{EncodePathSegment($"http://127.0.0.1:{port}")}/session/";
 
-    public static string ChatUrl(int port, string id)
+    public static string ChatUrl(int port, string id, bool? v2 = null)
     {
+        if (v2 ?? ReleaseProfile.AgentV2)
+            return $"http://127.0.0.1:{port}/?session={Uri.EscapeDataString(id)}";
         return $"http://127.0.0.1:{port}{ChatPath(port)}{Uri.EscapeDataString(id)}";
     }
 
@@ -27,6 +29,11 @@ public static class AgentConfiguration
     {
         if (source is not { IsAbsoluteUri: true } || source.Scheme != "http" || source.Host != "127.0.0.1" || source.Port != port)
             return null;
+        if (source.AbsolutePath == "/" && source.Query.StartsWith("?session=", StringComparison.Ordinal))
+        {
+            var session = source.Query["?session=".Length..];
+            return ValidSessionId(session) ? session : null;
+        }
         var prefix = string.IsNullOrWhiteSpace(project) ? ChatPath(port) : new Uri(ProjectUrl(port, project)).AbsolutePath + "/";
         if (!source.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
             prefix = ChatPath(port);
@@ -54,6 +61,40 @@ public static class AgentConfiguration
             ["agent"] = new { build = new { temperature = tuning.AgentTemperature }, plan = new { disable = true } }
         });
     }
+    public static string ForV2(string source)
+    {
+        using var document = JsonDocument.Parse(source);
+        var config = document.RootElement;
+        var provider = config.GetProperty("provider").GetProperty("local");
+        var pair = provider.GetProperty("models").EnumerateObject().Single();
+        var permissions = new List<object>();
+        foreach (var rule in config.GetProperty("permission").EnumerateObject())
+        {
+            if (rule.Name is "list" or "powershell" or "doom_loop") continue;
+            var action = rule.Name switch { "bash" => "shell", "task" => "subagent", _ => rule.Name };
+            if (rule.Value.ValueKind == JsonValueKind.String)
+                permissions.Add(new { action, resource = "*", effect = rule.Value.GetString() });
+            else foreach (var item in rule.Value.EnumerateObject())
+                permissions.Add(new { action, resource = item.Name, effect = item.Value.GetString() });
+        }
+        return JsonSerializer.Serialize(new
+        {
+            model = config.GetProperty("model"), default_agent = "build", update = "disable", share = "disabled",
+            instructions = config.GetProperty("instructions"), shell = config.GetProperty("shell"), permissions,
+            policies = new[] { new { action = "provider.use", resource = "*", effect = "deny" },
+                new { action = "provider.use", resource = "local", effect = "allow" } },
+            agents = new { plan = new { disabled = true }, title = new { model = config.GetProperty("model") } },
+            providers = new { local = new {
+                name = "Forja 50", env = new[] { "FORJA_LOCAL_API_KEY" },
+                package = "@opencode/ai/providers/openai-compatible",
+                settings = new { baseURL = provider.GetProperty("options").GetProperty("baseURL") },
+                models = new Dictionary<string, object> { [pair.Name] = new {
+                    name = pair.Value.GetProperty("name"), modelID = pair.Name,
+                    capabilities = new { tools = true }, limit = pair.Value.GetProperty("limit") } }
+            } }
+        });
+    }
+
     private static object Rules(PermissionMode mode)
     {
         if (mode == PermissionMode.Full)

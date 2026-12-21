@@ -9,8 +9,35 @@ public sealed class AgentSessions(HttpClient client, RuntimeSupervisor runtime)
 {
     public async Task<string?> LatestReplyAsync(string session, long since, CancellationToken ct)
     {
+        if (ReleaseProfile.AgentV2)
+        {
+            using var page = await GetAsync($"api/session/{Uri.EscapeDataString(session)}/message?limit=2&order=desc", ct);
+            return CompletedReplyV2(page.RootElement, since);
+        }
         using var messages = await GetAsync($"session/{Uri.EscapeDataString(session)}/message?limit=1", ct);
         return CompletedReply(messages.RootElement, since);
+    }
+
+    public static string? CompletedReplyV2(JsonElement page, long since)
+    {
+        var rows = page.GetProperty("data");
+        if (rows.GetArrayLength() == 0) return null;
+        // A completed V2 turn normally starts the descending page with an idle event.
+        var row = rows[0];
+        if (row.GetProperty("type").GetString() == "idle")
+        {
+            if (rows.GetArrayLength() < 2 || !row.TryGetProperty("outcome", out var outcome)
+                || outcome.GetString() != "succeeded") return null;
+            row = rows[1];
+        }
+        if (row.GetProperty("type").GetString() != "assistant"
+            || !row.TryGetProperty("finish", out var finish) || finish.GetString() != "stop"
+            || !row.GetProperty("time").TryGetProperty("completed", out var end)
+            || !end.TryGetInt64(out var time) || time < since) return null;
+        var text = string.Join("\n", row.GetProperty("content").EnumerateArray()
+            .Where(p => p.GetProperty("type").GetString() == "text")
+            .Select(p => p.GetProperty("text").GetString())).Trim();
+        return text.Length == 0 ? null : text;
     }
 
     public static string? CompletedReply(JsonElement messages, long since)

@@ -434,7 +434,7 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     var engine = config.RootElement.GetProperty("engine");
     var model = config.RootElement.GetProperty("models")[0];
     Assert(engine.GetProperty("resident-budget-gib").GetInt32() == 8 && engine.GetProperty("vram-reserve-mib").GetInt32() == 1050
-        && engine.GetProperty("drafter").GetString() == "mtp" && engine.GetProperty("spec").GetInt32() == 8
+        && engine.GetProperty("drafter").GetString() == "dflash2" && engine.GetProperty("spec").GetInt32() == 8
         && model.GetProperty("max-context").GetInt32() == 131072 && model.GetProperty("gpu").GetString() == "1"
         && model.GetProperty("alias").GetString() == QwenPlannerProfile.ModelId, "Configuración de Basalt inválida.");
     settings.ContextTokens = 98304;
@@ -497,6 +497,62 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     GpuProfiles.Apply(settings, rtx5080);
     Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
     return Task.CompletedTask;
+});
+await Test("OpenCode 2 conserva el proveedor local, los permisos y la lectura del último mensaje", () =>
+{
+    var json = AgentConfiguration.ForV2(AgentConfiguration.Build(1234, "secreto-de-prueba", "reglas.md", 131072));
+    using var doc = System.Text.Json.JsonDocument.Parse(json);
+    var provider = doc.RootElement.GetProperty("providers").GetProperty("local");
+    Assert(!json.Contains("secreto-de-prueba") && provider.GetProperty("settings").GetProperty("baseURL").GetString() == "http://127.0.0.1:1234/v1"
+        && provider.GetProperty("models").GetProperty("qwen-local").GetProperty("limit").GetProperty("context").GetInt32() == 131072,
+        "No se preservó el servidor privado o su contexto.");
+    var rules = doc.RootElement.GetProperty("permissions").EnumerateArray().ToArray();
+    bool Rule(string action, string pattern, string effect) => rules.Any(r => r.GetProperty("action").GetString() == action
+        && r.GetProperty("resource").GetString() == pattern && r.GetProperty("effect").GetString() == effect);
+    Assert(Rule("external_directory", "*", "ask") && Rule("subagent", "*", "deny") && Rule("shell", "*git *push*", "ask"),
+        "No se preservaron los límites de permisos.");
+    using var page = System.Text.Json.JsonDocument.Parse("""{"data":[{"type":"idle","outcome":"succeeded"},{"type":"assistant","time":{"completed":10},"finish":"stop","content":[{"type":"reasoning","text":"interno"},{"type":"text","text":"Listo"}]}]}""");
+    Assert(AgentSessions.CompletedReplyV2(page.RootElement, 8) == "Listo" && AgentSessions.CompletedReplyV2(page.RootElement, 11) is null,
+        "La voz debe leer únicamente el texto nuevo y completo.");
+    return Task.CompletedTask;
+});
+await Test("OpenCode 2: historial independiente, sesiones por carpeta y respuestas 204", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "chats-v2"));
+    var folder = Directory.CreateDirectory(Path.Combine(paths.Root, "Carpeta á + b")).FullName;
+    var title = "Inicial";
+    bool removed = false;
+    using var http = new HttpClient(new Handler(request =>
+    {
+        var uri = request.RequestUri!;
+        Assert(uri.IsLoopback && request.Headers.Authorization?.Scheme == "Basic" &&
+            uri.AbsolutePath is "/api/session" or "/api/session/ses_v2", "Ruta o autenticación V2 incorrecta.");
+        if (request.Method == HttpMethod.Patch || request.Method == HttpMethod.Delete)
+        {
+            Assert(uri.AbsolutePath == "/api/session/ses_v2" && uri.Query == "", "Ruta de modificación incorrecta.");
+            if (request.Method == HttpMethod.Patch) title = "Nuevo";
+            else removed = true;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+        var item = new { id = "ses_v2", location = new { directory = folder }, time = new { updated = 12 }, title };
+        object data = uri.AbsolutePath == "/api/session" && request.Method == HttpMethod.Get ? new[] { item } : item;
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(new { data }) };
+    }));
+    var history = new ChatHistory(paths, http, 18103, "test", true);
+    var url = await history.NewAsync(folder, default);
+    Assert(url == "http://127.0.0.1:18103/?session=ses_v2"
+        && AgentConfiguration.SessionId(new Uri(url), 18103, folder) == "ses_v2"
+        && AgentConfiguration.SessionId(new Uri(url + "&session=ses_other"), 18103, folder) is null,
+        "Falta el chat creado o se confundieron las sesiones de OpenCode 2.");
+    var chat = (await history.ListAsync(folder, default)).Single();
+    history.Remember(chat);
+    Assert(!File.Exists(Path.Combine(paths.Root, "agent-state", "forja-chats.json")), "V2 modificó el historial V1.");
+    await history.RenameAsync(chat, "Nuevo", default);
+    try { await history.DeleteAsync(chat with { Directory = paths.Root }, default); }
+    catch (InvalidDataException) { }
+    Assert(!removed, "Se eliminó una conversación de otra carpeta.");
+    await history.DeleteAsync(chat, default);
+    Assert(removed, "No se aceptó el código 204.");
 });
 await Test("Permisos por ejecución e instrucciones globales de OpenCode", () =>
 {

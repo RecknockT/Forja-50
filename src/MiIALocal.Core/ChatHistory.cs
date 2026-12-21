@@ -8,13 +8,14 @@ namespace MiIALocal.Core;
 public sealed record ProjectChat(string Id, string Directory, string Title, long Updated, bool Pinned = false, bool Archived = false);
 
 /// <summary>OpenCode guarda los mensajes. Forja recuerda el chat elegido y las carpetas ocultas en Recientes.</summary>
-public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, string password)
+public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, string password, bool v2 = false)
 {
     public string Home => $"http://127.0.0.1:{port}/";
-    private string Index => Path.Combine(paths.Root, "agent-state", "forja-chats.json");
-    private string HiddenFile => Path.Combine(paths.Root, "agent-state", "forja-hidden-projects.json");
+    private string State => Path.Combine(paths.Root, "agent-state", v2 ? "v2" : "");
+    private string Index => Path.Combine(State, "forja-chats.json");
+    private string HiddenFile => Path.Combine(State, "forja-hidden-projects.json");
     // Sólo se guardan referencias locales. Los mensajes y títulos pertenecen a OpenCode.
-    private string FlagsFile => Path.Combine(paths.Root, "agent-state", "forja-chat-flags.json");
+    private string FlagsFile => Path.Combine(State, "forja-chat-flags.json");
     private Dictionary<string, string>? flags;
     private Dictionary<string, string> Flags
     {
@@ -87,19 +88,27 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        using var request = new HttpRequestMessage(method ?? HttpMethod.Get, Home + route);
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Get, Home + (v2 ? "api/" : "") + route);
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", auth);
         if (body is not null) request.Content = JsonContent.Create(body);
         using var response = await client.SendAsync(request, timeout.Token);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<JsonElement>(timeout.Token);
+        if (v2 && response.StatusCode == System.Net.HttpStatusCode.NoContent)
+        {
+            if (method == HttpMethod.Patch) return await RequestAsync(route, timeout.Token);
+            if (method == HttpMethod.Delete) return JsonSerializer.SerializeToElement(true);
+        }
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(timeout.Token);
+        return v2 ? result.GetProperty("data") : result;
     }
 
     private ProjectChat? Parse(JsonElement item)
     {
-        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var key)
+        if (item.ValueKind != JsonValueKind.Object) return null;
+        var location = v2 && item.TryGetProperty("location", out var nested) ? nested : item;
+        if (location.ValueKind != JsonValueKind.Object || !item.TryGetProperty("id", out var key)
             || key.ValueKind != JsonValueKind.String || key.GetString() is not { } id || !AgentConfiguration.ValidSessionId(id)
-            || !item.TryGetProperty("directory", out var dir) || dir.ValueKind != JsonValueKind.String || dir.GetString() is not { } directory
+            || !location.TryGetProperty("directory", out var dir) || dir.ValueKind != JsonValueKind.String || dir.GetString() is not { } directory
             || !Path.IsPathFullyQualified(directory) || item.TryGetProperty("parentID", out var parent) && parent.ValueKind == JsonValueKind.String
             || !item.TryGetProperty("time", out var time) || time.ValueKind != JsonValueKind.Object || time.TryGetProperty("archived", out var archived) && archived.ValueKind == JsonValueKind.Number) return null;
         var title = item.TryGetProperty("title", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
@@ -111,22 +120,30 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
     public async Task<ProjectChat?> GetAsync(string id, CancellationToken ct) =>
         AgentConfiguration.ValidSessionId(id) ? Parse(await RequestAsync("session/" + id, ct)) : null;
 
-    private static string ChatRoute(ProjectChat chat)
+    private string ChatRoute(ProjectChat chat)
     {
         if (!AgentConfiguration.ValidSessionId(chat.Id)) throw new InvalidDataException("Chat inválido.");
-        return "session/" + chat.Id + "?directory=" + Uri.EscapeDataString(chat.Directory);
+        return "session/" + chat.Id + (v2 ? "" : "?directory=" + Uri.EscapeDataString(chat.Directory));
     }
 
     public async Task RenameAsync(ProjectChat chat, string title, CancellationToken ct)
     {
         title = title.Trim();
         if (title.Length is 0 or > 160) throw new ArgumentException("Usá un título de 1 a 160 caracteres.");
+        await VerifyLocationAsync(chat, ct);
         var result = Parse(await RequestAsync(ChatRoute(chat), ct, HttpMethod.Patch, new { title }));
         if (result?.Id != chat.Id || result.Title != title) throw new InvalidDataException("No se pudo cambiar el título.");
     }
 
+    private async Task VerifyLocationAsync(ProjectChat chat, CancellationToken ct)
+    {
+        if (v2 && (await GetAsync(chat.Id, ct) is not { } current || !SameFolder(current.Directory, chat.Directory)))
+            throw new InvalidDataException("El chat ya no pertenece a este proyecto.");
+    }
+
     public async Task DeleteAsync(ProjectChat chat, CancellationToken ct)
     {
+        await VerifyLocationAsync(chat, ct);
         var result = await RequestAsync(ChatRoute(chat), ct, HttpMethod.Delete);
         if (result.ValueKind != JsonValueKind.True) throw new InvalidDataException("OpenCode no confirmó la eliminación.");
         if (Flags.ContainsKey(chat.Id)) SetFlag(chat.Id, null);
@@ -138,8 +155,9 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
 
     public async Task<ProjectChat[]> ListAsync(string directory, CancellationToken ct, bool includeArchived = false)
     {
-        var route = string.IsNullOrEmpty(directory) ? "experimental/session?roots=true&limit=200"
-            : "session?roots=true&limit=200&directory=" + Uri.EscapeDataString(directory);
+        var route = v2 ? "session?limit=200"
+            : string.IsNullOrEmpty(directory) ? "experimental/session?roots=true&limit=200" : "session?roots=true&limit=200";
+        if (!string.IsNullOrEmpty(directory)) route += "&directory=" + Uri.EscapeDataString(directory);
         var result = await RequestAsync(route, ct);
         if (result.ValueKind != JsonValueKind.Array) throw new JsonException("Respuesta de historial inválida.");
         var hidden = directory.Length == 0 ? HiddenProjects() : null;
@@ -155,9 +173,11 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
     public async Task<string> NewAsync(string directory, CancellationToken ct)
     {
         if (!Directory.Exists(directory)) throw new DirectoryNotFoundException("Elegí una carpeta de proyecto válida.");
-        var chat = Parse(await RequestAsync("session?directory=" + Uri.EscapeDataString(directory), ct, HttpMethod.Post, new { }));
+        var chat = Parse(v2
+            ? await RequestAsync("session", ct, HttpMethod.Post, new { location = new { directory } })
+            : await RequestAsync("session?directory=" + Uri.EscapeDataString(directory), ct, HttpMethod.Post, new { }));
         if (chat is null || !SameFolder(chat.Directory, directory)) throw new InvalidDataException("OpenCode no pudo abrir la carpeta elegida.");
-        return AgentConfiguration.ChatUrl(port, chat.Id);
+        return AgentConfiguration.ChatUrl(port, chat.Id, v2);
     }
 
     public async Task<string> ResumeAsync(string directory, CancellationToken ct)
@@ -171,12 +191,12 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
                 try
                 {
                     if (await GetAsync(last, ct) is { Archived: false } saved && SameFolder(saved.Directory, directory))
-                        return AgentConfiguration.ChatUrl(port, saved.Id);
+                        return AgentConfiguration.ChatUrl(port, saved.Id, v2);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { }
             }
             var latest = (await ListAsync(directory, ct)).FirstOrDefault();
-            return latest is null ? await NewAsync(directory, ct) : AgentConfiguration.ChatUrl(port, latest.Id);
+            return latest is null ? await NewAsync(directory, ct) : AgentConfiguration.ChatUrl(port, latest.Id, v2);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
         {

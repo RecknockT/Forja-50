@@ -1,10 +1,31 @@
 # Qwen4 en RTX 50
 
-El perfil automático usa [Basalt 0.8.0](https://github.com/jesdga95/basalt/releases/tag/v0.8.0) y un [archivo NVFP4 de 34,4 GB](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/e986e975935d96b01f491dd9f9bf4ca9dce112d5). El motor lee la tabla de embeddings directamente del SSD, usa KV INT8 y MTP con hasta ocho borradores. El límite de 8 GiB se aplica a la memoria residente de expertos. El proceso también necesita memoria para trabajar.
+El perfil automático usa [Basalt 0.10.0](https://github.com/jesdga95/basalt/releases/tag/v0.10.0) y un [archivo NVFP4 de 34,4 GB](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/e986e975935d96b01f491dd9f9bf4ca9dce112d5). El motor lee la tabla de embeddings directamente del SSD, usa KV INT8 y DFlash 2 con hasta ocho borradores. El límite de 8 GiB se aplica a la memoria residente de expertos. El proceso también necesita memoria para trabajar.
+
+## Comparativa del 21 de diciembre de 2026
+
+RTX 5080 de escritorio, 32 GB de RAM, SSD y Basalt 0.10.0 con 131.072 tokens de capacidad. Se usaron 8 GiB para expertos, reserva de 1.050 MiB de VRAM, ocho borradores, lectura directa y 2.048 tokens de razonamiento. Cada perfil consultó una herramienta de prueba y generó una solución por tarea. Se ejecutaron 100 casos por solución. Los tiempos de código excluyen el arranque y la consulta de la herramienta.
+
+| Pesos | Borrador | KV | Cola /100 | Vuelos /100 | Código, cola + vuelos (s) | Contexto (s) | VRAM libre mínima (MiB) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| NVFP4 | DFlash 2 | INT8 | 100 | 100 | 12,25 | 9,61 | 1.143 |
+| NVFP4 | MTP | INT8 | 100 | 100 | 16,11 | 10,41 | 1.011 |
+| NVFP4 | DFlash 2 | K8V5 | 14 | 100 | 14,42 | 12,22 | 1.121 |
+| NVFP4 | MTP | K8V5 | 100 | 100 | 13,05 | 12,47 | 1.126 |
+| STQ 4.0 | DFlash 2 | INT8 | 8 | 100 | 12,88 | 13,95 | 1.144 |
+| STQ 4.0 | MTP | INT8 | 23 | 100 | 18,49 | 14,19 | 1.151 |
+| STQ 4.0 | DFlash 2 | K8V5 | 100 | 100 | 11,95 | 17,14 | 971 |
+| STQ 4.0 | MTP | K8V5 | 17 | 100 | 21,08 | 18,64 | 1.140 |
+
+Todos recuperaron tres claves con 125.674 tokens de entrada. NVFP4 con DFlash 2 e INT8 fue el más rápido en esa prueba. Sus picos de equipo completo fueron 15.160 MiB de VRAM y 28.969 MiB de RAM, muestreados cada 50 ms. El margen depende de las demás aplicaciones. En otra tanda con 5 GiB para expertos todas las soluciones de cola pasaron los 100 casos. Las muestras no permiten generalizar la calidad de cada cuantización.
+
+### Voz y OpenCode 2.6.6 a 96K
+
+Con NVFP4, DFlash 2 e INT8 se probaron dos turnos en el mismo chat con el visor WebView2 y los componentes de Forja en una ventana de prueba aislada. Whisper transcribió dos muestras generadas localmente sin abrir el micrófono. Qwen recordó el color de la primera respuesta en la segunda. Estilo JARVIS reprodujo ambas respuestas y el controlador volvió a habilitar el siguiente turno. El equipo alcanzó 15.140 MiB de VRAM y 27.531 MiB de RAM en uso. Quedaron al menos 1.163 MiB de VRAM y 4.378 MiB de RAM disponibles. Esta prueba corta no mide el consumo con el contexto lleno.
 
 ## Prueba local del 17 de diciembre de 2026
 
-RTX 5080 de escritorio con monitor conectado, 32 GB de RAM y OpenCode 1.19.6. Dos turnos por sesión. El primero asignó una clave y el segundo pidió recuperarla después de añadir registros sintéticos. Se midió la memoria del equipo completo cada 100 ms desde el inicio de la prueba hasta el cierre del motor. Los valores son máximos observados y pueden variar con otros procesos.
+Basalt 0.8.0 en RTX 5080 de escritorio con monitor conectado, 32 GB de RAM y OpenCode 1.19.6. Dos turnos por sesión. El primero asignó una clave y el segundo pidió recuperarla después de añadir registros sintéticos. Se midió la memoria del equipo completo cada 100 ms desde el inicio de la prueba hasta el cierre del motor. Los valores son máximos observados y pueden variar con otros procesos.
 
 | Perfil | Tokens totales del segundo turno según OpenCode | RAM máxima | VRAM máxima | RAM libre mínima | VRAM libre mínima |
 | --- | ---: | ---: | ---: | ---: | ---: |

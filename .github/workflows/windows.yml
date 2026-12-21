@@ -89,12 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
-            0.4.61 · Usá el modelo local desde Gromi
+            0.4.62 · Qwen4 con DFlash 2 en RTX 50
 
-            - En Programación, iniciá la IA y marcá Gromi. En una versión compatible de Gromi para Windows, elegí Forja 50 al crear un agente personal.
-            - El agente usa el modelo cargado en esta PC. La clave se queda en Forja y las consultas no tienen acceso a OpenCode, los archivos ni la terminal.
-            - Mientras esté activo, otros programas de tu usuario de Windows también pueden consultar el modelo. Desmarcá Gromi o detené la IA para dejar de compartirlo.
-            - La conexión se probó con un modelo simulado. Falta validarla con un modelo en GPU.
+            - Basalt 0.10.0 usa NVFP4, DFlash 2 y caché INT8 en la serie 50. Se conserva llama.cpp con MTP como respaldo.
+            - 128K para texto y 96K para charla por voz. Se actualizaron Whisper, NAudio y llama.cpp.
+            - OpenCode 2.6.6 disponible como prueba separada con FORJA_OPENCODE_V2=1. El historial anterior sigue disponible al volver a la versión predeterminada.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

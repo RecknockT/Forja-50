@@ -579,7 +579,7 @@ public partial class MainWindow : Window
         try
         {
             ModeChoice.SelectedIndex = basalt ? 3 : qwen4 ? 2 : inkling ? 1 : 0;
-            ModeHint.Text = basalt ? "Qwen4 con MTP en RTX 50. Para usar el respaldo, elegí llama.cpp y prepará su modelo."
+            ModeHint.Text = basalt ? "Qwen4 con DFlash 2 en RTX 50. Para usar el respaldo, elegí llama.cpp y prepará su modelo."
                 : qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
                 : inkling ? "Inkling 2 Mini para planificar y ejecutar en OpenCode."
                 : GpuProfiles.Is3090(settings) ? "RTX 3090: motor KVMem para RTX 30 y Qwen Swift. Perfil inicial 128K para aprovechar los 24 GB; validación física pendiente." : $"KVMem {ReleaseProfile.KvMemVersion} con Qwen Swift, contexto 32K o 64K y caché KV en RAM. Validación física pendiente.";
@@ -667,8 +667,8 @@ public partial class MainWindow : Window
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
         if (settings.EngineMode == EngineMode.Basalt)
         {
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{BasaltProfile.ModelName}\nBasalt 0.8.0 · MTP 8 · KV INT8\n"
-                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveMiB:N0} MiB\nOpenCode 1.19.6 · 127.0.0.1";
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{BasaltProfile.ModelName}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\n"
+                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveMiB:N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
         if (settings.EngineMode == EngineMode.Qwen4)
@@ -677,12 +677,12 @@ public partial class MainWindow : Window
             {
                 ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{QwenPlannerProfile.ModelName}\nKVMem PolyStrata 0.20.poly2 · sm86\n"
                     + $"Contexto: {settings.ContextTokens:N0} tokens · MTP 3 · KV Q8\n"
-                    + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode 1.19.6 · 127.0.0.1";
+                    + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
                 return;
             }
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13435 · MTP 2 · CUDA 13.5\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13581 · MTP 2 · CUDA 13.5\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens · 1 sesión\nFlash Attention · KV Q8/Q8\n"
-                + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode 1.19.6 · 127.0.0.1";
+                + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
         if (settings.EngineMode == EngineMode.Inkling)
@@ -691,11 +691,11 @@ public partial class MainWindow : Window
                 + $"Contexto: {settings.ContextTokens:N0} tokens{(settings.ContextTokens != InklingProfile.Context ? " · experimental" : "")} · 1 sesión\n"
                 + $"Flash Attention · KV {InklingProfile.KvType} para K y {InklingProfile.ValueCacheType(settings.ContextTokens)} para V\n"
                 + $"DSpark Q8_0 · {InklingProfile.DraftTokens} borradores\nRazonamiento: {InklingProfile.ThinkingTokens:N0} tokens\n"
-                + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB\nOpenCode 1.19.6 · 127.0.0.1";
+                + $"VRAM libre al iniciar: {InklingProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
         var t = settings.Tuning;
-         ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\nAjustes: {(settings.UseRecommendedProfile ? "automáticos" : "personalizados")}\nQwen 27B · Swift 1.5 · IQ3_S\nKVMem {ReleaseProfile.KvMemVersion}\nOpenCode 1.19.6\nGit 2.56.1.2 · Node 24.24.0\nContexto: {settings.ContextTokens:N0} tokens\nHistorial GPU: {t.HistoryTokens:N0}\nReserva GPU: {t.GenerationReserve:N0}\nCaché RAM: {t.EffectiveHostMiB(settings.ContextTokens):N0} MiB\nKV: {t.KvType} · GDN: FP16\nInicio / reciente: {t.SinkTokens} / {t.RecentTokens}\nPrefill: {t.PrefillChunk} · MTP: {t.DraftTokens} borradores\nNgram: {t.NgramDraftTokens} · mínimo {t.NgramMinMatch}\nMTP adaptativo: desactivado\nVentana MTP: historial completo\nRazonamiento: {t.ThinkingTokens:N0} tokens\nSalida máxima: {t.MaxOutput:N0} tokens\nTemperatura motor / agente: {t.Temperature} / {t.AgentTemperature}\nTop P: {t.TopP} · Top K: {t.TopK}\nMin P: {t.MinP}\n1 sesión · 1 petición a la vez\nVisión / caché SSD: desactivadas\nPerfil automático: desactivado\nRed: solo 127.0.0.1\nHistorial: resumen automático";
+         ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\nAjustes: {(settings.UseRecommendedProfile ? "automáticos" : "personalizados")}\nQwen 27B · Swift 1.5 · IQ3_S\nKVMem {ReleaseProfile.KvMemVersion}\nOpenCode {ReleaseProfile.AgentVersion}\nGit 2.56.1.2 · Node 24.24.0\nContexto: {settings.ContextTokens:N0} tokens\nHistorial GPU: {t.HistoryTokens:N0}\nReserva GPU: {t.GenerationReserve:N0}\nCaché RAM: {t.EffectiveHostMiB(settings.ContextTokens):N0} MiB\nKV: {t.KvType} · GDN: FP16\nInicio / reciente: {t.SinkTokens} / {t.RecentTokens}\nPrefill: {t.PrefillChunk} · MTP: {t.DraftTokens} borradores\nNgram: {t.NgramDraftTokens} · mínimo {t.NgramMinMatch}\nMTP adaptativo: desactivado\nVentana MTP: historial completo\nRazonamiento: {t.ThinkingTokens:N0} tokens\nSalida máxima: {t.MaxOutput:N0} tokens\nTemperatura motor / agente: {t.Temperature} / {t.AgentTemperature}\nTop P: {t.TopP} · Top K: {t.TopK}\nMin P: {t.MinP}\n1 sesión · 1 petición a la vez\nVisión / caché SSD: desactivadas\nPerfil automático: desactivado\nRed: solo 127.0.0.1\nHistorial: resumen automático";
     }
     private void ApplyHardwareProfile()
     {
@@ -1259,6 +1259,8 @@ public partial class MainWindow : Window
                 var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(paths.Root, "browser"));
                 await Chat.EnsureCoreWebView2Async(environment);
                 await Chat.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OpenCodeStartup.ChatAppearance);
+                if (ReleaseProfile.AgentV2)
+                    OpenCodeStartup.AuthenticateV2(Chat.CoreWebView2, () => (runtime.AgentPort, runtime.AgentPassword));
                 Chat.CoreWebView2.BasicAuthenticationRequested += (_, e) =>
                 {
                     if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Host == "127.0.0.1" && uri.Port == runtime.AgentPort)

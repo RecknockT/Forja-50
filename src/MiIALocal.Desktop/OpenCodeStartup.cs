@@ -1,9 +1,24 @@
 using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
 
 namespace MiIALocal.Desktop;
 
 internal static class OpenCodeStartup
 {
+    internal static void AuthenticateV2(CoreWebView2 browser, Func<(int Port, string Password)> server)
+    {
+        browser.AddWebResourceRequestedFilter("http://127.0.0.1:*/api/*", CoreWebView2WebResourceContext.All,
+            CoreWebView2WebResourceRequestSourceKinds.All);
+        browser.WebResourceRequested += (_, e) =>
+        {
+            var (port, password) = server();
+            if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || uri.Scheme != "http"
+                || uri.Host != "127.0.0.1" || uri.Port != port || !uri.AbsolutePath.StartsWith("/api/", StringComparison.Ordinal)) return;
+            var credential = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + password));
+            e.Request.Headers.SetHeader("Authorization", "Basic " + credential);
+        };
+    }
+
     internal const string ChatAppearance = """
         (() => {
             if (window !== window.top || location.hostname !== '127.0.0.1') return;
@@ -115,6 +130,21 @@ internal static class OpenCodeStartup
     internal static string InsertDictation(Uri page, string text, bool submit = false) => $$"""
         (() => {
             if (location.href !== {{JsonSerializer.Serialize(page.AbsoluteUri)}}) return false;
+            if ({{(MiIALocal.Core.ReleaseProfile.AgentV2 ? "true" : "false")}}) {
+                const input = document.querySelector('textarea[enterkeyhint="send"]');
+                if (!input || !document.querySelector('button[aria-multiline="true"]') ||
+                    input.disabled || input.readOnly || document.querySelector('[role="dialog"]')) return false;
+                const send = {{(submit ? "true" : "false")}};
+                if (send && input.value.trim()) return false;
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+                const prefix = input.value && !/\s$/.test(input.value) ? ' ' : '';
+                if (!document.execCommand('insertText', false, prefix + {{JsonSerializer.Serialize(text)}})) return false;
+                if (send) return !input.dispatchEvent(new KeyboardEvent('keydown', {
+                    key:'Enter', code:'Enter', keyCode:13, which:13, bubbles:true, cancelable:true
+                }));
+                return true;
+            }
             const editor = document.querySelector('[data-component="prompt-input"][contenteditable="true"]');
             if (!editor?.getClientRects().length || editor.classList.contains('font-mono!')) return false;
             if ({{(submit ? "true" : "false")}} && editor.textContent?.trim()) return false;
