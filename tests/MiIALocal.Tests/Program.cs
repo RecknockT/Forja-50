@@ -530,14 +530,14 @@ await Test("RAM y VRAM por motor, perfiles de 64 GB y límites de la prueba", ()
             && engine.GetProperty("vram-reserve-mib").GetInt32() == (large ? 1536 : 1050)
             && model.GetProperty("vision").GetString() == "dynamic" && model.GetProperty("max-context").GetInt32() == context, "Perfil de memoria incorrecto.");
     }
-    var probe = new ContextProbe();
+    var probe = new MiIALocal.Core.ContextProbe();
     Assert(probe.Sample(new(16303, 15000, 1000), (42000, 20000)), "Falso corte.");
     using var answer = System.Text.Json.JsonDocument.Parse("""{"usage":{"prompt_tokens":250000,"completion_tokens":23},"choices":[{"message":{"content":"LIMA728 DELTA194 ZULU526 456121"}}]}""");
     probe.Evaluate(answer.RootElement, "456121");
     Assert(probe.Report(262144).Contains("superada"), "No reconoció la respuesta.");
     Assert(!probe.Sample(new(16303, 15800, 450), (43000, 19000)) && probe.PeakRam == 43000
         && probe.FreeVram == 450 && probe.Report(262144).Contains("no cumplido"), "No cortó por falta de VRAM.");
-    Assert(!new ContextProbe().Sample(new(16303, 15000, 1000), (62000, 1500)), "No cortó por falta de RAM.");
+    Assert(!new MiIALocal.Core.ContextProbe().Sample(new(16303, 15000, 1000), (62000, 1500)), "No cortó por falta de RAM.");
     return Task.CompletedTask;
 });
 await Test("Visión dinámica de Basalt a 96K y 128K y adjuntos en OpenCode", () =>
