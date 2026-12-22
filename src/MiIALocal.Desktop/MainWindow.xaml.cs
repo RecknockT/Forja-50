@@ -229,7 +229,7 @@ public partial class MainWindow : Window
                 await Task.Delay(1000);
                 try { body = System.Text.Json.JsonSerializer.Deserialize<string>(await Chat.CoreWebView2.ExecuteScriptAsync("document.body ? document.body.innerText : ''").WaitAsync(TimeSpan.FromSeconds(5))) ?? ""; }
                 catch (TimeoutException) { continue; }
-                if ((body.Contains("Qwen") || body.Contains("Inkling")) && (body.Contains("Nueva sesión") || body.Contains("New session") || body.Contains("Pregunta lo que quieras"))) break;
+                if ((body.Contains("Qwen") || body.Contains("Inkling")) && (body.Contains("Nueva sesión") || body.Contains("New session") || body.Contains("Pregunta lo que quieras") || body.Contains("¿En qué trabajamos?"))) break;
             }
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-visible.txt"), body);
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-location.txt"), Chat.Source?.AbsoluteUri ?? "sin dirección");
@@ -295,6 +295,10 @@ public partial class MainWindow : Window
     {
         try
         {
+            var workspace = WorkspaceDocument.Render(new { engine = "</script>", limit = 131072 });
+            if (!workspace.Contains("¿En qué trabajamos?") || !workspace.Contains("window.insertVoice") ||
+                workspace.Contains("__CONFIG__") || workspace.Contains(":</script>") || !workspace.Contains("Content-Security-Policy"))
+                throw new InvalidDataException("No se pudo preparar el chat de Forja.");
             foreach (var (name, memory, prefill) in new[] { ("NVIDIA GeForce RTX 5080", 16303, 896), ("NVIDIA GeForce RTX 5070 Ti", 16303, 512), ("NVIDIA GeForce RTX 3090", 24576, 512) })
             {
                 settings.EngineMode = EngineMode.NInfer5080; settings.UseRecommendedEngine = true; settings.UseRecommendedProfile = true; settings.ContextTokens = 65536;
@@ -471,7 +475,7 @@ public partial class MainWindow : Window
         if (ModeChoice.Items[1] is System.Windows.Controls.ComboBoxItem inklingChoice) inklingChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.Content = GpuProfiles.Is3090(settings)
             ? "Qwen4 · KVMem PolyStrata · principal RTX 3090" : "Qwen4 · llama.cpp + MTP · respaldo";
-        VerifyChanges.IsEnabled = ContextChoice.IsEnabled && ReleaseProfile.AgentV2;
+        ClassicChat.IsEnabled = VerifyChanges.IsEnabled = ContextChoice.IsEnabled && ReleaseProfile.AgentV2;
         if (ModeChoice.Items[4] is System.Windows.Controls.ComboBoxItem alternative) alternative.IsEnabled = !GpuProfiles.Is3090(settings);
         if (ModeChoice.Items[3] is System.Windows.Controls.ComboBoxItem basaltChoice) basaltChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
@@ -636,6 +640,7 @@ public partial class MainWindow : Window
         try
         {
             VerifyChanges.IsChecked = settings.VerifyChanges;
+            ClassicChat.IsChecked = settings.ClassicChat;
             ModeChoice.SelectedIndex = basalt ? (settings.UseUncensored ? 4 : 3) : qwen4 ? 2 : inkling ? 1 : 0;
             ModeHint.Text = basalt && settings.UseUncensored ? "Variante comunitaria con menos rechazos. Descarga independiente de 34,4 GB. Conserva los permisos de OpenCode." : basalt ? "Qwen4 con visión dinámica. Podés adjuntar capturas, imágenes y PDF al chat."
                 : qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
@@ -1337,7 +1342,8 @@ public partial class MainWindow : Window
             {
                 var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(paths.Root, "browser"));
                 await Chat.EnsureCoreWebView2Async(environment);
-                await Chat.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OpenCodeStartup.ChatAppearance);
+                if (OwnChat) InstallWorkspace(Chat.CoreWebView2);
+                else await Chat.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(OpenCodeStartup.ChatAppearance);
                 if (ReleaseProfile.AgentV2)
                     OpenCodeStartup.AuthenticateV2(Chat.CoreWebView2, () => (runtime.AgentPort, runtime.AgentPassword));
                 Chat.CoreWebView2.BasicAuthenticationRequested += (_, e) =>
@@ -1369,7 +1375,8 @@ public partial class MainWindow : Window
                 Chat.CoreWebView2.NavigationStarting += (_, e) =>
                 {
                     File.AppendAllText(Path.Combine(paths.Logs, "browser-navigation.log"), DateTimeOffset.Now + " " + e.Uri + Environment.NewLine);
-                    if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Host != "127.0.0.1" || uri.Port != runtime.AgentPort) e.Cancel = true;
+                    if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Host != "127.0.0.1" || uri.Port != runtime.AgentPort
+                        || OwnChat && (uri.AbsolutePath != "/" || uri.Scheme != "http" || uri.Query != "" && AgentConfiguration.SessionId(uri, runtime.AgentPort, "") == null)) e.Cancel = true;
                 };
                 Chat.CoreWebView2.NavigationCompleted += (_, e) => File.AppendAllText(Path.Combine(paths.Logs, "browser-navigation.log"), $"Completed success={e.IsSuccess} status={e.HttpStatusCode} error={e.WebErrorStatus}" + Environment.NewLine);
                 Chat.CoreWebView2.NewWindowRequested += (_, e) => { e.Handled = true; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme == "https") OpenExternal(uri.AbsoluteUri); };
@@ -1378,7 +1385,7 @@ public partial class MainWindow : Window
                 browserReady = true;
             }
             ActiveChat.Text = "Nuevo chat";
-            if (Chat.Source is not { } source || source.Port != runtime.AgentPort
+            if (OwnChat || Chat.Source is not { } source || source.Port != runtime.AgentPort
                 || await Chat.CoreWebView2.ExecuteScriptAsync(OpenCodeStartup.SwitchSession(url)) != "true")
                 Chat.CoreWebView2.Navigate(url);
             WelcomePane.Visibility = Visibility.Collapsed;

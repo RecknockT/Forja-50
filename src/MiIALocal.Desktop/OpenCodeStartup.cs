@@ -130,6 +130,7 @@ internal static class OpenCodeStartup
     internal static string InsertDictation(Uri page, string text, bool submit = false) => $$"""
         (() => {
             if (location.href !== {{JsonSerializer.Serialize(page.AbsoluteUri)}}) return false;
+            if (window.insertVoice) return window.insertVoice({{JsonSerializer.Serialize(text)}}, {{(submit ? "true" : "false")}});
             if ({{(MiIALocal.Core.ReleaseProfile.AgentV2 ? "true" : "false")}}) {
                 const input = document.querySelector('textarea[enterkeyhint="send"]');
                 if (!input || !document.querySelector('button[aria-multiline="true"]') ||

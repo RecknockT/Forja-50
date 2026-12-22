@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace MiIALocal.Core;
 
-public enum PermissionMode { Automatic, Supervised, Full }
+public enum PermissionMode { Automatic, Supervised, Full, ReadOnly }
 
 public static class AgentConfiguration
 {
@@ -103,6 +103,12 @@ public static class AgentConfiguration
 
     private static object Rules(PermissionMode mode)
     {
+        if (mode == PermissionMode.ReadOnly)
+            return new Dictionary<string, object>
+            {
+                ["*"] = "deny", ["read"] = new Dictionary<string,string> { ["*"] = "allow", ["*.env"] = "deny", ["*.env.*"] = "deny" },
+                ["glob"] = "allow", ["grep"] = "allow", ["question"] = "allow"
+            };
         if (mode == PermissionMode.Full)
             return new Dictionary<string, string> { ["*"] = "allow", ["task"] = "deny", ["doom_loop"] = "ask" };
 
@@ -143,6 +149,9 @@ public static class AgentConfiguration
 
     public const string Instructions = """
         Respondé en español claro. Antes de modificar el proyecto leé sus instrucciones AGENTS.md y las referencias que indiquen.
+        En tareas complejas mostrá un plan breve con casillas Markdown (- [ ] y - [x]). Actualizá los pasos al completarlos.
+        Si una herramienta falla, revisá la causa y probá una alternativa segura. No reintentes permisos rechazados.
+        Al terminar, resumí cambios, pruebas reales y pendientes. Al compactar, conservá objetivos, decisiones y rutas relevantes.
         Si el pedido es solo planificar, devolvé el plan sin modificar archivos del proyecto.
         Inspeccioná git status y conservá los cambios previos del usuario. Usá herramientas reales para leer, editar y ejecutar pruebas.
         Trabajás en Windows con PowerShell, rutas de Windows y Git local. Revisá el diff y no afirmes haber probado algo si no lo ejecutaste.

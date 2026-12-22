@@ -7,7 +7,7 @@ Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio
 3. Elegí un SSD para el archivo de Basalt (34,4 GB). Si ya lo tenés, pulsá **Usar modelo ya descargado** y elegí el archivo .basalt. El respaldo y el perfil de RTX 3090 usan dos archivos GGUF (37,3 GB en total). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
-6. La carpeta se elige dentro de OpenCode, después de iniciar la IA. Forja trabaja sobre la carpeta original.
+6. La carpeta se elige en la barra lateral de Forja, después de iniciar la IA. Forja trabaja sobre la carpeta original.
 7. Cuando quieras hacer la prueba, cerrá otras aplicaciones que usen mucha VRAM y pulsá **Iniciar IA**. La IA no arranca automáticamente al instalar, descargar o configurar.
 8. **Detener** libera la memoria usada por la IA. Al cerrar Forja aparece una confirmación con **No** como opción inicial. **Sí** pausa descargas, detiene sus procesos propios y cierra la aplicación. **No** mantiene la aplicación y sus operaciones activas. Los archivos y chats se conservan.
 
@@ -39,9 +39,10 @@ Para probar un contexto mayor con Inkling, detené la IA y elegí **96K** (98.30
 
 ### Permisos, proyectos e instrucciones
 
-Con la IA detenida elegí el modo en **Permisos**. Se aplica a todos los proyectos que abras durante esa ejecución.
+Elegí el modo en **Permisos** antes de iniciar. También podés cambiarlo en el editor del chat de Forja cuando no haya tareas activas. Esto reinicia el agente local y conserva el modelo cargado si su perfil no cambió. Se aplica a todos los proyectos que abras durante esa ejecución.
 
-- **Automático** es el predeterminado. Permite ediciones y comandos habituales de desarrollo. Pide confirmación para rutas externas y comandos reconocidos de borrado, descarte y publicación con Git.
+- **Automático** aparece en el editor como **Aprueba por mí** y es el predeterminado. Permite ediciones y comandos habituales de desarrollo. Pide confirmación para rutas externas y comandos reconocidos de borrado, descarte y publicación con Git.
+- **Solo lectura** deja explorar y consultar archivos del proyecto. Bloquea la terminal y la edición.
 - **Supervisado** permite consultar archivos y pregunta antes de editar o ejecutar comandos.
 - **Acceso total** requiere confirmación y vuelve a Automático al detener la IA. Permite borrar, publicar y acceder fuera del proyecto sin preguntar.
 
@@ -49,15 +50,29 @@ Las reglas de OpenCode se aplican por herramienta y patrón de comando. Un scrip
 
 **Instrucciones para todos los chats → Editar** permite guardar hasta 6.000 caracteres en la configuración local. Las instrucciones se incluyen desde el siguiente mensaje de OpenCode, incluso en chats anteriores. Para quitarlas, vaciá el campo y guardá. Evitá incluir credenciales. Los permisos se controlan por separado.
 
-Podés iniciar la IA sin proyecto. En la barra lateral de OpenCode usá **Abrir proyecto** o elegí un chat de **Proyectos recientes** para cambiar de carpeta sin recargar el modelo. Buscá por título o proyecto. **Nuevo chat** crea una conversación en la carpeta activa y el botón **+** junto a cada proyecto abre otra en esa carpeta. Para ocultar una carpeta, pulsá **×** junto a su nombre o hacé clic derecho y elegí **Quitar de recientes**. Los archivos y chats se conservan. Usá **Abrir proyecto** para volver a mostrarla. **Configuración** permite volver a los ajustes y **Volver al chat** conserva la sesión. Forja recuerda el último chat seleccionado por carpeta. Si se eliminó, busca la conversación más reciente. La barra lateral consulta hasta 200 sesiones principales y omiten los chats archivados. Borrar el historial desde Administrar almacenamiento elimina esas conversaciones.
+Podés iniciar la IA sin proyecto. En la barra lateral de Forja usá **Abrir proyecto** o elegí un chat de **Proyectos recientes** para cambiar de carpeta sin recargar el modelo. Buscá por título o proyecto. **Nuevo chat** crea una conversación en la carpeta activa y el botón **+** junto a cada proyecto abre otra en esa carpeta. Para ocultar una carpeta, pulsá **×** junto a su nombre o hacé clic derecho y elegí **Quitar de recientes**. Los archivos y chats se conservan. Usá **Abrir proyecto** para volver a mostrarla. **Configuración** permite volver a los ajustes y **Volver al chat** conserva la sesión. Forja recuerda el último chat seleccionado por carpeta. Si se eliminó, busca la conversación más reciente. La barra lateral consulta hasta 200 sesiones principales y omiten los chats archivados. Borrar el historial desde Administrar almacenamiento elimina esas conversaciones.
+
+### Espacio de trabajo de Forja
+
+El chat de Forja usa la API local de OpenCode 2 y su historial. Para volver desde la interfaz original, detené la IA y desmarcá **Usar la interfaz original de OpenCode**.
+
+- En **Archivo** podés guardar los mensajes cargados en Markdown. **Ver** abre Git, los cambios o el consumo del equipo. **Más** permite detener la IA. El título del chat abre sus acciones.
+- Desplegá la actividad y elegí una operación para ver su salida. Los comandos con código de salida distinto de cero se identifican como fallidos.
+- **Enter** envía y **Mayús+Enter** agrega una línea. Durante una tarea podés poner un pedido en cola o usar **Orientar** para agregar una indicación. El cuadrado interrumpe la tarea y mantiene el modelo cargado.
+- **Ctrl+F** busca dentro de los mensajes cargados. Para buscar más atrás usá **Cargar mensajes anteriores**. **Editar en otro chat** y **Reintentar en otro chat** conservan la conversación original y usan los archivos actuales. Al editar, volvé a adjuntar los archivos necesarios.
+- **Ajustes** permite cambiar el tamaño del texto y guardar instrucciones locales por carpeta. Estas se incluyen en el historial de los pedidos enviados desde ese proyecto. No guardes secretos.
+- Abrí el porcentaje de contexto para ver su estimación, el umbral de compactación del motor, la última velocidad y la memoria del equipo. Podés solicitar un resumen cuando no haya tareas pendientes.
+- **Cambios** reúne las ediciones registradas por las herramientas. Se aplican directamente. **Deshacer esta edición** comprueba las líneas modificadas y guarda una copia del archivo en `review-backups` dentro de los datos de Forja. Empezá por la última edición. Los archivos nuevos, eliminados, binarios, diffs parciales o cambios por terminal pueden requerir revisión manual.
+- **Ver → Git** muestra las ramas y el diff de Git, incluido el trabajo del usuario. Preparar un commit o una publicación crea un borrador de pedido para revisar antes de enviarlo.
+- Los atajos escritos `/git`, `/cambios`, `/ajustes`, `/buscar` y `/compactar` abren sus paneles.
 
 ### Organización de conversaciones
 
 - **Ctrl+N** inicia otro chat y **Ctrl+K** lleva a la búsqueda por título o carpeta. El botón de la esquina superior permite plegar la barra lateral.
 - Cada proyecto muestra cinco conversaciones recientes, además de las fijadas y la activa. **Ver más** despliega el resto de los resultados cargados.
 - Usá **···** junto a un chat o hacé clic derecho para fijarlo, cambiarle el nombre, archivarlo o eliminarlo. **Archivar** en esta barra lo oculta localmente en Forja. Abrí **Archivados** para restaurarlo. **Eliminar chat** pide confirmación y borra la conversación de OpenCode de forma permanente.
-- En un chat nuevo podés elegir una sugerencia, editarla y enviarla cuando quieras. El editor admite adjuntos, comandos con / y referencias con @. El botón de revisión muestra los cambios del proyecto.
-- En RTX 5070 Ti y 5080 de escritorio, elegí Qwen4 con Basalt y usá **Añadir imágenes y archivos** para consultar capturas, fotos y PDF. La visión se activa al recibir imágenes con 96K o 128K. El modelo NVFP4 ya incluye el componente visual. Para aplicar la actualización, reiniciá la IA.
+- En un chat nuevo podés elegir una sugerencia, editarla y enviarla cuando quieras. Usá **+ → Adjuntar archivos**. **Ctrl+O** abre una carpeta y **Ctrl+B** pliega la barra lateral. Con el editor vacío, **↑** recupera el último pedido. También podés arrastrarlos o pegar capturas. Para comandos y referencias propios de la interfaz original, elegí **Ajustes → Interfaz original de OpenCode**.
+- En RTX 5070 Ti y 5080 de escritorio, elegí Qwen4 con Basalt y usá **+** para consultar capturas, fotos y PDF. La visión se activa al recibir imágenes con 96K o 128K. El modelo NVFP4 ya incluye el componente visual. Para aplicar la actualización, reiniciá la IA.
 - Para registros extensos, pedí que lea el archivo del proyecto por partes. OpenCode puede recortar un mensaje muy largo. Cuando necesites cifras precisas de una tabla, pedí el desglose por fila y verificá los totales.
 
 ### Un solo chat en OpenCode

@@ -2,9 +2,10 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
     <AssemblyName>Forja 50</AssemblyName><ApplicationIcon>Assets\app.ico</ApplicationIcon><Product>Forja 50</Product><Title>Forja 50</Title><ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.4.67</Version><AssemblyVersion>0.4.67.0</AssemblyVersion>
+    <Version>0.5.0</Version><AssemblyVersion>0.5.0.0</AssemblyVersion>
   </PropertyGroup>
-  <ItemGroup><Resource Include="Assets\logo.png" /><Resource Include="Assets\app.ico" />
+  <ItemGroup><EmbeddedResource Include="Workspace\Chat.*" LogicalName="Workspace.%(Filename)%(Extension)" />
+    <Resource Include="Assets\logo.png" /><Resource Include="Assets\app.ico" />
     <ProjectReference Include="..\MiIALocal.Core\MiIALocal.Core.csproj" />
     <Content Include="qwen_voice.py" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />

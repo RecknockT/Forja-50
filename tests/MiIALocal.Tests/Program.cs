@@ -499,6 +499,40 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
     return Task.CompletedTask;
 });
+await Test("Revisión por edición conserva texto ajeno, finales de línea y copia previa", () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(root, "review")).FullName;
+    var file = Path.Combine(folder, "uno.txt");
+    var current = "usuario\r\nnuevo\r\notro\r\n";
+    const string patch = "@@ -2 +2 @@\n-viejo\n+nuevo\n";
+    File.WriteAllText(file, current);
+    var backup = ReviewEdit.Restore(folder, "uno.txt", patch, Path.Combine(root, "backups"));
+    Assert(File.ReadAllText(file) == "usuario\r\nviejo\r\notro\r\n" && File.ReadAllText(backup) == current, "Se perdió texto.");
+    Assert(ReviewEdit.Reverse("bar", "@@ -1,1 +1,1 @@\n-foo\n\\ No newline at end of file\n+bar\n\\ No newline at end of file\n") == "foo",
+        "El diff de OpenCode sin salto final no se pudo aplicar.");
+    Assert(ReviewEdit.Reverse("a\nb\nc\nd\n", "@@ -1 +1,2 @@\n a\n+b\n@@ -3 +4 @@\n-e\n+d\n") == "a\nc\ne\n", "Posiciones incorrectas.");
+    foreach (var path in new[] { "../uno.txt", ".git/config", file, "uno.txt:datos" })
+    {
+        try { ReviewEdit.Resolve(folder, path); throw new Exception("Se permitió salir del proyecto."); }
+        catch (InvalidDataException) { }
+    }
+    try { ReviewEdit.Reverse("usuario\ncorregido\notro\n", patch); throw new Exception("Se descartó trabajo posterior."); }
+    catch (InvalidDataException) { }
+    return Task.CompletedTask;
+});
+await Test("Solo lectura y preferencias de la nueva interfaz", () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "chat-preferences"));
+    Assert(!paths.LoadSettings().ClassicChat, "La interfaz de Forja debe ser la inicial.");
+    paths.SaveSettings(new AppSettings { Permissions = PermissionMode.ReadOnly, ClassicChat = true });
+    var saved = paths.LoadSettings();
+    Assert(saved.ClassicChat && saved.Permissions == PermissionMode.ReadOnly, "Se perdieron las preferencias.");
+    using var cfg = System.Text.Json.JsonDocument.Parse(AgentConfiguration.ForV2(AgentConfiguration.Build(12345, "test", "reglas.md", permissions: saved.Permissions)));
+    var rules = cfg.RootElement.GetProperty("permissions").EnumerateArray().ToArray();
+    Assert(rules[0].GetProperty("effect").GetString() == "deny" && rules[0].GetProperty("action").GetString() == "*"
+        && rules.All(x => x.GetProperty("effect").GetString() != "allow" || x.GetProperty("action").GetString() is "read" or "glob" or "grep" or "question"), "Se habilitaron acciones de escritura.");
+    return Task.CompletedTask;
+});
 await Test("Qwen4 original y variante independiente", () =>
 {
     var store = new AppPaths(Path.Combine(root, "variants"));
@@ -717,6 +751,11 @@ await Test("Permisos por ejecución e instrucciones globales de OpenCode", () =>
         var config = AgentConfiguration.Build(8080, "test", "instrucciones.md", permissions: mode);
         using var doc = System.Text.Json.JsonDocument.Parse(config);
         var rules = doc.RootElement.GetProperty("permission");
+        if (mode == PermissionMode.ReadOnly)
+        {
+            Assert(rules.GetProperty("*").GetString() == "deny", "Solo lectura debe denegar por defecto.");
+            continue;
+        }
         if (mode == PermissionMode.Full)
         {
             Assert(rules.GetProperty("*").GetString() == "allow", "El acceso total debe ser explícito.");

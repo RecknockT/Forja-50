@@ -1,0 +1,641 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const sid = new URL(location.href).searchParams.get("session");
+const route = "/api/session/" + encodeURIComponent(sid);
+const bridge = window.chrome?.webview;
+const host = (action, value) => bridge?.postMessage({sid,action,value});
+const promptBox = $("prompt"), feed = $("messages"), viewport = $("scroll");
+let session, running = false, sending = false, stopped = false, loading = false, pageSize = 48;
+let rows = [], attached = [], active = {}, lastBody = "", lastRequests = "", lastQueue = "", lastIdle, estimated = 0;
+let projectRules = "", restoring = false, projectReady = false;
+let currentBranch="";
+async function vcs(endpoint,args={}){
+  const directory=session.location.directory;
+  const params=new URLSearchParams({"location[directory]":directory,...args});
+  const response=await request("/api/vcs"+endpoint+"?"+params);
+  if(response.location?.directory?.toLowerCase()!==directory.toLowerCase())throw Error("El proyecto cambió.");
+  return response.data;
+}
+async function updateBranch(){
+  try { currentBranch=(await vcs("")).branch?.current||""; }catch { currentBranch=""; }
+  $("branch").textContent="⑂ "+(currentBranch||$("folder").textContent);
+}
+async function gitReview(){
+  const body=el("div","Consultando el proyecto…");
+  show("Git · "+(currentBranch||$("folder").textContent),body);
+  try{
+    const [files,branches]=await Promise.all([vcs("/diff",{mode:"working",context:"3"}),vcs("/branch")]);
+    const list=el("details");
+    list.append(el("summary","Ramas · "+branches.length));
+    for(const branch of branches)list.append(el("div",branch,branch===currentBranch?"good":""));
+    body.replaceChildren(list,el("p","Árbol de trabajo · "+files.length+" archivos con cambios"),
+      el("small","Incluye todos los cambios del proyecto, incluso los hechos fuera de Forja."),
+      ...files.map(file=>diffFile(file,{id:"git"},{name:"git"})));
+  }catch(e){body.textContent="No se pudo consultar Git. "+e.message;}
+  body.append(el("div"),act("Ver ediciones de la IA",()=>review(rows)));
+}
+const draftKey = "draft:" + sid;
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function notice(text = "") {
+  $("notice").classList.remove("saved");
+  $("notice").hidden = !text;
+  $("notice").textContent = text;
+}
+$("notice").onclick = () => notice();
+function act(label, fn, title = "") {
+  const b = el("button",label);
+  b.title = title;
+  b.onclick = async () => {
+    b.disabled = true;
+    try { await fn(b); } catch (e) { notice(e.message); }
+    finally { b.disabled = false; }
+  };
+  return b;
+}
+async function request(path, body, method = body == null ? "GET" : "POST") {
+  const res = await fetch(path,{method,cache:"no-store",signal:AbortSignal.timeout(25000),
+    headers:{"Content-Type":"application/json"},body:body == null ? undefined : JSON.stringify(body)});
+  const text = await res.text();
+  let json;
+  try { json = text && JSON.parse(text); } catch { throw Error("El motor devolvió una respuesta no válida."); }
+  if (!res.ok) throw Error(json?.message || "Error local " + res.status);
+  return json;
+}
+const api = async (path,body,method) => (await request(route+path,body,method))?.data;
+function show(title,...nodes) {
+  $("heading").textContent = title;
+  $("details").replaceChildren(...nodes);
+  if (!$("panel").open) $("panel").showModal();
+}
+const closePanel = () => $("panel").close();
+$("closePanel").onclick = closePanel;
+function copy(text) {
+  return act("Copiar",async b=>{
+    await navigator.clipboard.writeText(text);
+    b.textContent="Copiado";
+    setTimeout(()=>b.textContent="Copiar",1400);
+  });
+}
+// Never insert HTML supplied by the model, files or command output.
+function inline(parent,text) {
+  for (const item of text.split(/(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*)/g)) {
+    if (item.startsWith("\x60") && item.endsWith("\x60") && item.length>1) parent.append(el("code",item.slice(1,-1)));
+    else if (item.startsWith("**") && item.endsWith("**") && item.length>3) parent.append(el("strong",item.slice(2,-2)));
+    else parent.append(item);
+  }
+}
+function markdown(target,text) {
+  const lines=text.replace(/\r/g,"").split("\n");
+  for (let i=0;i<lines.length;) {
+    const line=lines[i++];
+    if (!line.trim()) continue;
+    if (line.startsWith("\x60\x60\x60")) {
+      const code=[];
+      while (i<lines.length && !lines[i].startsWith("\x60\x60\x60")) code.push(lines[i++]);
+      i++;
+      const title=el("div",line.slice(3)||"Código","codehead");
+      title.append(el("span",null,"space"),copy(code.join("\n")));
+      target.append(title,el("pre",code.join("\n")));
+    } else if (line.includes("|") && /^\s*\|?\s*:?-{3,}/.test(lines[i]||"") && lines[i].includes("|")) {
+      i++;
+      const table=el("table");
+      function addRow(s,tag) {
+        const tr=el("tr");
+        for(const value of s.trim().replace(/^\||\|$/g,"").split("|")){
+          const cell=el(tag);inline(cell,value.trim());tr.append(cell);
+        }
+        table.append(tr);
+      }
+      addRow(line,"th");
+      while(i<lines.length && lines[i].includes("|")) addRow(lines[i++],"td");
+      target.append(table);
+    } else {
+      const head=line.match(/^(#{1,5})\s+/);
+      const task=line.match(/^\s*[-*] \[([ xX])\]\s+/);
+      const node=el(head ? "h"+Math.min(4,head[1].length+1) : "p");
+      if(task)node.append(el("span",task[1]===" "?"○  ":"✓  ","good"));
+      inline(node,line.slice((head||task)?.[0].length||0).replace(/^\s*[-*] /,"•  "));
+      target.append(node);
+    }
+  }
+}
+const labels={read:"Lectura",edit:"Edición",write:"Escritura",shell:"Terminal",grep:"Búsqueda",glob:"Archivos",question:"Consulta",execute:"Ejecución"};
+function imagePreview(file) {
+  const src=file.uri||(file.data?"data:"+file.mime+";base64,"+file.data:"");
+  if(!/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(src))return null;
+  const preview=el("img",null,"thumbnail");
+  preview.src=src;preview.alt=file.name||"Imagen";preview.loading="lazy";
+  const button=act("",()=>show(preview.alt,preview.cloneNode()));
+  button.className="imageButton";button.append(preview);
+  return button;
+}
+function toolTitle(part) {
+  const state=part.state||{}, input=state.input||{};
+  const directory=session?.location.directory.replace(/[\\/]+$/,"")+"\\";
+  let subject=String(input.command||input.path||input.pattern||input.query||"").trim().replace(/\s+/g," ");
+  if(input.path && subject.toLowerCase().startsWith(directory.toLowerCase()))subject=subject.slice(directory.length);
+  const failed=state.status==="error"||!!state.metadata?.exit;
+  const done=state.status==="completed";
+  if(part.name==="shell"){
+    const verb=failed?"Comando fallido":!done?"Ejecutando":state.metadata?.exit===0?"Se ejecutó":"Terminal";
+    return verb+" "+subject;
+  }
+  if(state.content?.some(c=>c.type==="file"&&c.mime?.startsWith("image/")))return "Vio una imagen";
+  const verb={read:"Leyó",edit:"Editó",write:"Escribió",grep:"Buscó",glob:"Exploró",websearch:"Búsqueda web",webfetch:"Consultó"};
+  const label=done?verb[part.name]:null;
+  return (failed?"Falló · ":"")+(label||labels[part.name]||part.name)+" "+subject;
+}
+function activitySummary(label) {
+  const summary=el("summary");
+  const text=el("span",label);
+  summary.append(text);return summary;
+}
+function tools(group,part,msg) {
+  const st=part.state||{}, input=st.input||{};
+  const row=el("details",null,"operation");
+  row.dataset.key=msg.id+":"+part.id;
+  const shell=part.name==="shell", exit=st.metadata?.exit;
+  const failed=st.status==="error" || !!exit;
+  const summary=activitySummary(toolTitle(part));
+  if(input.path)summary.title=input.path;
+  if(failed)summary.className="failed";
+  row.append(summary);
+  const result=el("div",null,"terminal");
+  result.append(el("div",shell?"Shell":labels[part.name]||part.name,"terminalLabel"));
+  const body=el("pre");
+  if(shell && input.command)body.append(el("strong","$ "+input.command+"\n"));
+  const raw=st.error?.message||st.content?.filter(c=>c.type==="text").map(c=>c.text).join("\n")||"";
+  if(raw.length>48000)body.append("… Salida abreviada …\n");
+  body.append(raw.slice(-48000));
+  if(body.textContent)result.append(body);
+  const status=failed?(exit!=null?"× Código "+exit:"× Error"):st.status!=="completed"?"En curso":shell&&exit==null?"Sin código de salida":"✓ Correcto";
+  result.append(el("div",status,failed?"terminalState bad":"terminalState"));
+  const images=(st.content||[]).map(imagePreview).filter(Boolean);
+  row.append(...images);
+  if(!images.length||body.textContent)row.append(result);
+  for(const file of st.metadata?.files||[])row.append(diffFile(file,msg,part));
+  group.lastChild.append(row);
+  const names=group.dataset.names?group.dataset.names.split(","):[];
+  names.push(part.name);group.dataset.names=names.join(",");
+  const files=names.includes("edit")||names.includes("write");
+  const title=names.length===1?toolTitle(part):files?(names.includes("shell")?"Edición y ejecución de comandos":"Revisión y edición de archivos")
+    :names.every(n=>n==="shell")?"Ejecución de comandos":"Exploración del proyecto";
+  group.firstChild.firstChild.textContent=title;
+}
+function fileChanges(messages) {
+  const result=[];
+  for(const msg of messages) for(const part of msg.content||[]) {
+    if (part.type!=="tool" || part.state?.status!=="completed") continue;
+    for(const file of part.state.metadata?.files||[]) result.push({file,msg,part});
+  }
+  return result;
+}
+function diffFile(file,msg,part) {
+  const box=el("details"), lines=el("pre");
+  box.dataset.key=msg.id+":"+file.file;
+  box.append(el("summary",file.file+"   +"+file.additions+"  −"+file.deletions));
+  for(const line of (file.patch||"").split("\n"))
+    lines.append(el("span",line+"\n",line.startsWith("+")?"plus":line.startsWith("-")?"minus":""));
+  box.append(lines);
+  if (file.status==="modified" && !file.more && ["edit","write"].includes(part.name)) {
+    if(cfg.permission!==3)box.append(act("Deshacer esta edición…",()=>{
+      if(running||sending)throw Error("Esperá a que termine la tarea.");
+      host("undo",{message:msg.id,index:msg.content.indexOf(part),file:file.file});
+    }));
+  }
+  return box;
+}
+function review(messages) {
+  const changes=fileChanges(messages);
+  show("Cambios registrados",el("small","Las ediciones ya se aplicaron. Para deshacer varias ediciones, empezá por la última."),
+    ...changes.reverse().map(x=>diffFile(x.file,x.msg,x.part)),
+    el("p",changes.length?"":"Sin ediciones registradas en estos mensajes."),
+    el("small","Los comandos de terminal pueden producir otros cambios. Consultá Git para ver el estado completo."),
+    el("div"),...["Revisar estado","Preparar commit","Publicar"].map((label,i)=>act(label,()=>{
+      setDraft(["Mostrame el estado de Git y revisá los cambios locales sin editar archivos.",
+        "Revisá los cambios y proponé qué incluir en un commit. Esperá mi aprobación antes de confirmar.",
+        "Revisá la rama y el remoto y pedime confirmación antes de publicar cambios."][i]);closePanel();
+    })));
+}
+$("changes").onclick=()=>review(rows);
+$("branch").onclick=gitReview;
+function render(messages) {
+  const open=new Map([...feed.querySelectorAll("details[open]")].map(x=>{
+    const pane=x.querySelector(".terminal pre");
+    return [x.dataset.key,[pane?.scrollTop||0,pane?.scrollLeft||0]];
+  }));
+  const atEnd=viewport.scrollHeight-viewport.clientHeight-viewport.scrollTop<75 || !feed.childElementCount;
+  const oldHeight=viewport.scrollHeight, oldTop=viewport.scrollTop;
+  const next=document.createDocumentFragment();
+  let group=null,turn=[],lastUser;
+  for (const msg of messages) {
+    const article=el("article");article.dataset.id=msg.id;article.className=msg.type;
+    if (msg.type==="user") {
+      group=null;turn=[];lastUser=msg;
+      const bubble=el("div",msg.metadata?.forjaRules ? msg.text.split("\n\n[Preferencias del proyecto]\n")[0] : msg.text,"user");
+      for(const f of msg.files||[])bubble.append(imagePreview(f)||el("div","▧ "+(f.name||f.mime)));
+      const actions=el("div",null,"actions");
+      actions.append(copy(msg.text),act("Editar en otro chat",()=>fork(msg,false)));
+      article.append(bubble,actions);
+    } else if (msg.type==="assistant") {
+      turn.push(msg);
+      for(const part of msg.content||[]) {
+        if(part.type==="tool"){
+          if(!group) {
+            group=el("details",null,"activity");group.dataset.key=msg.id+":"+part.id+":group";
+            group.append(activitySummary("Actividad"),el("div",null,"operations"));article.append(group);
+          }
+          tools(group,part,msg);
+
+        }
+        if(part.type==="text" && part.text) {
+          group=null;
+          markdown(article,part.text);
+        }
+      }
+      if(msg.finish==="stop"){
+        const text=msg.content.filter(x=>x.type==="text").map(x=>x.text).join("\n");
+        const actions=el("div",null,"actions");
+        if(text)actions.append(copy(text));
+        if(lastUser){const user=lastUser;actions.append(act("Reintentar en otro chat",()=>fork(user,true)));}
+        const edits=fileChanges(turn).length;
+        if(edits){const batch=turn;actions.append(act("Revisar cambios · "+edits,()=>review(batch)));}
+        article.append(actions);
+      }
+    } else if(msg.type==="idle" && msg.outcome!=="succeeded"){
+      article.append(el("p",msg.error?.message||"Tarea interrumpida.","bad"),
+        act("Continuar",()=>setDraft("Retomá la tarea anterior desde el último paso pendiente. Revisá el estado de los archivos antes de continuar.")));
+    } else if(msg.type==="compaction") article.append(el("small","Resumen de contexto · "+msg.status));
+    if(article.childElementCount)next.append(article);
+  }
+  feed.replaceChildren(next);
+  for(const item of feed.querySelectorAll("details")){
+    item.open=open.has(item.dataset.key);
+    if(item.open&&item.classList.contains("operation")){
+      const pane=item.querySelector(".terminal pre");
+      if(pane)pane.scrollTo(open.get(item.dataset.key)[1],open.get(item.dataset.key)[0]);
+    }
+  }
+  $("welcome").hidden=!!feed.childElementCount||running;
+  $("changes").textContent="Cambios · "+fileChanges(messages).length;
+  if(restoring) viewport.scrollTop=oldTop+viewport.scrollHeight-oldHeight;
+  else viewport.scrollTop=atEnd?viewport.scrollHeight:oldTop;
+  restoring=false;
+}
+async function fork(msg,retry){
+  if(running||sending)throw Error("Esperá a que termine la tarea.");
+  if(!confirm("Se abrirá un chat con el historial anterior al pedido. Los archivos actuales se conservan."))return;
+  const branch=await api("/fork",{before:msg.id});
+  const files=(msg.files||[]).filter(x=>x.data).map(x=>({name:x.name,uri:"data:"+x.mime+";base64,"+x.data}));
+  const text=msg.metadata?.forjaRules?msg.text.split("\n\n[Preferencias del proyecto]\n")[0]:msg.text;
+  if(retry && files.length===(msg.files||[]).length){
+    const payload={text,files};
+    if(projectRules){payload.metadata={forjaRules:true};payload.text+="\n\n[Preferencias del proyecto]\n"+projectRules;}
+    await request("/api/session/"+branch.id+"/prompt",payload);
+  }else sessionStorage.setItem("draft:"+branch.id,text);
+  host("open",branch.id);
+}
+function setDraft(text) {
+  if(promptBox.value.trim() && !confirm("¿Reemplazar el borrador actual?"))return;
+  promptBox.value=text;resize();promptBox.focus();
+}
+function resize(){
+  promptBox.style.height="auto";promptBox.style.height=promptBox.scrollHeight+"px";
+  sessionStorage.setItem(draftKey,promptBox.value);
+  controls();
+}
+function controls(){
+  $("stop").hidden=!running;
+  $("steer").hidden=!running || !promptBox.value.trim();
+  $("send").disabled=!session||!projectReady||sending||(!promptBox.value.trim()&&!attached.length);
+  $("send").hidden=running&&!promptBox.value.trim()&&!attached.length;
+  $("send").textContent=running?"＋":"↑";
+  $("send").title=running?"Agregar a la cola":"Enviar (Enter)";
+  $("permissions").disabled=running||sending||Object.keys(active).length>0;
+  $("mic").disabled=$("talk").disabled=sending;
+}
+async function submit(delivery="queue"){
+  if(sending||!session||!projectReady||(!promptBox.value.trim()&&!attached.length))return;
+  sending=true;controls();notice();
+  const text=promptBox.value, files=attached.slice();
+  try {
+    const payload={text:text.trim()||"Analizá los archivos adjuntos.",files,delivery};
+    const local=payload.text.match(/^\/(compactar|cambios|git|ajustes|buscar)$/i);
+    if(local && files.length===0){
+      const target={compactar:"usage",cambios:"changes",git:"branch",ajustes:"prefs",buscar:"find"};
+      $(target[local[1].toLowerCase()]).click();promptBox.value="";resize();return;
+    }
+    if(projectRules){
+      payload.metadata={forjaRules:true};
+      payload.text+="\n\n[Preferencias del proyecto]\n"+projectRules;
+    }
+    await api("/prompt",payload);
+    if(promptBox.value===text)promptBox.value="";
+    attached=attached.filter(x=>!files.includes(x));renderFiles();resize();
+    running=true;viewport.scrollTop=viewport.scrollHeight;
+    refresh();
+  }catch(e){notice("No se confirmó el envío. Revisá el historial. "+e.message);}
+  finally{sending=false;controls();}
+}
+function renderFiles(){
+  $("attachments").replaceChildren(...attached.map(f=>act(f.name+"  ×",()=>{attached=attached.filter(x=>x!==f);renderFiles();})));
+  controls();
+}
+async function addFiles(list) {
+  for(const f of Array.from(list)){
+    if(f.size>10*1024*1024 || attached.length>=6 || attached.reduce((a,b)=>a+b.uri.length,0)+f.size*1.34>28e6){
+      notice("Límite de 6 archivos, 10 MiB por archivo y 20 MiB en total.");break;
+    }
+    const visual=/^(image\/(png|jpeg|webp)|application\/pdf)$/.test(f.type);
+    if(visual&&!cfg.vision){notice("Este perfil no admite visión.");continue;}
+    if(!visual && !f.type.startsWith("text/") && !/\.(json|js|ts|tsx|py|cs|ps1|md|yaml|yml|xml|toml|log|sql|rs|go|java|cpp|h|kt|css|html)$/i.test(f.name)){
+      notice("Formato no admitido. Usá texto, código, PNG, JPG, WebP o PDF.");continue;
+    }
+    const reader=new FileReader();
+    const uri=await new Promise((ok,fail)=>{reader.onload=()=>ok(reader.result);reader.onerror=()=>fail(reader.error);reader.readAsDataURL(f);});
+    attached.push({name:f.name,uri:visual?uri:uri.replace(/^data:[^;]*;/,"data:text/plain;")});
+    renderFiles();
+  }
+}
+function exportChat(){
+  const text=rows.map(m=>{
+    if(m.type==="user")return "### Usuario\n\n"+(m.metadata?.forjaRules?m.text.split("\n\n[Preferencias del proyecto]\n")[0]:m.text);
+    if(m.type==="assistant")return m.content.filter(p=>p.type==="text").map(p=>p.text).join("\n");
+    return "";
+  }).filter(Boolean).join("\n\n");
+  host("export",text);
+}
+const extras=el("div",null,"extras");
+extras.hidden=true;
+$("composer").append(extras);
+extras.append(act("Adjuntar archivos…",()=>$("files").click()),act("Buscar en la conversación",()=>$("find").click()),
+  act("Ver Git",gitReview),act("Ajustes",prefs));
+if(cfg.voice)extras.append($("sound"),$("silence"));
+$("attach").onclick=()=>{extras.hidden=!extras.hidden;};
+window.addEventListener("click",e=>{if(!e.target.closest("#attach"))extras.hidden=true;});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")extras.hidden=true;});
+$("files").onchange=e=>{addFiles(e.target.files).catch(e=>notice(e.message));e.target.value="";};
+window.ondragover=e=>{e.preventDefault();document.body.classList.add("drag");};
+window.ondragleave=()=>document.body.classList.remove("drag");
+window.ondrop=e=>{e.preventDefault();window.ondragleave();addFiles(e.dataTransfer.files).catch(e=>notice(e.message));};
+promptBox.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addFiles(e.clipboardData.files).catch(e=>notice(e.message));}};
+promptBox.oninput=resize;
+promptBox.onkeydown=e=>{
+  if(e.isComposing)return;
+  if(e.key==="ArrowUp"&&!promptBox.value&&!e.shiftKey&&!e.ctrlKey&&!e.altKey){
+    const previous=rows.findLast(m=>m.type==="user"&&!m.text.startsWith("[Forja ·"));
+    if(previous){
+      e.preventDefault();
+      setDraft(previous.metadata?.forjaRules?previous.text.split("\n\n[Preferencias del proyecto]\n")[0]:previous.text);
+      promptBox.setSelectionRange(promptBox.value.length,promptBox.value.length);
+    }
+  }
+  if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();submit(e.ctrlKey?"steer":"queue");}
+};
+$("send").onclick=()=>submit();
+$("steer").onclick=()=>submit("steer");
+$("stop").onclick=async()=>{try{await api("/interrupt",null,"POST");refresh();}catch(e){notice(e.message);}};
+window.insertVoice=(text,send)=>{
+  if(!session||!projectReady||sending||$("panel").open||(send&&(promptBox.value.trim()||running||attached.length)))return false;
+  promptBox.value+=(promptBox.value?" ":"")+text;resize();promptBox.focus();
+  if(send)submit();
+  return true;
+};
+
+function renderRequests(perms,forms){
+  const signature=JSON.stringify([perms,forms]);
+  if(lastRequests===signature)return;
+  lastRequests=signature;
+  const zone=$("requests");zone.replaceChildren();
+  for(const p of perms){
+    const card=el("div",p.action+" · "+p.resources.join(", "));
+    const reply=async decision=>{await api("/permission/"+encodeURIComponent(p.id)+"/reply",{decision});refresh();};
+    card.append(el("br"),act("Permitir una vez",()=>reply("once")),act("Rechazar",()=>reply("reject")));
+    zone.append(card);
+  }
+  for(const form of forms){
+    const card=el("div",form.title),fields=[];
+    for(const f of form.fields.filter(x=>!x.hidden)){
+      const label=el("label",(f.label||f.title||f.key)+" ");
+      const input=el(f.options?.length?"select":"input");
+      if(f.options?.length) {
+        input.multiple=f.type==="multiselect";
+        for(const o of f.options)input.add(new Option(o.label||o.value,o.value));
+      }else input.type=f.type==="boolean"?"checkbox":["number","integer"].includes(f.type)?"number":"text";
+      if(f.default!=null){if(input.type==="checkbox")input.checked=f.default;else input.value=f.default;}
+      input.placeholder=f.placeholder||"Tu respuesta";
+      fields.push([f,input]);label.append(input);card.append(el("br"),label);
+    }
+    const url="/form/"+encodeURIComponent(form.id);
+    card.append(el("br"),act("Responder",async()=>{
+      const answer={};
+      for(const [f,x] of fields){
+        if(!x.value && !f.required)continue;
+        answer[f.key]=x.multiple?[...x.selectedOptions].map(o=>o.value):x.type==="checkbox"?x.checked:x.type==="number"?x.valueAsNumber:x.value;
+      }
+      await api(url+"/reply",{answer});refresh();
+    }),act("Cancelar",async()=>{await api(url,null,"DELETE");refresh();}));
+    zone.append(card);
+  }
+}
+function renderQueue(items){
+  const signature=JSON.stringify(items);
+  if(signature===lastQueue)return;
+  lastQueue=signature;
+  $("queue").replaceChildren(...items.map(item=>{
+    const row=el("div",(item.delivery==="steer"?"Indicación":"En cola")+" · "+(item.payload?.text||item.type).slice(0,72));
+    row.append(act("Quitar",async()=>{await api("/inbox/"+encodeURIComponent(item.id),null,"DELETE");refresh();}));
+    return row;
+  }));
+}
+function busyStatus(){
+  const current=rows.at(-1);
+  let action="Pensando";
+  if(current?.type==="compaction")action="Resumiendo contexto";
+  const part=current?.content?.at(-1);
+  if(part?.type==="tool")action=toolTitle(part).slice(0,88);
+  else if(part?.type==="text")action="Escribiendo";
+  const start=rows.findLast(x=>x.type==="user")?.time?.created;
+  const tasks=rows.filter(x=>x.type==="assistant" && x.time.created>=start)
+    .flatMap(x=>x.content.filter(t=>t.type==="text").flatMap(t=>t.text.match(/^\s*[-*] \[[ xX]\].+$/gm)||[]));
+  const steps=new Map(tasks.map(t=>[t.replace(/^.*?\]\s*/,""),/\[x\]/i.test(t)]));
+  const count=[...steps.values()].filter(Boolean).length;
+  const elapsed=start?Math.max(0,Math.floor((Date.now()-start)/1000)):0;
+  $("progress").classList.toggle("busy",running);
+  $("progress").textContent=running?action+" · "+elapsed+" s"+(tasks.length?" · "+count+"/"+steps.size+" pasos marcados":""):"";
+}
+function updateMeter(){
+  const pct=Math.min(100,Math.round(100*estimated/cfg.limit));
+  $("ring").style.setProperty("--pct",pct+"%");
+  $("percent").textContent=pct+"% de "+(cfg.limit/1024)+"K";
+  $("usage").title=$("percent").textContent+" · Contexto y memoria";
+}
+async function measure(){
+  const result=(await request("/api/experimental/session/"+sid+"/context/usage")).data;
+  estimated=result.estimatedTotal||0;
+  updateMeter();
+  return result;
+}
+async function refresh(){
+  if(loading||stopped||!sid)return;
+  loading=true;
+  try{
+    if(!session){
+      session=await api("");
+      $("folder").textContent=session.location.directory.split(/[\\/]/).pop();
+      host("ready");updateBranch();
+      promptBox.value=sessionStorage.getItem(draftKey)||"";resize();promptBox.focus();
+    }
+    active=(await request("/api/session/active")).data;
+    const wasRunning=running;
+    running=!!active[sid];
+    if(!running&&!wasRunning&&lastIdle&&!restoring){
+      const head=await api("/message?limit=1&order=desc");
+      if(head[0]?.id===lastIdle){controls();return;}
+    }
+    // While streaming, refresh only the tail to avoid transferring old attachments repeatedly.
+    const tail=!!(rows.length>6 && !restoring && (running||wasRunning));
+    let log=await request(route+"/message?order=desc&limit="+(tail?5:pageSize));
+    let data=log.data.reverse();
+    if(tail){
+      const overlap=rows.findIndex(m=>m.id===data[0]?.id);
+      if(overlap>=0)data=rows.slice(0,overlap).concat(data);
+      else{
+        log=await request(route+"/message?order=desc&limit="+pageSize);
+        data=log.data.reverse();
+      }
+    }
+    const end=data.at(-1);
+    running=running||!!(end && end.type!=="idle" && !end.finish && ["user","assistant"].includes(end.type));
+    const signature=data.length+":"+JSON.stringify(data.slice(-3));
+    if(signature!==lastBody||restoring){
+      rows=data;lastBody=signature;
+      render(data);
+      if(!tail)$("older").hidden=!log.cursor?.next||data.length<pageSize;
+    }
+    if(running||wasRunning||!lastIdle){
+      const [perms,forms,items]=await Promise.all([api("/permission"),api("/form"),api("/inbox")]);
+      renderRequests(perms,forms);renderQueue(items);
+    }
+    if(!running&&end?.type==="idle"&&lastIdle!==end.id){
+      lastIdle=end.id;host("refresh");updateBranch();
+      measure().catch(()=>{});
+    }
+    if(running)lastIdle=null;
+    busyStatus();controls();
+  }catch(e){notice("No se pudo actualizar el chat. "+e.message);}
+  finally{loading=false;}
+}
+async function poll(){
+  await refresh();
+  if(!stopped)setTimeout(poll,document.hidden?3500:running?430:1700);
+}
+$("older").onclick=()=>{pageSize+=48;restoring=true;refresh();};
+viewport.onscroll=()=>{$("latest").hidden=viewport.scrollHeight-viewport.scrollTop-viewport.clientHeight<150;};
+$("latest").onclick=()=>viewport.scrollTop=viewport.scrollHeight;
+function info(){
+  const stats=rows.findLast(m=>m.tokens?.output&&m.time.completed);
+  const sec=stats?(stats.time.completed-(stats.time.firstToken||stats.time.created))/1000:0;
+  const counts=el("p","Calculando…");
+  const resources=el("p");resources.id="resources";
+  const compact=act("Resumir ahora",async()=>{if(running)throw Error("Hay una tarea activa.");await api("/compact",{});closePanel();refresh();});
+  compact.disabled=running||!rows.some(x=>x.type==="assistant");
+  show("Contexto y rendimiento",el("strong",cfg.engine),counts,resources,
+    el("p",sec>0?"Última generación · "+(stats.tokens.output/sec).toFixed(1)+" tokens/s · "+sec.toFixed(1)+" s":""),
+    el("small",cfg.gpu),el("br"),el("small","OpenCode resume automáticamente el historial al acercarse al límite. El recuento es estimado."),el("div"),compact);
+  host("stats");
+  measure().then(result=>{
+    counts.textContent=estimated.toLocaleString("es-AR")+" de "+cfg.limit.toLocaleString("es-AR")+" tokens · "+result.compactionCount+" resúmenes"+
+      (result.window?.compactionTrigger?"\nUmbral automático · "+result.window.compactionTrigger.toLocaleString("es-AR"):"");
+  }).catch(e=>counts.textContent=e.message);
+}
+$("usage").onclick=$("engine").onclick=info;
+function prefs(){
+  const text=el("textarea");text.rows=5;text.maxLength=6000;text.value=projectRules;text.placeholder="Instrucciones para este proyecto…";
+  const size=el("input");size.type="range";size.min=13;size.max=21;size.value=cfg.fontSize;
+  size.onchange=()=>host("font",Number(size.value));
+  size.oninput=()=>{cfg.fontSize=Number(size.value);document.documentElement.style.setProperty("--size",size.value+"px");};
+  show("Configuración",el("h3","Instrucciones de este proyecto"),el("small","Se añaden a los pedidos de este proyecto en tu equipo. No incluyas secretos."),text,
+    act("Guardar",()=>{host("rules",text.value.trim());closePanel();}),
+    act("Instrucciones globales",()=>{closePanel();host("global");}),
+    el("h3","Tamaño de texto"),size,el("h3","Forja 50"),
+    act("Modelo, contexto, voz y cuenta",()=>{closePanel();host("settings");}),
+    act("Interfaz original de OpenCode",()=>{closePanel();host("fallback");}),
+    el("p","Ctrl+N  Nuevo chat     ·     Ctrl+K  Buscar chats\nCtrl+F  Buscar mensajes     ·     Ctrl+O  Abrir carpeta\nCtrl+B  Mostrar u ocultar barra lateral     ·     Ctrl+,  Ajustes\n↑  Recuperar pedido anterior con el editor vacío\nEnter  Enviar     ·     Mayús+Enter  Nueva línea\nCtrl+Enter  Orientar la tarea activa"));
+}
+$("prefs").onclick=prefs;
+$("permissions").selectedIndex=cfg.permission;
+$("permissions").onchange=()=>{
+  const mode=$("permissions").selectedIndex;
+  $("permissions").selectedIndex=cfg.permission;
+  if(attached.length||promptBox.value.trim())return notice("Guardá o enviá el borrador antes de cambiar permisos.");
+  host("permission",mode);
+};
+let hit=-1;
+function find(step=0){
+  const q=$("query").value.trim().toLocaleLowerCase();
+  feed.querySelector(".hit")?.classList.remove("hit");
+  const hits=[...feed.children].filter(x=>q&&x.textContent.toLocaleLowerCase().includes(q));
+  hit=hits.length?(step?(hit+step+hits.length)%hits.length:0):-1;
+  $("matches").textContent=(hit+1)+" / "+hits.length;
+  if(hit>=0){hits[hit].classList.add("hit");hits[hit].scrollIntoView({block:"center"});}
+}
+$("find").onclick=()=>{$("search").hidden=false;$("query").focus();$("query").select();};
+$("query").oninput=()=>find();
+$("query").onkeydown=e=>{if(e.key==="Enter")find(e.shiftKey?-1:1);};
+$("next").onclick=()=>find(1);$("prev").onclick=()=>find(-1);
+$("closeSearch").onclick=()=>{$("query").value="";find();$("search").hidden=true;promptBox.focus();};
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&!$("panel").open)$("closeSearch").click();
+  if(!e.ctrlKey||e.altKey||e.repeat||$("panel").open)return;
+  const key=e.key.toLowerCase();
+  if(key==="g"&&!$("search").hidden){e.preventDefault();find(e.shiftKey?-1:1);return;}
+  if(e.shiftKey&&key==="v"&&cfg.voice){e.preventDefault();$("talk").click();return;}
+  if(e.shiftKey||!["f","k","n","o","b",","].includes(key))return;
+  e.preventDefault();
+  if(key==="f")$("find").click();
+  if(key===",")prefs();
+  if(key==="o")host("project");
+  if(key==="b")host("sidebar");
+  if(key==="k"||key==="n")bridge?.postMessage("forja-"+key);
+});
+for(const b of document.querySelectorAll("[data-ask]"))b.onclick=()=>setDraft(b.dataset.ask);
+for(const id of ["talk","mic","sound","silence"]){
+  $(id).hidden=!cfg.voice;
+  $(id).onclick=()=>host(id);
+}
+bridge?.addEventListener("message",event=>{
+  const m=event.data;
+  if(m.sid!==sid)return;
+  if(m.type==="action"){
+    if(m.action==="export")exportChat();
+    else if(["usage","branch","changes","prefs","find"].includes(m.action))$(m.action).click();
+  }
+  if(m.type==="ready"){
+    projectRules=m.rules;projectReady=true;promptBox.disabled=false;controls();promptBox.focus();
+  }
+  if(m.type==="rules")projectRules=m.rules;
+  if(m.type==="stats"&&$("resources"))$("resources").textContent=m.value;
+  if(m.type==="notice")notice(m.value);
+  if(m.type==="saved"){
+    notice(m.value);$("notice").classList.add("saved");
+    setTimeout(()=>{if($("notice").textContent===m.value)notice();},2400);
+  }
+  if(m.type==="voice"){
+    $("talk").title=m.label;$("talk").textContent=m.label==="Charlar"?"≋":"■";$("voice").textContent=m.status;
+    $("sound").classList.toggle("on",m.read);$("sound").disabled=!m.available;
+    $("mic").classList.toggle("on",m.recording);
+  }
+});
+window.addEventListener("pagehide",()=>stopped=true);
+$("engine").textContent=cfg.engine.split(" · ")[0]+" ";
+$("engine").append(el("span",cfg.limit/1024+"K","model-limit"));
+$("device").textContent="Local · "+cfg.gpu;
+document.documentElement.style.setProperty("--size",cfg.fontSize+"px");
+updateMeter();
+if(sid)poll();

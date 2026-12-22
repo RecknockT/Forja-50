@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Forja 50</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<nav hidden>
+  <button id="branch" title="Cambios y Git">⑂ Proyecto</button>
+  <span class="space"></span>
+  <button id="find" title="Buscar en esta conversación (Ctrl+F)">Buscar</button>
+  <button id="changes">Cambios</button>
+  <button id="prefs" title="Preferencias del espacio de trabajo">⚙ Ajustes</button>
+</nav>
+<div id="search" hidden><input id="query" type="search" placeholder="Buscar en los mensajes cargados"><span id="matches"></span><button id="prev">↑</button><button id="next">↓</button><button id="closeSearch">Cerrar</button></div>
+<main id="scroll">
+  <section id="welcome" hidden>
+
+    <h1>¿En qué trabajamos?</h1>
+    <p id="folder"></p>
+    <div class="chips" hidden>
+      <button data-ask="Explorá la arquitectura de este proyecto y explicame sus componentes principales.">Explorar proyecto</button>
+      <button data-ask="Revisá los cambios locales y señalá errores o regresiones sin editar archivos.">Revisar cambios</button>
+      <button data-ask="Buscá las pruebas del proyecto, ejecutalas y resumí los resultados.">Ejecutar pruebas</button>
+    </div>
+  </section>
+  <div class="column"><button id="older" hidden>Cargar mensajes anteriores</button><div id="messages"></div></div>
+</main>
+<footer class="column">
+  <button id="latest" hidden>↓ Ir al final</button>
+  <div id="notice" role="alert" hidden></div>
+  <div id="requests"></div>
+  <div id="queue"></div>
+  <div id="voice"></div>
+  <div id="progress" role="status">Conectando al motor local…</div>
+  <div id="composer">
+    <div id="attachments"></div>
+    <textarea id="prompt" rows="2" enterkeyhint="send" aria-label="Mensaje" placeholder="Trabaja con Forja" disabled></textarea>
+    <div class="bar">
+      <button id="attach" title="Adjuntar y más" aria-label="Adjuntar">＋</button>
+      <input id="files" type="file" multiple hidden>
+
+      <select id="permissions" aria-label="Permisos">
+        <option>Aprueba por mí</option><option>Supervisado</option><option>Acceso total</option><option>Solo lectura</option>
+      </select>
+      <span class="space"></span>
+      <button id="usage" title="Contexto y memoria"><span id="ring"></span><span id="percent" hidden>Contexto</span></button>
+      <button id="engine" title="Modelo y recursos"></button>
+      <button id="mic" hidden title="Dictar" aria-label="Dictar"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="1" width="6" height="12" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button>
+      <button id="talk" hidden title="Charlar por voz" aria-label="Charlar por voz">≋</button>
+      <button id="sound" hidden title="Leer respuestas">Audio</button>
+      <button id="silence" hidden title="Silenciar voz">Silenciar</button>
+      <button id="steer" hidden title="Agregar indicación al trabajo en curso">Orientar</button>
+      <button id="stop" hidden title="Interrumpir tarea sin descargar la IA">■</button>
+      <button id="send" disabled title="Enviar (Enter)" aria-label="Enviar">↑</button>
+    </div>
+  </div>
+  <span id="device" hidden></span>
+</footer>
+<dialog id="panel"><header><strong id="heading"></strong><span class="space"></span><button id="closePanel">Cerrar ✕</button></header><section id="details"></section></dialog>
+<script nonce="__NONCE__">const cfg=__CONFIG__;</script>
+<script nonce="__NONCE__">__SCRIPT__</script>
+</body></html>

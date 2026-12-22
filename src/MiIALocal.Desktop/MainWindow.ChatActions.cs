@@ -17,9 +17,10 @@ public partial class MainWindow
     private void ShowChatPage(Uri? page)
     {
         var home = AgentConfiguration.IsLandingPage(page, runtime.AgentPort);
+        SideChanges.Visibility = !home && OwnChat ? Visibility.Visible : Visibility.Collapsed;
         ChatLanding.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         Chat.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
-        VoiceTools.Visibility = !home && VoiceAllowed ? Visibility.Visible : Visibility.Collapsed;
+        VoiceTools.Visibility = !home && !OwnChat && VoiceAllowed ? Visibility.Visible : Visibility.Collapsed;
         if (home)
         {
             ActiveChat.Text = "Nuevo chat";
@@ -30,13 +31,14 @@ public partial class MainWindow
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e)
     {
         sidebarHidden = !sidebarHidden;
-        SidebarColumn.Width = new GridLength(sidebarHidden ? 0 : 272);
+        SidebarColumn.Width = new GridLength(sidebarHidden ? 0 : DeskWidth);
         ChatSidebar.Visibility = sidebarHidden ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void FindChat_Click(object sender, RoutedEventArgs e)
     {
         if (sidebarHidden) ToggleSidebar_Click(sender, e);
+        SidebarSearch.Visibility = Visibility.Visible;
         ChatSearch.Focus();
         ChatSearch.SelectAll();
     }
@@ -47,12 +49,15 @@ public partial class MainWindow
         if (e.Key == Key.Escape && ChatSearch.IsKeyboardFocusWithin)
         {
             ChatSearch.Clear();
+            SidebarSearch.Visibility = Visibility.Collapsed;
             if (Chat.IsVisible) Chat.Focus();
             e.Handled = true;
             return;
         }
         if (Keyboard.Modifiers != ModifierKeys.Control || e.IsRepeat) return;
         if (e.Key == Key.K) FindChat_Click(sender, e);
+        else if (e.Key == Key.B) ToggleSidebar_Click(sender, e);
+        else if (e.Key == Key.O) ChooseProject_Click(sender, e);
         else if (e.Key == Key.N) NewChat_Click(sender, e);
         else return;
         e.Handled = true;
@@ -119,6 +124,9 @@ public partial class MainWindow
         };
         var panel = new DockPanel();
         DockPanel.SetDock(actions, Dock.Right);
+        actions.Opacity = 0;
+        panel.MouseEnter += (_, _) => actions.Opacity = 1;
+        panel.MouseLeave += (_, _) => actions.Opacity = 0;
         panel.Children.Add(actions);
         panel.Children.Add(row);
         return panel;

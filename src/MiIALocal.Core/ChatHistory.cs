@@ -143,6 +143,30 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
             Flags.GetValueOrDefault(id) == "pin", Flags.GetValueOrDefault(id) == "archive");
     }
 
+    public async Task<HashSet<string>> ActiveAsync(CancellationToken ct)
+    {
+        if (!v2) return [];
+        var data = await RequestAsync("session/active", ct);
+        return data.EnumerateObject().Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+    }
+
+    public async Task<string> ReviewPatchAsync(string session, string message, int index, string file, CancellationToken ct)
+    {
+        if (!v2 || !AgentConfiguration.ValidSessionId(session) || !message.StartsWith("msg_", StringComparison.Ordinal)
+            || message.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '_')) throw new InvalidDataException("Mensaje inválido.");
+        var row = await RequestAsync($"session/{session}/message/{message}", ct);
+        var parts = row.GetProperty("content");
+        if (index < 0 || index >= parts.GetArrayLength()) throw new InvalidDataException("Edición inexistente.");
+        var part = parts[index];
+        var state = part.GetProperty("state");
+        if (part.GetProperty("name").GetString() is "edit" or "write" && state.GetProperty("status").GetString() == "completed")
+            foreach (var change in state.GetProperty("metadata").GetProperty("files").EnumerateArray())
+                if (change.GetProperty("file").GetString() == file && change.GetProperty("status").GetString() == "modified"
+                    && !change.TryGetProperty("more", out _) && change.GetProperty("patch").GetString() is { Length: > 0 } patch)
+                    return patch;
+        throw new InvalidDataException("No se puede deshacer este cambio automáticamente.");
+    }
+
     private readonly long opened = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private readonly Dictionary<string, VerificationCycle> cycles = new(StringComparer.Ordinal);
 

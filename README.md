@@ -36,7 +36,7 @@ Pausar conserva el prefijo y los fragmentos completos, incompletos o fuera de or
 
 ## Instalar y usar
 
-Seguí [Primeros pasos](docs/PRIMEROS-PASOS.md). El programa detecta la placa, permite elegir la carpeta del modelo y trabajar con un repositorio Git existente. El chat usa OpenCode y se comunica con el motor solo por loopback con claves efímeras.
+Seguí [Primeros pasos](docs/PRIMEROS-PASOS.md). El programa detecta la placa, permite elegir la carpeta del modelo y trabajar con un repositorio Git existente. El [chat propio de Forja](docs/PRIMEROS-PASOS.md#espacio-de-trabajo-de-forja) usa OpenCode 2 y se comunica con el motor solo por loopback con claves efímeras.
 
 Las instalaciones nuevas usan `%LOCALAPPDATA%\Programs\Forja 50` para el programa y `%LOCALAPPDATA%\Forja 50` para datos y modelos. El instalador cambia la carpeta predeterminada anterior a `Forja 50` y conserva ubicaciones personalizadas. Las actualizaciones reutilizan `%LOCALAPPDATA%\MiIALocal` si existe, sin mover ni duplicar descargas. El portable usa `app\datos` junto al ejecutable; `--data-root` permite datos aislados. Se conserva el AppId para reconocer versiones anteriores; el ejecutable ahora se llama `Forja 50.exe`.
 

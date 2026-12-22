@@ -13,7 +13,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.4.67-dev";
+    public const string Version = "0.5.0-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -88,6 +88,8 @@ public sealed class AppSettings
     public bool LicenseAccepted { get; set; }
     public EngineMode EngineMode { get; set; } = EngineMode.Qwen4;
     public bool UseRecommendedEngine { get; set; } = true;
+    public int ChatFontSize { get; set; } = 15;
+    public bool ClassicChat { get; set; }
     public bool VerifyChanges { get; set; } = true;
     public bool UseUncensored { get; set; }
     public string ImportedUncensoredModel { get; set; } = "";
@@ -162,7 +164,7 @@ public sealed class AppPaths
             // Preserve the old backend and manual tuning when loading a pre-selector installation.
             if (!document.RootElement.EnumerateObject().Any(p => p.Name.Equals(nameof(AppSettings.EngineMode), StringComparison.OrdinalIgnoreCase))) settings.EngineMode = EngineMode.KvMem;
             // El acceso total sólo se concede para una ejecución, nunca desde un archivo.
-            if (settings.Permissions != PermissionMode.Supervised) settings.Permissions = PermissionMode.Automatic;
+            if (settings.Permissions is not (PermissionMode.Supervised or PermissionMode.ReadOnly)) settings.Permissions = PermissionMode.Automatic;
             settings.CustomInstructions ??= "";
             settings.Tuning ??= new();
             settings.Visual ??= new();

@@ -36,7 +36,7 @@ public sealed class StorageCleanup(AppPaths paths, AppSettings settings)
                 if (suffix == ".part" || suffix.StartsWith(".chunks-", StringComparison.Ordinal) || suffix.StartsWith(".invalid-", StringComparison.Ordinal) || suffix.StartsWith(".part.invalid-", StringComparison.Ordinal)) partials.Add(candidate);
             }
         }
-        var configuration = new List<string> { paths.Logs, Path.Combine(paths.Root, "basalt.json"), Path.Combine(paths.Root, "instrucciones.md") };
+        var configuration = new List<string> { paths.Logs, Path.Combine(paths.Root, "preferences"), Path.Combine(paths.Root, "basalt.json"), Path.Combine(paths.Root, "instrucciones.md") };
         foreach (var file in Directory.EnumerateFiles(paths.Root, "settings*.json"))
             if (Path.GetFileName(file) == "settings.json" || Path.GetFileName(file).StartsWith("settings.invalid-", StringComparison.Ordinal) || Path.GetFileName(file).StartsWith("settings.json.before-native-", StringComparison.Ordinal)) configuration.Add(file);
         return [
