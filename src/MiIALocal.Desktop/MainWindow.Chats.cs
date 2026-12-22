@@ -173,7 +173,7 @@ public partial class MainWindow
     private void SetChatLayout(bool visible)
     {
         ChatHeading.Visibility = ToggleSidebar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        SidebarColumn.Width = new GridLength(visible && sidebarHidden ? 0 : visible ? DeskWidth : 272);
+        SidebarColumn.Width = new GridLength(visible && sidebarHidden ? 0 : DeskWidth);
         ChatSidebar.Visibility = visible && !sidebarHidden ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = visible ? "Detener IA" : "Detener";
         StopButton.Padding = visible ? new Thickness(12, 6, 12, 6) : new Thickness(16, 10, 16, 10);

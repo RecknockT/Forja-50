@@ -30,6 +30,13 @@ public partial class MainWindow
 
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e)
     {
+        if (!ChatHost.IsVisible)
+        {
+            var hide = SettingsSidebar.Visibility == Visibility.Visible;
+            SidebarColumn.Width = new GridLength(hide ? 0 : DeskWidth);
+            SettingsSidebar.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+            return;
+        }
         sidebarHidden = !sidebarHidden;
         SidebarColumn.Width = new GridLength(sidebarHidden ? 0 : DeskWidth);
         ChatSidebar.Visibility = sidebarHidden ? Visibility.Collapsed : Visibility.Visible;

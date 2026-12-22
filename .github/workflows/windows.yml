@@ -91,6 +91,7 @@ jobs:
 
             0.5.0 · Espacio de trabajo de Forja
 
+            - La pantalla de inicio comparte la navegación del chat y separa modelo, permisos, voz y archivos del modelo.
             - Chat propio con OpenCode 2, historial existente, adjuntos, actividad agrupada, cola, indicaciones e interrupción de tareas.
             - Abrí otra conversación desde un pedido anterior, buscá en el chat y consultá el uso del contexto.
             - Vista de Git y cambios por respuesta. Las ediciones se aplican directamente. Podés deshacer cambios compatibles con una copia previa.

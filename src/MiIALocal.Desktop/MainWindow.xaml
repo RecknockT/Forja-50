@@ -100,28 +100,82 @@
       </Setter>
     </Style>
   </Window.Resources>
-  <Grid x:Name="WindowSurface" Background="#202123">
-    <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="272"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border x:Name="SettingsSidebar" Background="#18191B" Padding="16,20">
-      <ScrollViewer VerticalScrollBarVisibility="Auto"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel><StackPanel Orientation="Horizontal"><Image Source="Assets/logo.png" Width="36" Height="36" Margin="0,0,10,0"/><TextBlock Text="Forja 50" Foreground="White" FontSize="27" FontWeight="SemiBold" VerticalAlignment="Center"/></StackPanel><TextBlock Text="CÓDIGO LOCAL · RTX 3090 / 5070 Ti / 5080" Foreground="#A6A8B1" FontSize="10" Margin="0,8,0,16"/></StackPanel>
-        <StackPanel Grid.Row="1"><TextBlock Text="MODO DE USO" FontSize="11" Foreground="#A6A8B1" Margin="0,8,0,8"/><ComboBox x:Name="WorkspaceChoice" SelectionChanged="WorkspaceChoice_SelectionChanged" Margin="0,0,0,18"><ComboBoxItem Content="Programación"/><ComboBoxItem Content="Imágenes y animación"/></ComboBox><StackPanel x:Name="ProgrammingOptions" Margin="0,0,0,18">
-          <TextBlock Text="PERMISOS" FontSize="11" Foreground="#A6A8B1" Margin="0,0,0,6"/>
-          <ComboBox x:Name="PermissionChoice" SelectionChanged="PermissionChoice_Changed" ToolTipService.ShowOnDisabled="True" ToolTip="También podés cambiar los permisos desde el chat cuando no haya tareas activas.">
-            <ComboBoxItem Content="Automático"/>
-            <ComboBoxItem Content="Supervisado"/>
-            <ComboBoxItem Content="Acceso total"/>
-            <ComboBoxItem Content="Solo lectura"/>
-          </ComboBox>
-          <TextBlock x:Name="PermissionHint" Foreground="#BABCBE" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,14"/>
-          <DockPanel Margin="0,0,0,6">
-            <Button DockPanel.Dock="Right" Content="Editar" Padding="9,5" Click="EditInstructions_Click" x:Name="EditInstructions" VerticalAlignment="Center"/>
-            <TextBlock Text="Instrucciones para todos los chats" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0"/>
-          </DockPanel>
-        </StackPanel></StackPanel>
-        <StackPanel Grid.Row="2" VerticalAlignment="Top"><TextBlock Text="EN ESTE EQUIPO" Foreground="#A6A8B1" FontSize="11" FontWeight="SemiBold"/><TextBlock x:Name="GpuLabel" Text="Detectando tu placa..." Foreground="White" Margin="0,12,0,6" FontSize="15"/><TextBlock x:Name="RamLabel" TextWrapping="Wrap" Foreground="#BABCBE" FontSize="12"/><Border Background="#242528" CornerRadius="8" Padding="12" Margin="0,14,0,0"><StackPanel><TextBlock Text="VRAM DE LA PLACA" Foreground="#A6A8B1" FontSize="11" FontWeight="SemiBold"/><TextBlock x:Name="VramUsage" Text="Consultando memoria..." Foreground="#ECEEF0" FontSize="12" Margin="0,8,0,6"/><ProgressBar x:Name="VramBar" Height="5" Maximum="100" Background="#303135" Foreground="#5BD3BD"/><TextBlock x:Name="VramTotal" Foreground="#A6A8B1" FontSize="10" Margin="0,6,0,0"/></StackPanel></Border><Expander x:Name="ConfigurationExpander" Header="Configuración del modo" Foreground="#ECEEF0" IsExpanded="True" Margin="0,20,0,18"><Border Background="#323438" CornerRadius="8" Padding="12" Margin="0,8,0,0"><ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="ConfigurationSummary" Foreground="#BABCBE" FontSize="11" LineHeight="16"/></ScrollViewer></Border></Expander></StackPanel>
-        <StackPanel Grid.Row="3"><Button x:Name="GitHubButton" Content="Cuenta de GitHub" Click="GitHub_Click" Margin="0,0,0,10" Background="#323438" Foreground="White"/><Button x:Name="StorageButton" Content="Administrar almacenamiento" Click="Storage_Click" Margin="0,0,0,10" Background="#323438" Foreground="White"/><Button x:Name="AdvancedButton" Content="Configuración avanzada" Click="Advanced_Click" Margin="0,0,0,10" Padding="8,10" Background="#323438" Foreground="White"/><Button Content="Diagnóstico y registros" Margin="0,0,0,10" Click="Logs_Click" Background="#323438" Foreground="White"/><Button x:Name="UpdateButton" Content="Buscar actualizaciones" Click="Update_Click" Margin="0,0,0,6" Background="#323438" Foreground="White"/><Button Content="Versiones en GitHub" Click="Versions_Click" Margin="0,0,0,10" Background="#323438" Foreground="White"/><TextBlock Text="Versión de desarrollo · 0.5.0" Foreground="#A6A8B1" FontSize="11"/><TextBlock Text="3090, 5070 Ti y 5080 · escritorio" Foreground="#A6A8B1" FontSize="11" Margin="0,5,0,0"/></StackPanel>
-      </Grid></ScrollViewer>
+  <Grid x:Name="WindowSurface" Background="#201D21">
+    <Grid.Resources>
+      <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="{x:Static SystemParameters.VerticalScrollBarWidthKey}">7</sys:Double>
+      <Style TargetType="ScrollBar" BasedOn="{StaticResource {x:Type ScrollBar}}">
+        <Setter Property="MaxWidth" Value="6"/><Setter Property="Opacity" Value=".48"/>
+        <Style.Triggers>
+          <Trigger Property="Orientation" Value="Horizontal"><Setter Property="MaxWidth" Value="Infinity"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
+        </Style.Triggers>
+      </Style>
+    </Grid.Resources>
+    <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="256"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border x:Name="SettingsSidebar" Background="#201C23" Padding="10,0,7,8" Margin="0,37,0,0">
+      <Border.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+          <Setter Property="HorizontalContentAlignment" Value="Left"/>
+          <Setter Property="Background" Value="Transparent"/><Setter Property="FontSize" Value="13"/>
+          <Setter Property="Padding" Value="8,5"/><Setter Property="Margin" Value="0,1"/>
+          <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#322F36"/></Trigger></Style.Triggers>
+        </Style>
+        <Style TargetType="ListBoxItem">
+          <Setter Property="Padding" Value="10,8"/><Setter Property="Margin" Value="0,1"/>
+          <Setter Property="Foreground" Value="#DDD9DE"/>
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Row" CornerRadius="8" Padding="{TemplateBinding Padding}" Background="Transparent">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#2B272E"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#373239"/><Setter Property="Foreground" Value="White"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate></Setter.Value></Setter>
+        </Style>
+      </Border.Resources>
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.0-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="0,0,6,0">
+            <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
+            <ComboBox x:Name="WorkspaceChoice" SelectionChanged="WorkspaceChoice_SelectionChanged" Margin="4,0,4,15">
+              <ComboBoxItem Content="Programación"/><ComboBoxItem Content="Imágenes y animación"/>
+            </ComboBox>
+            <StackPanel x:Name="ProgrammingOptions">
+              <TextBlock Text="Configuración" Margin="9,4,0,7" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
+              <ListBox x:Name="PreferencesSection" Background="Transparent" BorderThickness="0" FontSize="13" SelectedIndex="0" SelectionChanged="PreferencesChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE950;" Margin="0,0,11,0" VerticalAlignment="Center"/><TextBlock Text="Modelo y contexto"/></StackPanel></ListBoxItem>
+                <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8BD;" Margin="0,0,11,0" VerticalAlignment="Center"/><TextBlock Text="Chat y permisos"/></StackPanel></ListBoxItem>
+                <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE720;" Margin="0,0,11,0" VerticalAlignment="Center"/><TextBlock Text="Voz y micrófono"/></StackPanel></ListBoxItem>
+                <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B7;" Margin="0,0,11,0" VerticalAlignment="Center"/><TextBlock Text="Archivos del modelo"/></StackPanel></ListBoxItem>
+              </ListBox>
+            </StackPanel>
+            <TextBlock Text="Aplicación" Margin="9,18,0,7" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
+            <Button x:Name="GitHubButton" Click="GitHub_Click"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE77B;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Cuenta de GitHub"/></StackPanel></Button>
+            <Button x:Name="StorageButton" Click="Storage_Click"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xEDA2;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Almacenamiento"/></StackPanel></Button>
+            <Button x:Name="AdvancedButton" Click="Advanced_Click"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Opciones avanzadas"/></StackPanel></Button>
+            <Button Click="Logs_Click"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE9D9;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Diagnóstico y registros"/></StackPanel></Button>
+            <Button x:Name="UpdateButton" Click="Update_Click"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Buscar actualizaciones"/></StackPanel></Button>
+            <Button Click="Versions_Click"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A7;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Versiones en GitHub"/></StackPanel></Button>
+            <Border BorderBrush="#38343B" BorderThickness="0,1,0,0" Padding="8,14,8,0" Margin="0,18,0,0">
+              <StackPanel>
+                <TextBlock Text="Este equipo" Foreground="#ADA6AE" FontWeight="SemiBold" FontSize="13"/>
+                <TextBlock x:Name="GpuLabel" Text="Detectando placa…" Margin="0,10,0,6" FontSize="13"/>
+                <TextBlock x:Name="RamLabel" Foreground="#C3BFC6" FontSize="12"/>
+                <TextBlock Text="VRAM" Foreground="#ADA6AE" FontSize="12" Margin="0,13,0,3"/>
+                <TextBlock x:Name="VramUsage" Text="Consultando memoria…" FontSize="12"/>
+                <ProgressBar x:Name="VramBar" Height="4" Maximum="100" Background="#3E3940" BorderThickness="0" Foreground="#B8A4CB" Margin="0,7,0,6"/>
+                <TextBlock x:Name="VramTotal" Foreground="#ADA6AE" FontSize="11"/>
+                <Expander x:Name="ConfigurationExpander" Header="Detalles técnicos" Foreground="#D3CFD5" Margin="0,14,0,0">
+                  <TextBlock x:Name="ConfigurationSummary" Foreground="#BBB6BE" FontSize="12" LineHeight="18" Margin="0,9,0,0"/>
+                </Expander>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
     </Border>
     <DockPanel x:Name="DeskBar" Grid.ColumnSpan="2" Height="37" VerticalAlignment="Top" Background="#201D21" Visibility="Collapsed" LastChildFill="False">
       <DockPanel.Resources>
@@ -175,13 +229,6 @@
           </Button>
         </DockPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <ScrollViewer.Resources>
-            <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="{x:Static SystemParameters.VerticalScrollBarWidthKey}">7</sys:Double>
-            <Style TargetType="ScrollBar" BasedOn="{StaticResource {x:Type ScrollBar}}">
-              <Setter Property="MaxWidth" Value="6"/><Setter Property="Opacity" Value=".48"/>
-              <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1"/></Trigger></Style.Triggers>
-            </Style>
-          </ScrollViewer.Resources>
           <StackPanel Margin="0,0,5,0">
             <StackPanel x:Name="ChatNavigation">
               <Button Click="NewChat_Click"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70F;" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Chat nuevo"/></StackPanel></Button>
@@ -213,7 +260,7 @@
           <Button Click="DeskAction" Tag="prefs" Content="&#xE9E9;" ToolTip="Ajustes del chat"/>
           <Button Click="DeskAction" Tag="changes" Content="&#xE8A1;" ToolTip="Revisar cambios"/>
         </StackPanel>
-        <StackPanel x:Name="EngineButtons" DockPanel.Dock="Right" Orientation="Horizontal"><CheckBox x:Name="GromiShare" Content="Gromi" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" Click="GromiShare_Click" ToolTip="Compartir el modelo hasta detener la IA. Las aplicaciones de tu usuario de Windows podrán enviar consultas locales sin acceso a OpenCode."/><Button x:Name="StartButton" Content="Iniciar IA" Background="#087F70" Foreground="White" FontWeight="SemiBold" Click="Start_Click" IsEnabled="False"/><Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False"/><Button x:Name="CancelButton" Content="Cancelar" Click="Cancel_Click" Visibility="Collapsed"/></StackPanel>
+        <StackPanel x:Name="EngineButtons" DockPanel.Dock="Right" Orientation="Horizontal"><CheckBox x:Name="GromiShare" Content="Gromi" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" Click="GromiShare_Click" ToolTip="Compartir el modelo hasta detener la IA. Las aplicaciones de tu usuario de Windows podrán enviar consultas locales sin acceso a OpenCode."/><Button x:Name="StartButton" ToolTipService.ShowOnDisabled="True" Padding="18,8" Content="Iniciar IA" Background="#087F70" Foreground="White" FontWeight="SemiBold" Click="Start_Click" IsEnabled="False"/><Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False"/><Button x:Name="CancelButton" Content="Cancelar" Click="Cancel_Click" Visibility="Collapsed"/></StackPanel>
         <Grid>
         <DockPanel x:Name="ChatHeading" Visibility="Collapsed" VerticalAlignment="Center" LastChildFill="False">
           <Button Background="Transparent" Click="DeskMenu" Tag="thread" Padding="2,3" Margin="0" ToolTip="{Binding Text,ElementName=ChatFolder}">
@@ -222,28 +269,86 @@
           <TextBlock x:Name="VerificationStatus" VerticalAlignment="Center" FontSize="11" Foreground="#8BD9C4" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="ChatFolder" Visibility="Collapsed"/>
         </DockPanel>
-        <StackPanel x:Name="WelcomeHeading"><TextBlock x:Name="WorkspaceTitle" Text="Programación" FontSize="23" FontWeight="SemiBold"/><TextBlock x:Name="WorkspaceDescription" Text="OpenCode · Archivos, herramientas y Git local" Foreground="#ABADB5" Margin="0,4,0,0"/></StackPanel></Grid></DockPanel>
-      <Border x:Name="StatusPanel" Grid.Row="1" Background="#242528" CornerRadius="10" Padding="16" Margin="0,0,0,18" BorderBrush="#36383D" BorderThickness="1"><StackPanel><TextBlock x:Name="StatusLabel" Text="Revisando el equipo..." FontWeight="SemiBold"/><TextBlock x:Name="DetailLabel" Foreground="#ABADB5" FontSize="12" Margin="0,5,0,0"/><ProgressBar x:Name="Progress" Height="4" Margin="0,12,0,0" Visibility="Collapsed" Foreground="#087F70"/></StackPanel></Border>
+        <StackPanel x:Name="WelcomeHeading"><TextBlock x:Name="WorkspaceTitle" Text="Programación" FontSize="18" FontWeight="SemiBold"/><TextBlock x:Name="WorkspaceDescription" Text="Chat, archivos y herramientas locales" Foreground="#ABADB5" Margin="0,4,0,0"/></StackPanel></Grid></DockPanel>
+      <Border x:Name="StatusPanel" Grid.Row="1" Background="#252425" CornerRadius="12" Padding="16,12" Margin="0,0,0,22" BorderBrush="#363436" BorderThickness="1"><StackPanel><TextBlock x:Name="StatusLabel" Text="Revisando el equipo..." FontWeight="SemiBold"/><TextBlock x:Name="DetailLabel" Foreground="#ABADB5" FontSize="12" Margin="0,5,0,0"/><ProgressBar x:Name="Progress" Height="4" Margin="0,12,0,0" Visibility="Collapsed" Foreground="#087F70"/></StackPanel></Border>
       <Grid Grid.Row="2">
-        <Border x:Name="WelcomePane" Background="#242528" CornerRadius="14" Padding="32" BorderBrush="#36383D" BorderThickness="1">
-          <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel MaxWidth="650" HorizontalAlignment="Left">
-            <TextBlock Text="Configuración de la IA" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,6"/>
-            <TextBlock Text="Elegí el motor, el contexto y la voz. Tus proyectos y conversaciones están en el chat." Foreground="#ABADB5" FontSize="14"/>
-            <Border Background="#292D2F" CornerRadius="9" Padding="14" Margin="0,16,0,18"><StackPanel><TextBlock Text="Almacenamiento local" FontWeight="SemiBold"/><TextBlock x:Name="DownloadNote" Text="El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla." Foreground="#BCBEC5" Margin="0,8,0,0"/></StackPanel></Border>
-            <TextBlock Text="Modo del motor" FontWeight="SemiBold"/>
-            <ComboBox x:Name="ModeChoice" SelectedIndex="0" SelectionChanged="ModeChoice_SelectionChanged" Padding="8" HorizontalAlignment="Left" MinWidth="420" Margin="0,8,0,6">
+        <Border x:Name="WelcomePane" Background="Transparent" Padding="0">
+          <ScrollViewer x:Name="PreferenceScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel MaxWidth="810" Margin="0,6,12,20" TextElement.FontSize="13">
+            <StackPanel x:Name="Section0" Visibility="Visible">
+              <TextBlock Text="Modelo y contexto" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,24"/>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Modelo de programación" FontWeight="SemiBold" FontSize="14"/>
+                  <ComboBox x:Name="ModeChoice" SelectedIndex="0" SelectionChanged="ModeChoice_SelectionChanged" Padding="8" HorizontalAlignment="Left" MinWidth="420" Margin="0,12,0,9">
               <ComboBoxItem Content="Qwen Swift · KVMem · RTX 3090 y compatibilidad"/>
               <ComboBoxItem Content="Inkling 2 Mini · secundario RTX 50"/>
               <ComboBoxItem Content="Qwen4 · llama.cpp + MTP · respaldo"/>
               <ComboBoxItem Content="Qwen4 original · Basalt NVFP4 + DFlash 2 · principal RTX 50"/>
               <ComboBoxItem Content="Qwen4 Uncensored · Basalt NVFP4 + DFlash 2 · RTX 50"/>
             </ComboBox>
-            <TextBlock x:Name="ModeHint" Foreground="#ABADB5" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,12"/>
-            <CheckBox x:Name="ClassicChat" Content="Usar la interfaz original de OpenCode" Click="ClassicChat_Click" Margin="0,0,0,8"/>
-            <CheckBox x:Name="VerifyChanges" Content="Verificar y corregir cambios automáticamente" Click="VerifyChanges_Click"/>
+            <TextBlock x:Name="ModeHint" Foreground="#ABADB5" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Contexto de la conversación" FontWeight="SemiBold" FontSize="14"/>
+                  <WrapPanel Margin="0,12,0,3">
+                    <ComboBox x:Name="ContextChoice" SelectedIndex="0" SelectionChanged="ContextChoice_SelectionChanged" Padding="8" HorizontalAlignment="Left" MinWidth="300"/>
+                    <Button x:Name="MemoryTest" Content="Probar memoria" Visibility="Collapsed" Click="MemoryTest_Click" HorizontalAlignment="Left" Margin="10,0,0,0" Padding="13,7"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="ContextAvailability" TextWrapping="Wrap" Foreground="#BABCBE" FontSize="12" Margin="0,8,0,0"/>
+                  <TextBlock x:Name="ContextHint" TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Ubicación del modelo" Click="FilesSection_Click" Padding="12,6" FontSize="13"/>
+                <TextBlock Text="Preparación local" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="14"/>
+              </DockPanel>
+              <TextBlock x:Name="DownloadNote" Foreground="#BAB5BB" Margin="0,8,0,0"/>
+              <CheckBox x:Name="LicenseCheck" Margin="0,15,0,9" FontSize="13"><TextBlock Text="Revisé y acepto las licencias aplicables al modelo y los componentes."/></CheckBox>
+            <TextBlock Margin="0,0,0,18" FontSize="12"><Hyperlink Foreground="#D0C9D6" Click="Licenses_Click">Ver licencias y condiciones de uso</Hyperlink></TextBlock>
+            <WrapPanel><Button x:Name="PrepareButton" Content="Preparar IA" Background="#393638" Padding="15,8" Foreground="White" FontWeight="SemiBold" Click="Prepare_Click" IsEnabled="False"/></WrapPanel>
+              <TextBlock x:Name="ModeFootnote" Text="La variante Swift tiene condiciones propias para uso comercial. La visión está desactivada para reservar memoria al código. La 5070 Ti todavía requiere validación física de esta aplicación." Foreground="#ABADB5" FontSize="11" Margin="0,22,0,0"/>
+            </StackPanel>
+            <StackPanel x:Name="Section1" Visibility="Collapsed">
+              <TextBlock Text="Chat y permisos" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,24"/>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Permisos de las herramientas" FontWeight="SemiBold" FontSize="14"/>
+                  <ComboBox x:Name="PermissionChoice" HorizontalAlignment="Left" Width="270" Margin="0,10,0,0" SelectionChanged="PermissionChoice_Changed" ToolTipService.ShowOnDisabled="True" ToolTip="También podés cambiar los permisos desde el chat cuando no haya tareas activas.">
+            <ComboBoxItem Content="Aprueba por mí · Automático"/>
+            <ComboBoxItem Content="Supervisado"/>
+            <ComboBoxItem Content="Acceso total"/>
+            <ComboBoxItem Content="Solo lectura"/>
+          </ComboBox>
+          <TextBlock x:Name="PermissionHint" Foreground="#BABCBE" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,14"/>
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Instrucciones para todos los chats" FontWeight="SemiBold" FontSize="14"/>
+                  <DockPanel Margin="0,10,0,0">
+                    <Button x:Name="EditInstructions" DockPanel.Dock="Right" Content="Editar" Padding="14,7" Click="EditInstructions_Click"/>
+                    <TextBlock Text="Definí cómo querés que responda la IA en todos tus proyectos." VerticalAlignment="Center" Foreground="#BAB5BB"/>
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Comportamiento" FontWeight="SemiBold" FontSize="14"/>
+                  <CheckBox x:Name="VerifyChanges" Margin="0,12,0,0" Content="Verificar y corregir cambios automáticamente" Click="VerifyChanges_Click"/>
             <TextBlock Text="OpenCode ejecuta las pruebas del proyecto. Si fallan, intenta hasta dos correcciones en el mismo chat y compara los resultados." TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12" Margin="0,5,0,14"/>
-            <TextBlock Text="Voz de las respuestas" FontWeight="SemiBold" Margin="0,4,0,8"/>
-            <WrapPanel Margin="0,0,0,16">
+                </StackPanel>
+              </Border>
+              <CheckBox x:Name="ClassicChat" Content="Usar la interfaz original de OpenCode" Click="ClassicChat_Click" Margin="0,0,0,8"/>
+            </StackPanel>
+            <StackPanel x:Name="Section2" Visibility="Collapsed">
+              <TextBlock Text="Voz y micrófono" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,24"/>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Voz de las respuestas" FontWeight="SemiBold" FontSize="14"/>
+                  <WrapPanel Margin="0,12,0,12">
               <ComboBox x:Name="VoiceChoice" SelectionChanged="VoiceChoice_Changed"
                         DisplayMemberPath="Label" AutomationProperties.Name="Voz de las respuestas"
                         VerticalAlignment="Center" Padding="6" MinWidth="210"/>
@@ -255,23 +360,33 @@
               </Button>
             </WrapPanel>
             <TextBlock x:Name="VoiceHint" Foreground="#BABCBE" Margin="0,0,0,10" TextWrapping="Wrap"/>
-            <DockPanel Margin="0,0,0,12">
+                </StackPanel>
+              </Border>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Reconocimiento local" FontWeight="SemiBold" FontSize="14"/>
+                  <DockPanel Margin="0,12,0,0">
               <Button x:Name="TestMicrophone" Content="Probar micrófono" Click="TestMicrophone_Click"
                       ToolTip="Transcribe una frase con Whisper local. No envía el texto al chat."/>
               <TextBlock x:Name="MicrophoneHint" Text="Whisper local · Micrófono apagado" Margin="10,0,0,0"
                          VerticalAlignment="Center" Foreground="#BABCBE" TextWrapping="Wrap"/>
             </DockPanel>
-            <TextBlock Text="Ubicación del modelo" FontWeight="SemiBold"/><TextBlock x:Name="ModelLocation" FontSize="12" Foreground="#ABADB5" Margin="0,7,0,12"/>
+                </StackPanel>
+              </Border>
+              <Button Content="Cambiar contexto" Click="GoToModel" HorizontalAlignment="Left"/>
+            </StackPanel>
+            <StackPanel x:Name="Section3" Visibility="Collapsed">
+              <TextBlock Text="Archivos del modelo" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,24"/>
+              <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
+                <StackPanel>
+                  <TextBlock Text="Ubicación del modelo" FontWeight="SemiBold" FontSize="14"/>
+                  <TextBlock x:Name="ModelLocation" FontSize="12" Foreground="#ABADB5" Margin="0,7,0,12"/>
             <WrapPanel><Button x:Name="ModelFolderButton" Content="Cambiar ubicación" Click="ChooseModelDirectory_Click"/><Button x:Name="ImportButton" Content="Usar modelo ya descargado" Click="Import_Click"/></WrapPanel>
-            <TextBlock Text="Contexto de la conversación" FontWeight="SemiBold" Margin="0,18,0,8"/>
-            <ComboBox x:Name="ContextChoice" SelectedIndex="0" SelectionChanged="ContextChoice_SelectionChanged" Padding="8" HorizontalAlignment="Left" MinWidth="300"/>
-            <TextBlock x:Name="ContextAvailability" TextWrapping="Wrap" Foreground="#BABCBE" FontSize="12" Margin="0,8,0,0"/>
-            <Button x:Name="MemoryTest" Content="Probar memoria" Visibility="Collapsed" Click="MemoryTest_Click" HorizontalAlignment="Left" Margin="0,10,0,0"/>
-            <TextBlock x:Name="ContextHint" TextWrapping="Wrap" Foreground="#ABADB5" FontSize="11" Margin="0,8,0,0"/>
-            <CheckBox x:Name="LicenseCheck" Margin="0,22,0,10" FontSize="13"><TextBlock Text="Revisé y acepto las licencias aplicables al modelo y los componentes."/></CheckBox>
-            <TextBlock Margin="0,0,0,18" FontSize="12"><Hyperlink Click="Licenses_Click">Ver licencias y condiciones de uso</Hyperlink></TextBlock>
-            <WrapPanel><Button x:Name="PrepareButton" Content="Preparar IA" Background="#087F70" Foreground="White" FontWeight="SemiBold" Click="Prepare_Click" IsEnabled="False"/></WrapPanel>
-            <TextBlock x:Name="ModeFootnote" Text="La variante Swift tiene condiciones propias para uso comercial. La visión está desactivada para reservar memoria al código. La 5070 Ti todavía requiere validación física de esta aplicación." Foreground="#ABADB5" FontSize="11" Margin="0,22,0,0"/>
+                </StackPanel>
+              </Border>
+              <TextBlock Text="Elegí una carpeta del SSD o seleccioná un archivo compatible. Forja comprueba su integridad antes de usarlo." Foreground="#BAB5BB" Margin="0,0,0,16"/>
+              <Button Content="Volver a modelo y contexto" Click="GoToModel" HorizontalAlignment="Left"/>
+            </StackPanel>
           </StackPanel></ScrollViewer>
         </Border>
         <DockPanel x:Name="ChatHost" Visibility="Collapsed">

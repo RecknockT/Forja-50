@@ -15,21 +15,36 @@ public partial class MainWindow
     private int visit = -1;
     private bool browsing;
 
+    private void PreferencesChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Section3 is null || PreferencesSection.SelectedIndex < 0) return;
+        var pages = new[] { Section0, Section1, Section2, Section3 };
+        for (int i = 0; i < pages.Length; i++)
+            pages[i].Visibility = i == PreferencesSection.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        PreferenceScroll.ScrollToTop();
+    }
+
+    private void FilesSection_Click(object sender, RoutedEventArgs args) => PreferencesSection.SelectedIndex = 3;
+
+    private void GoToModel(object sender, RoutedEventArgs args) => PreferencesSection.SelectedIndex = 0;
+
     private void SetDesk(bool visible)
     {
-        DeskBar.Visibility = DeskSurface.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        DeskBar.Visibility = DeskSurface.Visibility = Visibility.Visible;
+        ToggleSidebar.Visibility = Visibility.Visible;
+        DeskBack.Visibility = DeskForward.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         DeskControls.Visibility = visible && OwnChat ? Visibility.Visible : Visibility.Collapsed;
         EngineButtons.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
-        WindowSurface.Background = new SolidColorBrush(visible ? Color.FromRgb(32,29,33) : Color.FromRgb(32,33,35));
-        MainContent.Margin = visible ? new Thickness(1,38,1,1) : new Thickness(28,24,28,20);
+        WindowSurface.Background = new SolidColorBrush(Color.FromRgb(32,29,33));
+        MainContent.Margin = visible ? new Thickness(1,38,1,1) : new Thickness(26,57,26,16);
         MainHeader.Margin = visible ? new Thickness(16,6,12,6) : new Thickness(0,0,0,18);
         MainHeader.MinHeight = visible ? 32 : 0;
-        if (visible != (WindowChrome.GetWindowChrome(this) != null))
-            WindowChrome.SetWindowChrome(this, visible ? new WindowChrome
+        if (WindowChrome.GetWindowChrome(this) == null)
+            WindowChrome.SetWindowChrome(this, new WindowChrome
             {
                 CaptionHeight = 31, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false
-            } : null);
+            });
         if (visible)
         {
             DeskIdentity.Text = Environment.UserName;
@@ -119,6 +134,36 @@ public partial class MainWindow
         var canChat = OwnChat && CurrentSession() != null;
         void OpenProject() => ChooseProject_Click(this, new());
         void Settings() => ChatSettings_Click(this, new());
+        if (!ChatHost.IsVisible && button.Tag as string != "help")
+        {
+            void Page(int index)
+            {
+                SettingsSidebar.Visibility = Visibility.Visible;
+                SidebarColumn.Width = new GridLength(DeskWidth);
+                PreferencesSection.SelectedIndex = index;
+            }
+            if (button.Tag as string == "file")
+            {
+                Add(StartButton.Content.ToString()!, () => Start_Click(this, new()), StartButton.IsEnabled);
+                Add("Detener IA", () => Stop_Click(this, new()), StopButton.IsEnabled);
+                Add("Cerrar ventana", Close);
+            }
+            else if (button.Tag as string == "edit")
+            {
+                Add("Instrucciones globales", () => EditInstructions_Click(this, new()), EditInstructions.IsEnabled);
+                Add("Chat y permisos", () => Page(1), ProgrammingOptions.IsVisible);
+                Add("Voz y micrófono", () => Page(2), ProgrammingOptions.IsVisible);
+            }
+            else
+            {
+                Add("Alternar barra lateral", () => ToggleSidebar_Click(this, new()));
+                Add("Modelo y contexto", () => Page(0), ProgrammingOptions.IsVisible);
+                Add("Archivos del modelo", () => Page(3), ProgrammingOptions.IsVisible);
+                Add("Detalles técnicos", () => ConfigurationExpander.IsExpanded = !ConfigurationExpander.IsExpanded);
+            }
+            menu.IsOpen = true;
+            return;
+        }
         switch (button.Tag as string)
         {
             case "file":

@@ -84,6 +84,7 @@ public partial class MainWindow : Window
         PermissionChoice.SelectedIndex = (int)settings.Permissions;
         ApplyModeToUi();
         ApplyWorkspaceToUi();
+        SetDesk(false);
         Loaded += async (_, _) =>
         {
             if (App.Argument("--smoke-visual") is { } visualReport && App.Argument("--data-root") is not null)
@@ -375,7 +376,7 @@ public partial class MainWindow : Window
             ApplyHardwareProfile();
             GpuLabel.Text = hardware.SelectedGpu?.Profile ?? hardware.Gpus.FirstOrDefault()?.Name ?? "No se detectó una placa NVIDIA";
             RamLabel.Text = $"{hardware.RamGiB:0.0} GiB de RAM · Windows {Environment.OSVersion.Version.Build}";
-            StatusLabel.Text = hardware.Problem ?? (settings.Mode == AppMode.Visual ? visualPane.IsPrepared ? "Modelos listos. Pulsá Iniciar IA arriba a la derecha." : "Descargá los modelos para empezar a crear." : provisioner.IsPrepared(settings) ? "Tu IA está preparada. Iniciá y elegí un proyecto en OpenCode." : "Equipo compatible con el perfil. Prepará la IA para empezar.");
+            StatusLabel.Text = hardware.Problem ?? (settings.Mode == AppMode.Visual ? visualPane.IsPrepared ? "Modelos listos. Pulsá Iniciar IA arriba a la derecha." : "Descargá los modelos para empezar a crear." : provisioner.IsPrepared(settings) ? "Todo listo para abrir el chat." : "Equipo compatible con el perfil. Prepará la IA para empezar.");
             DetailLabel.Text = hardware.Problem is null
                 ? $"{hardware.SelectedGpu!.Profile} · contexto {settings.ContextTokens / 1024}K · {(hardware.SelectedGpu.IsRtx3090 ? "perfil pendiente de validación física" : "perfil de desarrollo") }"
                 : "La descarga permanece deshabilitada en equipos fuera del alcance.";
@@ -496,8 +497,9 @@ public partial class MainWindow : Window
             StopButton.IsEnabled = available && (visualPane.IsActive || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error));
             ContextChoice.IsEnabled = AdvancedButton.IsEnabled = GitHubButton.IsEnabled = false;
         }
-        StartButton.Background = new SolidColorBrush(StartButton.IsEnabled ? Color.FromRgb(8, 127, 112) : Color.FromRgb(48, 49, 53));
-        StartButton.Foreground = Brushes.White;
+        StartButton.Background = StartButton.IsEnabled ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(48, 49, 53));
+        StartButton.Foreground = StartButton.IsEnabled ? Brushes.Black : Brushes.White;
+        StopButton.Visibility = StopButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         StorageButton.IsEnabled = available && bothStopped;
     }
     private void SmokeVisualModes(string report)
@@ -518,6 +520,14 @@ public partial class MainWindow : Window
             if (!ContainsProjectSelector(ChatSidebar, OpenChatProject) || ChatSidebar.Visibility != Visibility.Collapsed
                 || ContainsProjectSelector(SettingsSidebar, OpenChatProject))
                 throw new InvalidDataException("El selector de proyecto debe estar únicamente en la barra del chat.");
+            foreach (var (index, control) in new (int, FrameworkElement)[] {
+                (1, PermissionChoice), (2, VoiceChoice), (3, ImportButton), (0, ContextChoice) })
+            {
+                PreferencesSection.SelectedIndex = index;
+                UpdateLayout();
+                if (!control.IsVisible || !StartButton.IsVisible || !DeskBar.IsVisible || !DeskSurface.IsVisible)
+                    throw new InvalidDataException($"Panel de configuración inaccesible: {index}.");
+            }
             WorkspaceChoice.SelectedIndex = 1; RefreshControls();
             if (settings.Mode != AppMode.Visual || VisualContainer.Visibility != Visibility.Visible || WelcomePane.Visibility == Visibility.Visible || ProgrammingOptions.Visibility != Visibility.Collapsed
                 || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains(settings.Visual.Fibo(hardware?.SelectedGpu) ? "Fibo" : "HiDream")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
@@ -539,15 +549,15 @@ public partial class MainWindow : Window
         var visual = settings.Mode == AppMode.Visual;
         switchingWorkspace = true; WorkspaceChoice.SelectedIndex = visual ? 1 : 0; switchingWorkspace = false;
         ProgrammingOptions.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
-        ConfigurationExpander.IsExpanded = !visual;
+        ConfigurationExpander.IsExpanded = false;
         GitHubButton.Visibility = AdvancedButton.Visibility = visual ? Visibility.Collapsed : Visibility.Visible;
         WelcomePane.Visibility = !visual && ChatHost.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         if (visual) SetChatVisible(false);
         VisualContainer.Visibility = visual ? Visibility.Visible : Visibility.Collapsed;
         StartButton.Visibility = Visibility.Visible;
-        WorkspaceTitle.Text = visual ? "Tu espacio para crear imágenes" : "Programación";
-        WorkspaceDescription.Text = visual ? "Imágenes, cambios y animaciones, con la IA en tu PC." : "OpenCode · Archivos, herramientas y Git local";
-        DetailLabel.Text = visual ? "Creá imágenes, editá detalles o animá una imagen. Todo se procesa en tu equipo." : "Iniciá la IA para abrir el chat y elegir un proyecto.";
+        WorkspaceTitle.Text = visual ? "Imágenes y animación" : "Programación";
+        WorkspaceDescription.Text = visual ? "Imágenes, cambios y animaciones, con la IA en tu PC." : "Chat, archivos y herramientas locales";
+        DetailLabel.Text = visual ? "Creá imágenes, editá detalles o animá una imagen. Todo se procesa en tu equipo." : "Elegí el modelo y el contexto antes de iniciar.";
         visualPane.ReloadSettings(); UpdateConfigurationSummary();
     }
     private async void WorkspaceChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -1309,7 +1319,7 @@ public partial class MainWindow : Window
                 DetailLabel.Text = p.TransferDetails;
             });
             await provisioner.PrepareAsync(settings, progress, ct);
-            StatusLabel.Text = "IA preparada. Pulsá Iniciar IA y elegí un proyecto en OpenCode.";
+            StatusLabel.Text = "IA preparada. Pulsá Iniciar IA para abrir el chat.";
         }); }
         finally { preparing = false; RefreshControls(); }
     }
