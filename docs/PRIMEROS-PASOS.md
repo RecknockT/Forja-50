@@ -57,6 +57,8 @@ Podés iniciar la IA sin proyecto. En la barra lateral de OpenCode usá **Abrir 
 - Cada proyecto muestra cinco conversaciones recientes, además de las fijadas y la activa. **Ver más** despliega el resto de los resultados cargados.
 - Usá **···** junto a un chat o hacé clic derecho para fijarlo, cambiarle el nombre, archivarlo o eliminarlo. **Archivar** en esta barra lo oculta localmente en Forja. Abrí **Archivados** para restaurarlo. **Eliminar chat** pide confirmación y borra la conversación de OpenCode de forma permanente.
 - En un chat nuevo podés elegir una sugerencia, editarla y enviarla cuando quieras. El editor admite adjuntos, comandos con / y referencias con @. El botón de revisión muestra los cambios del proyecto.
+- En RTX 5070 Ti y 5080 de escritorio, elegí Qwen4 con Basalt y usá **Añadir imágenes y archivos** para consultar capturas, fotos y PDF. La visión se activa al recibir imágenes con 96K o 128K. El modelo NVFP4 ya incluye el componente visual. Para aplicar la actualización, reiniciá la IA.
+- Para registros extensos, pedí que lea el archivo del proyecto por partes. OpenCode puede recortar un mensaje muy largo. Cuando necesites cifras precisas de una tabla, pedí el desglose por fila y verificá los totales.
 
 ### Un solo chat en OpenCode
 

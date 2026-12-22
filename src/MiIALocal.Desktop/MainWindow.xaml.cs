@@ -587,7 +587,7 @@ public partial class MainWindow : Window
         try
         {
             ModeChoice.SelectedIndex = basalt ? 3 : qwen4 ? 2 : inkling ? 1 : 0;
-            ModeHint.Text = basalt ? "Qwen4 con DFlash 2 en RTX 50. Para usar el respaldo, elegí llama.cpp y prepará su modelo."
+            ModeHint.Text = basalt ? "Qwen4 con visión dinámica. Podés adjuntar capturas, imágenes y PDF al chat."
                 : qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
                 : inkling ? "Inkling 2 Mini para planificar y ejecutar en OpenCode."
                 : GpuProfiles.Is3090(settings) ? "RTX 3090: motor KVMem para RTX 30 y Qwen Swift. Perfil inicial 128K para aprovechar los 24 GB; validación física pendiente." : $"KVMem {ReleaseProfile.KvMemVersion} con Qwen Swift, contexto 32K o 64K y caché KV en RAM. Validación física pendiente.";
@@ -675,7 +675,7 @@ public partial class MainWindow : Window
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
         if (settings.EngineMode == EngineMode.Basalt)
         {
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{BasaltProfile.ModelName}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{BasaltProfile.ModelName}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveMiB:N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }

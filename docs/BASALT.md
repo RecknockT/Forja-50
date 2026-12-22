@@ -2,6 +2,19 @@
 
 El perfil automático usa [Basalt 0.10.0](https://github.com/jesdga95/basalt/releases/tag/v0.10.0) y un [archivo NVFP4 de 34,4 GB](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/e986e975935d96b01f491dd9f9bf4ca9dce112d5). El motor lee la tabla de embeddings directamente del SSD, usa KV INT8 y DFlash 2 con hasta ocho borradores. El límite de 8 GiB se aplica a la memoria residente de expertos. El proceso también necesita memoria para trabajar.
 
+## Visión dinámica en 0.4.65-dev
+
+Forja activa la visión dinámica en Basalt a 96K y 128K. En una RTX 5080 con 32 GB de RAM y contexto de 131.072 tokens, se probaron adjuntos sintéticos mediante la API local de OpenCode 2.6.6. Con un historial de 8.800 eventos repartido entre mensajes, ambas consultas superaron los 120.000 tokens y recuperaron las tres claves de control.
+
+| Adjunto | Resultado | Tiempo |
+| --- | --- | ---: |
+| Captura de Python | Identificó la división por cero en la línea 3 y propuso controlar la lista vacía | 17,03 s |
+| PDF escaneado | Leyó el lote, detectó la fila que requería inspección y calculó 392 unidades | 18,52 s |
+
+En el conjunto de pruebas, incluidas consultas directas a Basalt, se registraron hasta 15.367 MiB de VRAM y 29.078 MiB de RAM en uso en todo el equipo. El mínimo observado fue de 936 MiB de VRAM libre. El margen depende de las demás aplicaciones.
+
+Conviene dividir registros extensos y verificar las cuentas. OpenCode recortó un mensaje de más de 200.000 caracteres. En otra prueba con 129.233 tokens de entrada, al combinar la captura y el PDF en una consulta directa, Qwen omitió una resta y respondió 420 en lugar de 392.
+
 ## Comparativa del 21 de diciembre de 2026
 
 RTX 5080 de escritorio, 32 GB de RAM, SSD y Basalt 0.10.0 con 131.072 tokens de capacidad. Se usaron 8 GiB para expertos, reserva de 1.050 MiB de VRAM, ocho borradores, lectura directa y 2.048 tokens de razonamiento. Cada perfil consultó una herramienta de prueba y generó una solución por tarea. Se ejecutaron 100 casos por solución. Los tiempos de código excluyen el arranque y la consulta de la herramienta.

@@ -63,7 +63,8 @@ public static class BasaltProfile
             models = new[] { new Dictionary<string, object>
             {
                 ["model"] = model, ["alias"] = QwenPlannerProfile.ModelId, ["gpu"] = gpu.ToString(CultureInfo.InvariantCulture),
-                ["max-context"] = context, ["kv"] = "int8", ["reasoning-budget-tokens"] = 2048
+                ["max-context"] = context, ["kv"] = "int8", ["reasoning-budget-tokens"] = 2048,
+                ["vision"] = "dynamic"
             } }
         });
     }

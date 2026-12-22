@@ -436,6 +436,7 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     Assert(engine.GetProperty("resident-budget-gib").GetInt32() == 8 && engine.GetProperty("vram-reserve-mib").GetInt32() == 1050
         && engine.GetProperty("drafter").GetString() == "dflash2" && engine.GetProperty("spec").GetInt32() == 8
         && model.GetProperty("max-context").GetInt32() == 131072 && model.GetProperty("gpu").GetString() == "1"
+        && model.GetProperty("vision").GetString() == "dynamic"
         && model.GetProperty("alias").GetString() == QwenPlannerProfile.ModelId, "Configuración de Basalt inválida.");
     settings.ContextTokens = 98304;
     settings.ImportedBasaltModel = "test.basalt";
@@ -496,6 +497,31 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
     Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
+    return Task.CompletedTask;
+});
+await Test("Visión dinámica de Basalt a 96K y 128K y adjuntos en OpenCode", () =>
+{
+    foreach (var context in new[] { 98304, 131072 })
+    {
+        using var engine = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 0, context));
+        var model = engine.RootElement.GetProperty("models")[0];
+        Assert(model.GetProperty("vision").GetString() == "dynamic"
+            && model.GetProperty("max-context").GetInt32() == context, "Falta visión dinámica o cambió el contexto.");
+        foreach (var vision in new[] { false, true })
+        {
+            var config = AgentConfiguration.Build(1234, "test", "reglas.md", context,
+                modelId: QwenPlannerProfile.ModelId, vision: vision);
+            using var v1 = System.Text.Json.JsonDocument.Parse(config);
+            using var v2 = System.Text.Json.JsonDocument.Parse(AgentConfiguration.ForV2(config));
+            var legacy = v1.RootElement.GetProperty("provider").GetProperty("local").GetProperty("models").GetProperty(QwenPlannerProfile.ModelId);
+            var caps = v2.RootElement.GetProperty("providers").GetProperty("local").GetProperty("models").GetProperty(QwenPlannerProfile.ModelId).GetProperty("capabilities");
+            Assert(legacy.GetProperty("attachment").GetBoolean() == vision && caps.GetProperty("tools").GetBoolean()
+                && caps.GetProperty("input").EnumerateArray().Any(i => i.GetString() == "image") == vision
+                && caps.GetProperty("input").EnumerateArray().Any(i => i.GetString() == "pdf") == vision
+                && caps.GetProperty("output").EnumerateArray().Single().GetString() == "text",
+                "Las capacidades deben corresponder al motor activo, incluso con el mismo identificador de Qwen4.");
+        }
+    }
     return Task.CompletedTask;
 });
 await Test("OpenCode 2 conserva el proveedor local, los permisos y la lectura del último mensaje", () =>

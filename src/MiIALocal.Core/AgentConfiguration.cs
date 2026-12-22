@@ -47,10 +47,12 @@ public static class AgentConfiguration
     public static bool ValidSessionId(string id) => id.StartsWith("ses_", StringComparison.Ordinal) && id.Length is > 4 and <= 100
         && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 
-    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", PermissionMode permissions = PermissionMode.Automatic)
+    public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", PermissionMode permissions = PermissionMode.Automatic, bool vision = false)
     {
         tuning ??= new();
-        var model = new { name = modelName, tool_call = true, limit = new { context = contextTokens, output = tuning.MaxOutput } };
+        string[] input = vision ? ["text", "image", "pdf"] : ["text"];
+        var model = new { name = modelName, tool_call = true, limit = new { context = contextTokens, output = tuning.MaxOutput },
+            attachment = vision, modalities = new { input, output = new[] { "text" } } };
         return JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["model"] = "local/" + modelId, ["small_model"] = "local/" + modelId, ["enabled_providers"] = new[] { "local" },
@@ -93,7 +95,8 @@ public static class AgentConfiguration
                 settings = new { baseURL = provider.GetProperty("options").GetProperty("baseURL") },
                 models = new Dictionary<string, object> { [pair.Name] = new {
                     name = pair.Value.GetProperty("name"), modelID = pair.Name,
-                    capabilities = new { tools = true }, limit = pair.Value.GetProperty("limit") } }
+                    capabilities = new { tools = true, input = pair.Value.GetProperty("modalities").GetProperty("input"),
+                        output = pair.Value.GetProperty("modalities").GetProperty("output") }, limit = pair.Value.GetProperty("limit") } }
             } }
         });
     }

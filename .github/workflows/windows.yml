@@ -89,10 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM.
 
-            0.4.64 · Selector de voz en 128K
+            0.4.65 · Visión dinámica en RTX 50
 
-            - En 128K, el selector de voz muestra «Ninguno» y queda deshabilitado para reservar memoria.
-            - Al volver a 96K, Forja recupera la voz que habías elegido.
+            - Qwen4 con Basalt admite capturas, imágenes y PDF en OpenCode 2 a 96K y 128K.
+            - Si ya tenés el modelo NVFP4 de Forja, no hace falta descargar otros pesos. Los adjuntos cuentan para el límite de contexto.
+            - La voz permanece desactivada en 128K. Se conservan el respaldo llama.cpp y el perfil de la RTX 3090.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
