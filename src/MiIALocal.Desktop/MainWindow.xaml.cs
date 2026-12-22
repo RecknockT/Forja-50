@@ -508,9 +508,16 @@ public partial class MainWindow : Window
                 throw new Exception("La interfaz no inició con el renderizado compatible.");
             hardware = new([new(0, "NVIDIA GeForce RTX 5080", 16384, 15000, "fixture")], 32);
             var context = settings.ContextTokens; var engine = settings.EngineMode;
-            if (!ChatSidebar.IsAncestorOf(OpenChatProject) || ChatSidebar.Visibility != Visibility.Collapsed
-                || SettingsSidebar.IsAncestorOf(OpenChatProject))
-                throw new InvalidDataException("El selector de proyecto debe estar únicamente en OpenCode.");
+            // El ScrollViewer oculto todavía no tiene un árbol visual al iniciar la ventana.
+            static bool ContainsProjectSelector(DependencyObject sidebar, DependencyObject? item)
+            {
+                for (; item != null; item = LogicalTreeHelper.GetParent(item))
+                    if (ReferenceEquals(item, sidebar)) return true;
+                return false;
+            }
+            if (!ContainsProjectSelector(ChatSidebar, OpenChatProject) || ChatSidebar.Visibility != Visibility.Collapsed
+                || ContainsProjectSelector(SettingsSidebar, OpenChatProject))
+                throw new InvalidDataException("El selector de proyecto debe estar únicamente en la barra del chat.");
             WorkspaceChoice.SelectedIndex = 1; RefreshControls();
             if (settings.Mode != AppMode.Visual || VisualContainer.Visibility != Visibility.Visible || WelcomePane.Visibility == Visibility.Visible || ProgrammingOptions.Visibility != Visibility.Collapsed
                 || GitHubButton.Visibility != Visibility.Collapsed || StartButton.Visibility != Visibility.Visible || visualPane.StartProblem.Length == 0 || !ConfigurationSummary.Text.Contains(settings.Visual.Fibo(hardware?.SelectedGpu) ? "Fibo" : "HiDream")) throw new Exception("No se aisló el espacio visual con inicio visible y una explicación de lo que falta.");
