@@ -104,7 +104,7 @@ public sealed class ContextProbe
         BasaltProfile.CheckMemory(context, hardware);
         var path = paths.ActiveModelPath(settings);
         progress.Report("Verificando Qwen4…");
-        if (!await VerifiedDownloader.MatchesAsync(path, BasaltProfile.Model, ct))
+        if (!await VerifiedDownloader.MatchesAsync(path, ReleaseProfile.ModelFor(settings), ct))
             throw new InvalidDataException("Revisá el modelo con Preparar IA.");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(TimeSpan.FromMinutes(12));

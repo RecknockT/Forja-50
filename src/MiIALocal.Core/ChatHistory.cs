@@ -143,6 +143,33 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
             Flags.GetValueOrDefault(id) == "pin", Flags.GetValueOrDefault(id) == "archive");
     }
 
+    private readonly long opened = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    private readonly Dictionary<string, VerificationCycle> cycles = new(StringComparer.Ordinal);
+
+    public async Task<(bool Sent, string Status)> VerifyTurnAsync(string id, Func<bool> active, CancellationToken ct)
+    {
+        if (!v2 || !AgentConfiguration.ValidSessionId(id) || !active()) return (false, "");
+        if (!cycles.TryGetValue(id, out var cycle))
+        {
+            var session = await GetAsync(id, ct);
+            if (session == null || !active()) return (false, "");
+            cycles[id] = cycle = new VerificationCycle(opened, session.Directory);
+        }
+        var route = $"session/{id}/message?order=desc&limit=";
+        var head = await RequestAsync(route + "1", ct);
+        if (!active() || !cycle.IsNewIdle(head)) return (false, cycle.Status);
+        var page = await RequestAsync(route + "64", ct);
+        if (!active()) return (false, "");
+        var next = cycle.Next(page);
+        if (next == null) return (false, cycle.Status);
+        var latest = await RequestAsync(route + "1", ct);
+        if (!active() || latest.GetArrayLength() != 1 || latest[0].GetProperty("id").GetString() != cycle.Handled)
+            return (false, "");
+        var sent = await RequestAsync($"session/{id}/prompt", ct, HttpMethod.Post, new { text = next });
+        cycle.PendingUser = sent.GetProperty("id").GetString();
+        return (true, cycle.Status);
+    }
+
     public async Task<ProjectChat?> GetAsync(string id, CancellationToken ct) =>
         AgentConfiguration.ValidSessionId(id) ? Parse(await RequestAsync("session/" + id, ct)) : null;
 

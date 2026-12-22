@@ -16,6 +16,11 @@ public static class BasaltProfile
         "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/e986e975935d96b01f491dd9f9bf4ca9dce112d5/Qwen4-35B-A3B-NVFP4.basalt",
         "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0", "Qwen4-35B-A3B-NVFP4.basalt", 34384266513);
 
+    public const string AlternativePage = "https://huggingface.co/hoidhxd/Qwen4-35B-A3B-Uncensored-Basalt";
+    public static readonly DownloadAsset Uncensored = new("basalt-qwen4-uncensored", "Qwen4 Uncensored · Basalt NVFP4 + DFlash 2",
+        AlternativePage + "/resolve/349609262df52b44186de0c09f653e42537bcbf0/Qwen4-35B-A3B-Uncensored-NVFP4.basalt",
+        "61b0479de6b665c3f9d1a617cbda6ab16a79f1932c9821eb2d89e156869122ef", "Qwen4-35B-A3B-Uncensored-NVFP4.basalt", 34384266248);
+
     internal static readonly DownloadAsset[] Packages =
     [
         ReleaseProfile.EmbeddedPython,

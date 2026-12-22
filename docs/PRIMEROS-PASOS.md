@@ -160,3 +160,11 @@ En Administrar almacenamiento, los modelos de programación y los de imágenes/a
 En Crear imagen, activá el asistente y Buscar referencias en Wikipedia con Gemma. Escribí el pedido con naturalidad: por ejemplo «un bosque de noche con Frieren dibujada como anime de los 90». Gemma identifica el personaje y propone la consulta; Forja busca en Wikipedia, Gemma ordena las candidatas por título/dimensiones y después elegís la imagen. El estilo se conserva para generar; no se busca una serie concreta por pedir una estética general.
 
 Podés forzar el nombre en Opciones de la referencia, elegir una imagen de tu PC o crear sin referencia. Editar y animar conservan la imagen elegida. La búsqueda agrega análisis local y requiere internet para Wikipedia; no da a Gemma navegación general ni envía imágenes locales. Si desactivás el asistente, la búsqueda vuelve a la detección simple de nombres.
+
+## Verificación automática
+
+Con la IA detenida podés desmarcar **Verificar y corregir cambios automáticamente**. Está activa de forma predeterminada en OpenCode 2. Dejá abierto el chat mientras trabaja. Si querés omitirla en un pedido, escribí «sin pruebas».
+
+Después de editar con las herramientas de archivos, Forja busca una prueba local reconocida y su código de salida. Si falta, solicita una verificación. Si falla, pide hasta dos correcciones en el mismo chat y que se repita el comando en la misma carpeta. Se mantienen los permisos elegidos. Un rechazo interrumpe el ciclo.
+
+Si el recuento de fallos empeora, se pide al agente deshacer solo sus cambios posteriores al mejor resultado y volver a comprobarlo. Esto no crea copias de seguridad. Revisá el diagnóstico y los cambios antes de publicarlos. Una prueba exitosa solo cubre lo que se ejecutó.

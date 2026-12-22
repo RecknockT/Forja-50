@@ -205,6 +205,9 @@ public partial class MainWindow : Window
             }
         };
         healthTimer.Start(); Closing += Window_Closing;
+        verificationTimer.Tick += async (_, _) => await VerifyCurrentTurnAsync();
+        verificationTimer.Start();
+        Closed += (_, _) => verificationTimer.Stop();
         memoryTimer.Tick += async (_, _) => await RefreshMemoryAsync(); memoryTimer.Start();
         Closed += (_, _) => { memoryTimer.Stop(); memoryLifetime.Cancel(); memoryLifetime.Dispose(); };
         UpdateConfigurationSummary(); synchronizingProfile = false;
@@ -319,6 +322,12 @@ public partial class MainWindow : Window
                 else if (ModeChoice.SelectedIndex != 3 || settings.ContextTokens != QwenPlannerProfile.ExtendedContext || !ConfigurationSummary.Text.Contains("Basalt NVFP4")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
                 else
                 {
+                    ModeChoice.SelectedIndex = 4;
+                    if (!settings.UseUncensored || ReleaseProfile.ModelFor(settings) != BasaltProfile.Uncensored)
+                        throw new InvalidDataException("No se pudo seleccionar Uncensored.");
+                    ModeChoice.SelectedIndex = 3;
+                    if (settings.UseUncensored || ReleaseProfile.ModelFor(settings) != BasaltProfile.Model)
+                        throw new InvalidDataException("No se pudo volver a Qwen4.");
                     if (VoiceChoice.IsEnabled || VoiceChoice.SelectedItem is not ReplyVoice { Id: "none" }
                         || VoiceChatButton.IsEnabled || DictateButton.IsEnabled || PreviewVoice.IsEnabled || TestMicrophone.IsEnabled || ReadReplies.IsEnabled)
                         throw new InvalidDataException("La voz debe estar bloqueada en 128K.");
@@ -436,7 +445,7 @@ public partial class MainWindow : Window
         StartButton.Content = runtime.State == RuntimeState.Ready ? "Volver al chat" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
         PrepareButton.IsEnabled = available && compatible && runtime.State != RuntimeState.Ready;
-        var hasModelPartial = VerifiedDownloader.HasPartial(ReleaseProfile.ModelFor(settings.EngineMode), paths.ActiveModelPath(settings))
+        var hasModelPartial = VerifiedDownloader.HasPartial(ReleaseProfile.ModelFor(settings), paths.ActiveModelPath(settings))
             || (settings.EngineMode == EngineMode.Qwen4 && VerifiedDownloader.HasPartial(QwenPlannerProfile.Embeddings,
                 QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings)));
         PrepareButton.Content = preparationPaused || hasModelPartial ? "Reanudar preparación" : "Preparar IA";
@@ -462,6 +471,8 @@ public partial class MainWindow : Window
         if (ModeChoice.Items[1] is System.Windows.Controls.ComboBoxItem inklingChoice) inklingChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.Content = GpuProfiles.Is3090(settings)
             ? "Qwen4 · KVMem PolyStrata · principal RTX 3090" : "Qwen4 · llama.cpp + MTP · respaldo";
+        VerifyChanges.IsEnabled = ContextChoice.IsEnabled && ReleaseProfile.AgentV2;
+        if (ModeChoice.Items[4] is System.Windows.Controls.ComboBoxItem alternative) alternative.IsEnabled = !GpuProfiles.Is3090(settings);
         if (ModeChoice.Items[3] is System.Windows.Controls.ComboBoxItem basaltChoice) basaltChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
         UpdateButton.IsEnabled = available;
@@ -624,8 +635,9 @@ public partial class MainWindow : Window
         var guard = populatingMode; populatingMode = true;
         try
         {
-            ModeChoice.SelectedIndex = basalt ? 3 : qwen4 ? 2 : inkling ? 1 : 0;
-            ModeHint.Text = basalt ? "Qwen4 con visión dinámica. Podés adjuntar capturas, imágenes y PDF al chat."
+            VerifyChanges.IsChecked = settings.VerifyChanges;
+            ModeChoice.SelectedIndex = basalt ? (settings.UseUncensored ? 4 : 3) : qwen4 ? 2 : inkling ? 1 : 0;
+            ModeHint.Text = basalt && settings.UseUncensored ? "Variante comunitaria con menos rechazos. Descarga independiente de 34,4 GB. Conserva los permisos de OpenCode." : basalt ? "Qwen4 con visión dinámica. Podés adjuntar capturas, imágenes y PDF al chat."
                 : qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
                 : inkling ? "Inkling 2 Mini para planificar y ejecutar en OpenCode."
                 : GpuProfiles.Is3090(settings) ? "RTX 3090: motor KVMem para RTX 30 y Qwen Swift. Perfil inicial 128K para aprovechar los 24 GB; validación física pendiente." : $"KVMem {ReleaseProfile.KvMemVersion} con Qwen Swift, contexto 32K o 64K y caché KV en RAM. Validación física pendiente.";
@@ -677,11 +689,16 @@ public partial class MainWindow : Window
     private void ModeChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (settings is null || paths is null || populatingMode) return;
-        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex is 1 or 3) { ApplyModeToUi(); return; }
-        settings.EngineMode = ModeChoice.SelectedIndex switch { 3 => EngineMode.Basalt, 2 => EngineMode.Qwen4, 1 => EngineMode.Inkling, _ => EngineMode.KvMem };
+        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex is 1 or 3 or 4) { ApplyModeToUi(); return; }
+        var wasBasalt = settings.EngineMode == EngineMode.Basalt;
+        settings.UseUncensored = ModeChoice.SelectedIndex == 4;
+        settings.EngineMode = ModeChoice.SelectedIndex switch { 3 or 4 => EngineMode.Basalt, 2 => EngineMode.Qwen4, 1 => EngineMode.Inkling, _ => EngineMode.KvMem };
         settings.UseRecommendedEngine = settings.EngineMode == EngineMode.Basalt || (GpuProfiles.Is3090(settings) && settings.EngineMode == EngineMode.Qwen4);
         settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
-        if (settings.EngineMode == EngineMode.Basalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
+        if (settings.EngineMode == EngineMode.Basalt)
+        {
+            if (!wasBasalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
+        }
         else if (settings.EngineMode == EngineMode.Qwen4) settings.ContextTokens = GpuProfiles.Is3090(settings) ? QwenPlannerProfile.ExtendedContext : QwenPlannerProfile.Context;
         else if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
         else if (!GpuProfiles.KvMemContexts(settings).Contains(settings.ContextTokens)) settings.ContextTokens = ReleaseProfile.Context;
@@ -716,7 +733,7 @@ public partial class MainWindow : Window
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
         if (settings.EngineMode == EngineMode.Basalt)
         {
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{BasaltProfile.ModelName}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
@@ -1034,6 +1051,7 @@ public partial class MainWindow : Window
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            if (await VerifyCurrentTurnAsync()) return;
             var reply = await new AgentSessions(http, runtime).LatestReplyAsync(session, readFrom, timeout.Token);
             if (reply is null || closing || generation != speechGeneration
                 || AgentConfiguration.SessionId(Chat.Source, runtime.AgentPort, settings.LastProject) != session) return;
@@ -1233,6 +1251,7 @@ public partial class MainWindow : Window
         settings.ModelDirectory = dialog.FolderName;
         switch (settings.EngineMode)
         {
+            case EngineMode.Basalt when settings.UseUncensored: settings.ImportedUncensoredModel = ""; break;
             case EngineMode.Basalt: settings.ImportedBasaltModel = ""; break;
             case EngineMode.Qwen4: break;
             case EngineMode.Inkling: settings.ImportedInklingModel = ""; break;
@@ -1243,14 +1262,15 @@ public partial class MainWindow : Window
     private async void Import_Click(object sender, RoutedEventArgs e)
     {
         var inkling = settings.EngineMode == EngineMode.Inkling;
-        var asset = ReleaseProfile.ModelFor(settings.EngineMode);
+        var asset = ReleaseProfile.ModelFor(settings);
         var dialog = new OpenFileDialog { Title = "Seleccioná " + asset.FileName, Filter = settings.EngineMode == EngineMode.Basalt ? "Modelo Basalt (*.basalt)|*.basalt" : inkling ? "Modelo GGUF (*.gguf)|*.gguf" : "Modelo NInfer (*.ninfer)|*.ninfer" };
         if (dialog.ShowDialog(this) != true) return;
         await RunOperationAsync(async ct =>
         {
             StatusLabel.Text = "Verificando el modelo elegido...";
             if (!await VerifiedDownloader.MatchesAsync(dialog.FileName, asset, ct)) throw new InvalidDataException("Ese archivo no coincide con el modelo de esta versión.");
-            if (settings.EngineMode == EngineMode.Basalt) settings.ImportedBasaltModel = dialog.FileName;
+            if (settings.EngineMode == EngineMode.Basalt && settings.UseUncensored) settings.ImportedUncensoredModel = dialog.FileName;
+            else if (settings.EngineMode == EngineMode.Basalt) settings.ImportedBasaltModel = dialog.FileName;
             else if (inkling) settings.ImportedInklingModel = dialog.FileName;
             else settings.ImportedModel = dialog.FileName;
             paths.SaveSettings(settings); ModelLocation.Text = dialog.FileName;
@@ -1340,6 +1360,7 @@ public partial class MainWindow : Window
                 };
                 Chat.CoreWebView2.SourceChanged += (_, _) =>
                 {
+                    VerificationStatus.Visibility = Visibility.Collapsed;
                     if (ChatHost.Visibility == Visibility.Visible) ShowChatPage(Chat.Source);
                     _ = SyncNativeChatAsync();
                     if (microphoneOpen) dictation?.Cancel();
@@ -1423,6 +1444,7 @@ public partial class MainWindow : Window
     private void Versions_Click(object sender, RoutedEventArgs e) => OpenExternal(AppUpdates.ReleasesUrl);
     private void Licenses_Click(object sender, RoutedEventArgs e) => OpenExternal(settings.EngineMode switch
     {
+        EngineMode.Basalt when settings.UseUncensored => BasaltProfile.AlternativePage,
         EngineMode.Basalt => "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt",
         EngineMode.Qwen4 => "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
         EngineMode.Inkling => InklingProfile.ModelPage,

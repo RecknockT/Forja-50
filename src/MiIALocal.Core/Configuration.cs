@@ -13,7 +13,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.4.66-dev";
+    public const string Version = "0.4.67-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -54,6 +54,9 @@ public static class ReleaseProfile
         if (PolyStrataProfile.Active(settings)) return [PolyStrataProfile.Engine, Agent, Git, Node];
         return settings.EngineMode == EngineMode.KvMem ? [KvMemEngineFor(settings), Agent, Git, Node] : ComponentsFor(settings.EngineMode);
     }
+    public static DownloadAsset ModelFor(AppSettings settings) =>
+        settings.EngineMode == EngineMode.Basalt && settings.UseUncensored ? BasaltProfile.Uncensored : ModelFor(settings.EngineMode);
+
     public static DownloadAsset ModelFor(EngineMode mode) => mode switch
     {
         EngineMode.Basalt => BasaltProfile.Model,
@@ -85,6 +88,9 @@ public sealed class AppSettings
     public bool LicenseAccepted { get; set; }
     public EngineMode EngineMode { get; set; } = EngineMode.Qwen4;
     public bool UseRecommendedEngine { get; set; } = true;
+    public bool VerifyChanges { get; set; } = true;
+    public bool UseUncensored { get; set; }
+    public string ImportedUncensoredModel { get; set; } = "";
     public string ImportedBasaltModel { get; set; } = "";
     public string ImportedInklingModel { get; set; } = "";
     public NativeEngineTuning NativeTuning { get; set; } = new();
@@ -198,7 +204,7 @@ public sealed class AppPaths
     public string ActiveModelPath(AppSettings settings) => settings.EngineMode switch
     {
         EngineMode.Qwen4 => QwenPlannerProfile.ModelPath(this, settings, QwenPlannerProfile.Model),
-        EngineMode.Basalt => string.IsNullOrWhiteSpace(settings.ImportedBasaltModel) ? Path.Combine(ModelDirectoryPath(settings), BasaltProfile.Model.FileName) : Path.GetFullPath(settings.ImportedBasaltModel, Root),
+        EngineMode.Basalt => string.IsNullOrWhiteSpace(ImportedModelPath(settings)) ? Path.Combine(ModelDirectoryPath(settings), ReleaseProfile.ModelFor(settings).FileName) : Path.GetFullPath(ImportedModelPath(settings), Root),
         EngineMode.Inkling => string.IsNullOrWhiteSpace(settings.ImportedInklingModel) ? Path.Combine(ModelDirectoryPath(settings), InklingProfile.Model.FileName) : Path.GetFullPath(settings.ImportedInklingModel, Root),
         EngineMode.NInfer5080 => NinferModelPath(settings),
         _ => ModelPath(settings)
@@ -206,7 +212,7 @@ public sealed class AppPaths
     public string ImportedModelPath(AppSettings settings) => settings.EngineMode switch
     {
         EngineMode.Qwen4 => "",
-        EngineMode.Basalt => settings.ImportedBasaltModel,
+        EngineMode.Basalt => settings.UseUncensored ? settings.ImportedUncensoredModel : settings.ImportedBasaltModel,
         EngineMode.Inkling => settings.ImportedInklingModel,
         EngineMode.NInfer5080 => settings.ImportedNinferModel,
         _ => settings.ImportedModel

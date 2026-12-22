@@ -2,6 +2,10 @@
 
 El perfil automático usa [Basalt 0.10.0](https://github.com/jesdga95/basalt/releases/tag/v0.10.0) y un [archivo NVFP4 de 34,4 GB](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/e986e975935d96b01f491dd9f9bf4ca9dce112d5). El motor lee la tabla de embeddings directamente del SSD, usa KV INT8 y DFlash 2 con hasta ocho borradores. El límite de 8 GiB se aplica a la memoria residente de expertos. El proceso también necesita memoria para trabajar.
 
+## Modelos de programación en RTX 50
+
+Qwen4 original sigue como predeterminado. Con la IA detenida, en **Modo del motor** podés elegir [Qwen4 Uncensored](https://huggingface.co/hoidhxd/Qwen4-35B-A3B-Uncensored-Basalt), una variante comunitaria. Revisá las condiciones del modelo antes de prepararlo. La descarga es independiente (34,4 GB). También podés seleccionar el archivo local con **Usar modelo ya descargado**. Cada variante conserva su propia ruta y se comprueba con SHA-256. Cambiar de variante conserva el contexto y los permisos de herramientas.
+
 ## Prueba de contexto y memoria en 0.4.66-dev
 
 Con la IA preparada y detenida, elegí un contexto y pulsá **Probar memoria**. El motor procesa una imagen con un número aleatorio y un registro sintético con tres claves. La prueba usa Basalt directamente, sin abrir OpenCode ni leer archivos del proyecto. Al finalizar se detiene el proceso de prueba. Podés cancelarla en cualquier momento.

@@ -65,13 +65,13 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 _ => paths.KvMemEngineExe(settings)
             };
             var draftPath = inkling ? paths.InklingDraftPath(settings) : "";
-            var modelAsset = ReleaseProfile.ModelFor(settings.EngineMode);
+            var modelAsset = ReleaseProfile.ModelFor(settings);
             var modelPath = paths.ActiveModelPath(settings);
             var context = settings.ContextTokens;
             var profileKey = string.Join(':', settings.EngineMode, settings.ContextTokens, gpu.Index, modelPath, engineExe,
                 inkling ? draftPath : qwen4 ? "" : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
             var mode = permissions ?? settings.Permissions;
-            var agentKey = profileKey + ":" + mode;
+            var agentKey = profileKey + ":" + mode + ":" + settings.VerifyChanges;
             selectedProject = Directory.Exists(selectedProject) ? Path.GetFullPath(selectedProject) : "";
             if (ProcessesHealthy && agentProfile == agentKey)
                 return await History!.ResumeAsync(selectedProject, ct);
@@ -132,9 +132,9 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             AgentPort = FreePort(); AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var instruction = Path.Combine(paths.Root, "instrucciones.md");
             var gitEnvironment = GitHubConnection.GitEnvironment(paths);
-            AppPaths.AtomicWrite(instruction, AgentConfiguration.ComposeInstructions(gitEnvironment.Count != 0, settings.CustomInstructions));
+            AppPaths.AtomicWrite(instruction, AgentConfiguration.ComposeInstructions(gitEnvironment.Count != 0, settings.CustomInstructions, settings.VerifyChanges && ReleaseProfile.AgentV2));
             var agentTuning = inkling || qwen4 ? new EngineTuning() : settings.Tuning;
-            var agentModelName = basalt ? BasaltProfile.ModelName : qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
+            var agentModelName = basalt ? modelAsset.Name : qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
             var agentModelId = qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
 
             var v2 = ReleaseProfile.AgentV2;

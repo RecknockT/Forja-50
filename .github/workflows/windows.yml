@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.4.66 · Contexto según la memoria disponible
+            0.4.67 · Verificación automática y segunda variante de Qwen4
 
-            - El selector indica los contextos disponibles según la RAM y VRAM libres para cada motor.
-            - Con 64 GB de RAM y RTX 50, Basalt habilita 192K y 256K experimentales con visión dinámica. Ambos pendientes de validación física. La voz sigue disponible por debajo de 128K.
-            - Con la IA detenida, elegí Probar memoria para medir el contexto seleccionado sin usar tus archivos. El informe queda en los registros.
+            - OpenCode 2 puede ejecutar pruebas después de editar y hacer hasta dos intentos de corrección en el mismo chat. Podés desactivar la opción con la IA detenida.
+            - Si aumenta el número de fallos de la misma prueba, Forja pide al agente recuperar su mejor resultado y comprobarlo.
+            - Qwen4 original sigue como principal en RTX 50. Uncensored es opcional, con descarga independiente de 34,4 GB y los mismos permisos.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

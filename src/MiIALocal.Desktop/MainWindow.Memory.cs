@@ -28,9 +28,9 @@ public partial class MainWindow
             await Task.Run(() => probe.RunAsync(paths, settings, png, number, progress, ct), ct);
             if (ct.IsCancellationRequested || closing) return;
             var file = Path.Combine(paths.Logs, $"memoria-{context / 1024}K-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-            var report = probe.Report(context) + $"\n{hardware?.SelectedGpu?.Profile} · {hardware?.InstalledRamGiB:N0} GB instalados · Forja {ReleaseProfile.Version}";
+            var report = ReleaseProfile.ModelFor(settings).Name + "\n" + probe.Report(context) + $"\n{hardware?.SelectedGpu?.Profile} · {hardware?.InstalledRamGiB:N0} GB instalados · Forja {ReleaseProfile.Version}";
             AppPaths.AtomicWrite(file, report);
-            StatusLabel.Text = report.Split('\n')[0];
+            StatusLabel.Text = probe.Report(context).Split('\n')[0];
             DetailLabel.Text = "Informe guardado en registros · " + Path.GetFileName(file);
             MessageBox.Show(this, report + "\n\nInforme guardado en " + file, "Prueba de memoria", MessageBoxButton.OK, MessageBoxImage.Information);
         });

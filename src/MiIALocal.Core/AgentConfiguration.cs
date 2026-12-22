@@ -127,8 +127,8 @@ public static class AgentConfiguration
         };
     }
 
-    public static string ComposeInstructions(bool configured, string custom) =>
-        InstructionsForGitHub(configured) + (string.IsNullOrWhiteSpace(custom) ? "" :
+    public static string ComposeInstructions(bool configured, string custom, bool verify = false) =>
+        InstructionsForGitHub(configured) + (verify ? "\n\n" + VerificationCycle.Guide : "") + (string.IsNullOrWhiteSpace(custom) ? "" :
             "\n\nPreferencias del usuario para todos los chats de Forja\n" + custom.Trim());
 
     public static string InstructionsForGitHub(bool configured) => Instructions + "\n" +

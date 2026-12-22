@@ -62,6 +62,7 @@ public static class GpuProfiles
         if (settings.EngineMode != engine)
         {
             settings.EngineMode = engine;
+            settings.UseUncensored = false;
             settings.LicenseAccepted = false;
             if (engine == EngineMode.Basalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
             if (engine == EngineMode.Qwen4) settings.ContextTokens = QwenPlannerProfile.Context;

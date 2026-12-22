@@ -74,7 +74,7 @@ public partial class MainWindow
                 paths.SaveSettings(settings);
                 if (runtime.ProcessesHealthy)
                     AppPaths.AtomicWrite(Path.Combine(paths.Root, "instrucciones.md"),
-                        AgentConfiguration.ComposeInstructions(GitHubConnection.GitEnvironment(paths).Count != 0, settings.CustomInstructions));
+                        AgentConfiguration.ComposeInstructions(GitHubConnection.GitEnvironment(paths).Count != 0, settings.CustomInstructions, settings.VerifyChanges && ReleaseProfile.AgentV2));
                 window.DialogResult = true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -189,7 +189,7 @@ public partial class MainWindow
         ChatPermissions.Foreground = PermissionChoice.SelectedIndex == (int)PermissionMode.Full ? Brushes.Orange : new SolidColorBrush(Color.FromRgb(137, 217, 198));
         var engine = settings.EngineMode switch
         {
-            EngineMode.Basalt => "Qwen4 · Basalt",
+            EngineMode.Basalt => settings.UseUncensored ? "Qwen4 Uncensored · Basalt" : "Qwen4 · Basalt",
             EngineMode.Qwen4 => GpuProfiles.Is3090(settings) ? "Qwen4 · KVMem" : "Qwen4 · llama.cpp",
             EngineMode.Inkling => "Inkling 2 Mini",
             _ => "Qwen · Swift"

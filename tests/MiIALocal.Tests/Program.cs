@@ -499,6 +499,57 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
     return Task.CompletedTask;
 });
+await Test("Qwen4 original y variante independiente", () =>
+{
+    var store = new AppPaths(Path.Combine(root, "variants"));
+    var config = new AppSettings { EngineMode = EngineMode.Basalt };
+    var original = store.ActiveModelPath(config);
+    Assert(config.VerifyChanges && ReleaseProfile.ModelFor(config) == BasaltProfile.Model, "Valores iniciales incorrectos.");
+    config.ImportedBasaltModel = original;
+    config.UseUncensored = true;
+    Assert(ReleaseProfile.ModelFor(config) == BasaltProfile.Uncensored && store.ActiveModelPath(config) != original
+        && store.ImportedModelPath(config) == "", "Se reutilizó el modelo original.");
+    config.ImportedUncensoredModel = store.ActiveModelPath(config);
+    config.UseUncensored = false;
+    Assert(store.ActiveModelPath(config) == original, "Se perdió el original.");
+    config.UseUncensored = true;
+    GpuProfiles.Apply(config, new GpuInfo(0, "NVIDIA GeForce RTX 3090", 24576, 19000, "fixture"));
+    Assert(!config.UseUncensored && config.EngineMode == EngineMode.Qwen4, "Basalt en Ampere.");
+    return Task.CompletedTask;
+});
+await Test("Verificación de turnos, permisos y recuperación", () =>
+{
+    System.Text.Json.JsonElement Page(string id, int? failures, string prompt = "implementá", string dir = "", bool denied = false)
+    {
+        var parts = new List<object> { new { type = "tool", name = "edit", state = new { status = "completed" } } };
+        if (failures.HasValue) parts.Add(new { type = "tool", name = "shell", state = new {
+            status = denied ? "error" : "completed", input = new { command = "node --test", workdir = dir },
+            metadata = new { exit = failures == 0 ? 0 : 1 }, content = new[] { new { text = "ℹ fail " + failures } } } });
+        return System.Text.Json.JsonSerializer.SerializeToElement(new object[] {
+            new { type = "idle", id = "idle" + id, outcome = "succeeded" },
+            new { type = "assistant", finish = "stop", content = parts },
+            new { type = "user", id, text = prompt, time = new { created = 50L } } });
+    }
+    var cycle = new VerificationCycle(0, root);
+    Assert(new VerificationCycle(51).Next(Page("old", 2)) == null && cycle.Next(Page("skip", 1, "sin pruebas")) == null
+        && cycle.Next(Page("deny", 1, denied: true)) == null, "Se ignoró una restricción.");
+    Assert(cycle.Next(Page("a", null))!.Contains("Verificación") && cycle.Next(Page("a", null)) == null, "Verificación duplicada.");
+    cycle.PendingUser = "b";
+    Assert(cycle.Next(Page("b", 1))!.Contains("1/2"), "Falta corrección.");
+    cycle.PendingUser = "c";
+    Assert(cycle.Next(Page("c", 0, dir: root)) == null && cycle.Status.Contains("sin errores"), "No reconoció el éxito.");
+    Assert(cycle.Next(Page("d", 1)) != null, "Falta corrección directa.");
+    cycle.PendingUser = "e";
+    Assert(cycle.Next(Page("e", 2))!.Contains("Recuperación"), "Regresión ignorada.");
+    cycle.PendingUser = "f";
+    Assert(cycle.Next(Page("f", 1)) == null && cycle.Status.Contains("recuperó"), "No terminó la recuperación.");
+    cycle.Next(Page("g", 3));
+    cycle.PendingUser = "h";
+    Assert(cycle.Next(Page("h", 2))!.Contains("2/2"), "Falta segundo intento.");
+    cycle.PendingUser = "i";
+    Assert(cycle.Next(Page("i", 1)) == null, "Se excedió el límite.");
+    return Task.CompletedTask;
+});
 await Test("RAM y VRAM por motor, perfiles de 64 GB y límites de la prueba", () =>
 {
     var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16303, 14900, "fixture");

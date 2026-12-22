@@ -343,7 +343,7 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         await PrepareComponentsAsync(ReleaseProfile.ComponentsFor(settings), progress, ct);
         if (GitHubConnection.SavedAccount(paths) is not null) await PrepareComponentsAsync([ReleaseProfile.GitHubCredentialManager], progress, ct);
         progress?.Report(new("Comprobando el modelo"));
-        var modelAsset = ReleaseProfile.ModelFor(settings.EngineMode);
+        var modelAsset = ReleaseProfile.ModelFor(settings);
         if (!string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)))
         {
             if (!await VerifiedDownloader.MatchesAsync(paths.ActiveModelPath(settings), modelAsset, ct)) throw new InvalidDataException("El archivo elegido no es el modelo de esta versión o está incompleto.");
