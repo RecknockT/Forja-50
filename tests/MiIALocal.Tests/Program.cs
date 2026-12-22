@@ -499,6 +499,47 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
     return Task.CompletedTask;
 });
+await Test("RAM y VRAM por motor, perfiles de 64 GB y límites de la prueba", () =>
+{
+    var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 5080", 16303, 14900, "fixture");
+    var pc = new HardwareReport([gpu], 63.1) { AvailableRamMiB = 48000 };
+    var small = new HardwareReport([gpu], 31.2) { AvailableRamMiB = 24000 };
+    Assert(BasaltProfile.Contexts(pc).SequenceEqual(new[] { 98304, 131072, 196608, 262144 }), "Faltan contextos de 64 GB.");
+    Assert(BasaltProfile.Contexts(small).Length == 2 && BasaltProfile.Contexts(pc with { RamGiB = 48, InstalledRamGiB = 48 }).Length == 2, "RAM insuficiente.");
+    Assert(BasaltProfile.Contexts(pc with { Gpus = [gpu with { TotalMiB = 8192 }] }).Length == 2, "Se ignoró la VRAM total.");
+    var ampere = pc with { Gpus = [new(0, "NVIDIA GeForce RTX 3090", 24576, 19000, "fixture")] };
+    Assert(BasaltProfile.Contexts(ampere).Length == 2 && GpuProfiles.MemoryProblem(EngineMode.Qwen4, 131072, ampere) != null
+        && GpuProfiles.MemoryProblem(EngineMode.Qwen4, 98304, ampere) == null, "Selección de la 3090 incorrecta.");
+    Assert(GpuProfiles.MemoryProblem(EngineMode.Inkling, 131072, pc) != null
+        && GpuProfiles.MemoryProblem(EngineMode.Inkling, 98304, pc) == null, "VRAM libre de Inkling.");
+    var store = new AppPaths(Path.Combine(root, "contextos"));
+    foreach (var context in BasaltProfile.Contexts(pc))
+    {
+        var large = context > 131072;
+        var settings = new AppSettings { EngineMode = EngineMode.Basalt, ContextTokens = context };
+        GpuProfiles.ValidateBackend(settings);
+        store.SaveSettings(settings);
+        Assert(store.LoadSettings().ContextTokens == context, "No se conservó el contexto.");
+        Assert(GpuProfiles.MemoryProblem(EngineMode.Basalt, context, pc) == null
+            && (GpuProfiles.MemoryProblem(EngineMode.Basalt, context, pc with { AvailableRamMiB = 25000 }) != null) == large, "Control de RAM libre.");
+        using var json = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("modelo", 0, context));
+        var engine = json.RootElement.GetProperty("engine");
+        var model = json.RootElement.GetProperty("models")[0];
+        Assert(engine.TryGetProperty("kv-resident", out var resident) == large && (!large || resident.GetInt32() == 131072)
+            && engine.GetProperty("ple-io").GetString() == (large ? "ram" : "direct")
+            && engine.GetProperty("vram-reserve-mib").GetInt32() == (large ? 1536 : 1050)
+            && model.GetProperty("vision").GetString() == "dynamic" && model.GetProperty("max-context").GetInt32() == context, "Perfil de memoria incorrecto.");
+    }
+    var probe = new ContextProbe();
+    Assert(probe.Sample(new(16303, 15000, 1000), (42000, 20000)), "Falso corte.");
+    using var answer = System.Text.Json.JsonDocument.Parse("""{"usage":{"prompt_tokens":250000,"completion_tokens":23},"choices":[{"message":{"content":"LIMA728 DELTA194 ZULU526 456121"}}]}""");
+    probe.Evaluate(answer.RootElement, "456121");
+    Assert(probe.Report(262144).Contains("superada"), "No reconoció la respuesta.");
+    Assert(!probe.Sample(new(16303, 15800, 450), (43000, 19000)) && probe.PeakRam == 43000
+        && probe.FreeVram == 450 && probe.Report(262144).Contains("no cumplido"), "No cortó por falta de VRAM.");
+    Assert(!new ContextProbe().Sample(new(16303, 15000, 1000), (62000, 1500)), "No cortó por falta de RAM.");
+    return Task.CompletedTask;
+});
 await Test("Visión dinámica de Basalt a 96K y 128K y adjuntos en OpenCode", () =>
 {
     foreach (var context in new[] { 98304, 131072 })

@@ -88,6 +88,8 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             if (model is not null && loadedProfile != profileKey) { await model.DisposeAsync(); model = null; }
             if (!ModelReady)
             {
+                if (basalt && BasaltProfile.Expanded(context))
+                    BasaltProfile.CheckMemory(context, await HardwareDetector.DetectAsync(ct));
                 ModelPort = FreePort();
                 modelKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
                 if (model is not null) { await model.DisposeAsync(); model = null; }
@@ -103,13 +105,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 var modelLog = NewLog("modelo");
                 model = settings.EngineMode switch
                 {
-                    EngineMode.Basalt => OwnedProcess.Start(engineExe,
-                        BasaltProfile.Arguments(paths, modelPath, gpu.Index, context, ModelPort, modelKey),
-                        BasaltProfile.Root(paths), modelLog, new Dictionary<string, string>
-                        {
-                            ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
-                            ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-                        }),
+                    EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog),
                     EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
                         PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
                         PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
@@ -187,6 +183,14 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
         }
         finally { gate.Release(); }
     }
+
+    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log)
+        => OwnedProcess.Start(BasaltProfile.Python(paths), BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key),
+            BasaltProfile.Root(paths), log, new Dictionary<string, string>
+            {
+                ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+                ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+            });
 
     public async Task StopAsync()
     {

@@ -33,7 +33,8 @@ public static class GpuProfiles
         if (Is3090(settings) && settings.EngineMode is not (EngineMode.KvMem or EngineMode.Qwen4))
             throw new InvalidDataException("La RTX 3090 requiere KVMem para RTX 30.");
         if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(settings.ContextTokens);
-        if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt) QwenPlannerProfile.Validate(settings.ContextTokens);
+        if (settings.EngineMode == EngineMode.Basalt) BasaltProfile.Validate(settings.ContextTokens);
+        if (settings.EngineMode == EngineMode.Qwen4) QwenPlannerProfile.Validate(settings.ContextTokens);
         if (settings.EngineMode == EngineMode.KvMem && !KvMemContexts(settings).Contains(settings.ContextTokens))
             throw new InvalidDataException("Ese contexto KVMem no está habilitado para esta placa. Restaurá el perfil recomendado.");
     }
@@ -80,6 +81,21 @@ public static class GpuProfiles
         settings.LicenseAccepted = false;
         settings.ContextTokens = QwenPlannerProfile.Context;
     }
+    public static string? MemoryProblem(EngineMode engine, int context, HardwareReport hardware)
+    {
+        if (hardware.Problem is { } problem) return problem;
+        var gpu = hardware.SelectedGpu!;
+        var profile = new AppSettings { HardwareProfileId = For(gpu).Id, EngineMode = engine, ContextTokens = context };
+        if (engine == EngineMode.Basalt && BasaltProfile.Expanded(context))
+        {
+            if (!BasaltProfile.Contexts(hardware).Contains(context)) return "Se requieren 64 GB de RAM y RTX 50.";
+            if (hardware.AvailableRamMiB < BasaltProfile.LargeRamMiB) return "Se requieren 36 GiB de RAM libres.";
+        }
+        if (hardware.AvailableRamMiB < 2048) return "Quedan menos de 2 GiB de RAM libres.";
+        var minimum = MinimumFreeMiB(profile, gpu);
+        return gpu.FreeMiB < minimum ? $"Se requieren {minimum:N0} MiB de VRAM libres." : null;
+    }
+
     public static int MinimumQwenMiB(AppSettings settings) => Is3090(settings)
         ? (settings.ContextTokens == 131072 ? 20000 : 18500)
         : QwenPlannerProfile.MinimumFreeFor(settings.ContextTokens);

@@ -1,9 +1,9 @@
 # Primeros pasos con Forja 50
 
-Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) o RTX 3090 (24 GB), con 32 GB de RAM. La prueba de inferencia de los nuevos perfiles en Forja está pendiente.
+Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) o RTX 3090 (24 GB), con 32 GB de RAM o más. La prueba de inferencia de los nuevos perfiles en Forja está pendiente.
 
 1. Instalá el Setup, o extraé el ZIP portable y ejecutá `app\Forja 50.exe`. No hace falta instalar CUDA ni compiladores.
-2. Revisá la placa detectada. Qwen4 inicia con 128K. En RTX 50 usa Basalt 0.10.0 con NVFP4 y DFlash 2. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
+2. Revisá la placa detectada. En **Contexto de la conversación**, **Disponibles ahora** indica qué opciones cumplen los mínimos de RAM y VRAM del motor. El listado cambia al liberar memoria y conserva tu elección. En RTX 50 con 64 GB de RAM o más, Basalt permite probar 192K y 256K. Detené la IA, elegí 192K y pulsá **Probar memoria**. Si supera la prueba, repetila con 256K. Podés ver los informes en **Diagnóstico y registros**. Qwen4 inicia con 128K. En RTX 50 usa Basalt 0.10.0 con NVFP4 y DFlash 2. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
 3. Elegí un SSD para el archivo de Basalt (34,4 GB). Si ya lo tenés, pulsá **Usar modelo ya descargado** y elegí el archivo .basalt. El respaldo y el perfil de RTX 3090 usan dos archivos GGUF (37,3 GB en total). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.

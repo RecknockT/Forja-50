@@ -332,6 +332,18 @@ public partial class MainWindow : Window
                     ContextChoice.SelectedIndex = 0;
                     if (VoiceChoice.SelectedItem is not ReplyVoice { Id: QwenVoice.Warm })
                         throw new InvalidDataException("96K debe recuperar la voz elegida.");
+                    hardware = hardware with { InstalledRamGiB = 64, RamGiB = 63.2 };
+                    ApplyHardwareProfile();
+                    foreach (var context in new[] { BasaltProfile.Large, BasaltProfile.Maximum })
+                    {
+                        ContextChoice.SelectedIndex = Array.IndexOf(ContextOptions, context);
+                        if (settings.ContextTokens != context || VoiceChoice.IsEnabled || MemoryTest.Visibility != Visibility.Visible)
+                            throw new InvalidDataException("Error al seleccionar contexto con 64 GB.");
+                    }
+                    hardware = hardware with { InstalledRamGiB = 32, RamGiB = 31.2 };
+                    ApplyHardwareProfile();
+                    if (settings.ContextTokens != 131072 || ContextChoice.Items.Count != 2)
+                        throw new InvalidDataException("No se restauró 128K al volver a 32 GB.");
                     ModeChoice.SelectedIndex = 2;
                     ContextChoice.SelectedIndex = 1;
                     if (settings.UseRecommendedEngine || settings.EngineMode != EngineMode.Qwen4 || VoiceChatButton.IsEnabled)
@@ -371,12 +383,21 @@ public partial class MainWindow : Window
             VramUsage.Text = $"En uso: {sample.UsedMiB / 1024d:0.0} GiB · Libre: {sample.FreeMiB / 1024d:0.0} GiB";
             VramBar.Value = sample.UsedPercent; VramBar.Visibility = Visibility.Visible;
             VramTotal.Text = $"Total: {sample.TotalMiB / 1024d:0.0} GiB · incluye todas las aplicaciones";
-            if (hardware is not null) hardware = hardware with { Gpus = hardware.Gpus.Select(item => item.Index == gpu.Index ? item with { FreeMiB = sample.FreeMiB } : item).ToArray() };
+            if (hardware is not null)
+            {
+                var ram = HardwareDetector.RamSample();
+                hardware = hardware with
+                {
+                    AvailableRamMiB = ram.Free,
+                    Gpus = hardware.Gpus.Select(item => item.Index == gpu.Index ? item with { FreeMiB = sample.FreeMiB, TotalMiB = sample.TotalMiB } : item).ToArray()
+                };
+                RamLabel.Text = $"RAM: {ram.Free / 1024d:0.0} GiB libres de {hardware.RamGiB:0.0} GiB";
+            }
             RefreshControls();
         }
         catch (OperationCanceledException) when (closing || memoryLifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)
-        { if (!closing) { VramUsage.Text = "Medición de VRAM no disponible"; VramBar.Visibility = Visibility.Collapsed; VramTotal.Text = "Se volverá a intentar automáticamente."; } }
+        { if (!closing) { if (hardware != null) hardware = hardware with { AvailableRamMiB = 0 }; RefreshControls(); ContextAvailability.Text = "Esperando medición de memoria…"; VramUsage.Text = "Medición de VRAM no disponible"; VramBar.Visibility = Visibility.Collapsed; VramTotal.Text = "Se volverá a intentar automáticamente."; } }
         finally { readingMemory = false; }
     }
     private async void GromiShare_Click(object sender, RoutedEventArgs e)
@@ -394,12 +415,21 @@ public partial class MainWindow : Window
     {
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
         var available = !busy && !closing;
-        StartButton.IsEnabled = available && compatible && provisioner.IsPrepared(settings)
-            && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted
-                && hardware!.SelectedGpu!.FreeMiB >= GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu));
+        var memoryProblem = compatible && settings.Mode == AppMode.Programming && runtime.State != RuntimeState.Ready
+            ? GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware!) : null;
+        if (compatible && settings.Mode == AppMode.Programming && runtime.State is RuntimeState.Stopped or RuntimeState.Error)
+        {
+            var options = ContextOptions.Where(tokens => GpuProfiles.MemoryProblem(settings.EngineMode, tokens, hardware!) == null);
+            var choices = string.Join(" · ", options.Select(tokens => $"{tokens / 1024}K"));
+            ContextAvailability.Text = (choices.Length == 0 ? "Sin memoria suficiente para iniciar." : "Disponibles ahora: " + choices)
+                + (memoryProblem == null ? "" : $"\n{settings.ContextTokens / 1024}K · {memoryProblem}");
+        }
+        else ContextAvailability.Text = "";
+        StartButton.IsEnabled = available && compatible && memoryProblem == null && provisioner.IsPrepared(settings)
+            && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted);
         StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !provisioner.IsPrepared(settings) ? "Prepará los modelos y herramientas de programación."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
-            : runtime.State != RuntimeState.Ready && hardware!.SelectedGpu!.FreeMiB < GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu) ? $"El perfil elegido requiere {GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu):N0} MiB de VRAM libre." : null;
+            : memoryProblem;
         GromiShare.Visibility = runtime.State == RuntimeState.Ready ? Visibility.Visible : Visibility.Collapsed;
         GromiShare.IsChecked = runtime.SharingWithGromi;
         GromiShare.IsEnabled = available;
@@ -422,6 +452,10 @@ public partial class MainWindow : Window
         EditInstructions.IsEnabled = available;
         PermissionChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
         ContextChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
+        MemoryTest.Visibility = settings.Mode != AppMode.Visual && settings.EngineMode == EngineMode.Basalt ? Visibility.Visible : Visibility.Collapsed;
+        MemoryTest.IsEnabled = ContextChoice.IsEnabled && StartButton.IsEnabled && !visualPane.IsActive;
+        MemoryTest.ToolTip = MemoryTest.IsEnabled ? "Medir el contexto elegido con datos de prueba y una imagen." :
+            StartButton.ToolTip ?? "Detené la IA antes de probar la memoria.";
         AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4 or EngineMode.Basalt);
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
         ModeChoice.IsEnabled = ContextChoice.IsEnabled;
@@ -520,7 +554,8 @@ public partial class MainWindow : Window
         EngineTuning? recommended = null;
         try
         {
-            if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt) QwenPlannerProfile.Validate(requestedContext);
+            if (settings.EngineMode == EngineMode.Basalt) BasaltProfile.Validate(requestedContext);
+            else if (settings.EngineMode == EngineMode.Qwen4) QwenPlannerProfile.Validate(requestedContext);
             else if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(requestedContext);
             else
             {
@@ -549,12 +584,15 @@ public partial class MainWindow : Window
     }
     private int[] ContextOptions => settings.EngineMode switch
     {
-        EngineMode.Qwen4 or EngineMode.Basalt => QwenPlannerProfile.Contexts,
+        EngineMode.Basalt => BasaltProfile.Contexts(hardware),
+        EngineMode.Qwen4 => QwenPlannerProfile.Contexts,
         EngineMode.Inkling => InklingProfile.Contexts,
         _ => GpuProfiles.KvMemContexts(settings)
     };
     private string ContextLabel(EngineMode mode, int tokens) => tokens switch
     {
+        BasaltProfile.Large when mode == EngineMode.Basalt => "192K · Basalt · 64 GB · prueba inicial",
+        BasaltProfile.Maximum when mode == EngineMode.Basalt => "256K · Basalt · 64 GB · experimental",
         _ when mode == EngineMode.Basalt => $"{tokens / 1024}K · Basalt",
         _ when mode == EngineMode.Qwen4 && GpuProfiles.Is3090(settings) => $"{tokens / 1024}K · Qwen4 · RTX 3090",
         _ when mode == EngineMode.Qwen4 => $"{tokens / 1024}K · Qwen4{(tokens == QwenPlannerProfile.Context ? "" : " · experimental")}",
@@ -595,14 +633,17 @@ public partial class MainWindow : Window
                 : qwen4 ? "Qwen4 y su tabla Q8 ocupan juntos 37,3 GB. Guardalos en un SSD."
                 : inkling ? "Inkling y su borrador DSpark ocupan juntos 11,93 GB. Podés elegir un SSD para guardarlos."
                 : "El modelo pesa unos 12,8 GB. Elegí dónde guardarlo: la descarga se puede reanudar y se verifica antes de usarla.";
-            ContextHint.Text = basalt ? "128K inicial o 96K. Caché INT8 y reserva de 1.050 MiB de VRAM para el escritorio."
+            ContextHint.Text = basalt ? (ContextOptions.Length > 2
+                ? "64 GB o más detectados. Probá primero 192K y después 256K. Desde 192K se usa RAM para ampliar la caché. Objetivo de VRAM libre: 500 MiB."
+                : "128K inicial o 96K. Para 192K y 256K se necesitan 64 GB de RAM.")
                 : PolyStrataProfile.Active(settings) ? "128K inicial o 96K con menor consumo. KVMem selecciona el historial y reserva 512 MiB de VRAM."
                 : qwen4 ? "96K recomendado. 128K experimental. Forja comprueba la reserva de 512 MiB al iniciar."
                 : inkling ? "64K recomendado con caché Q8/Q8. Los perfiles experimentales de 96K y 128K usan Q8/Q4 y requieren la GPU casi libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
             ModelLocation.Text = string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings);
             ModeFootnote.Text = PolyStrataProfile.Active(settings) ? "RTX 3090 · KVMem sm86 · pendiente de validación física."
-                : basalt || qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
+                : basalt ? "RTX 5080 probada hasta 128K. 192K, 256K y RTX 5070 Ti pendientes de validación física."
+                : qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
                 : "La variante Swift tiene condiciones propias para uso comercial. Visión desactivada para reservar memoria al código. La 5070 Ti y la 3090 todavía requieren validación física en Forja.";
             PopulateContextChoices();
         }
@@ -676,7 +717,7 @@ public partial class MainWindow : Window
         if (settings.EngineMode == EngineMode.Basalt)
         {
             ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{BasaltProfile.ModelName}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
-                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveMiB:N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
+                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
         if (settings.EngineMode == EngineMode.Qwen4)
@@ -709,6 +750,8 @@ public partial class MainWindow : Window
     {
         if (hardware?.SelectedGpu is not { } gpu) return;
         _ = GpuProfiles.Apply(settings, gpu);
+        if (settings.EngineMode == EngineMode.Basalt && !ContextOptions.Contains(settings.ContextTokens))
+            settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
         LicenseCheck.IsChecked = settings.LicenseAccepted;
         synchronizingProfile = true;
         ApplyModeToUi();
@@ -814,7 +857,7 @@ public partial class MainWindow : Window
 
     private bool VoiceAllowed => settings.ContextTokens < QwenPlannerProfile.ExtendedContext;
     private bool syncingVoiceChoice;
-    private const string VoiceLimit = "Voz desactivada en 128K para reservar RAM. Detené la IA y elegí un contexto menor para usar la voz.";
+    private const string VoiceLimit = "Voz desactivada desde 128K para reservar RAM. Detené la IA y elegí 96K para usar la voz.";
 
     private void UpdateVoiceUiState()
     {
@@ -837,12 +880,12 @@ public partial class MainWindow : Window
         if (!allowed)
         {
             DictationStatus.Text = VoiceLimit;
-            MicrophoneHint.Text = "Micrófono desactivado en 128K";
+            MicrophoneHint.Text = "Micrófono desactivado desde 128K";
         }
         else
         {
             if (DictationStatus.Text == VoiceLimit) DictationStatus.Text = "";
-            if (MicrophoneHint.Text == "Micrófono desactivado en 128K") MicrophoneHint.Text = "Whisper local · Micrófono apagado";
+            if (MicrophoneHint.Text == "Micrófono desactivado desde 128K") MicrophoneHint.Text = "Whisper local · Micrófono apagado";
         }
         var hasVoice = allowed && VoiceChoice.SelectedItem is ReplyVoice { Id: not "none" };
         PreviewVoice.IsEnabled = hasVoice;
@@ -1261,10 +1304,8 @@ public partial class MainWindow : Window
         ApplyHardwareProfile();
         var gpu = hardware.SelectedGpu!;
         GpuProfiles.ValidateBackend(settings);
-        var minimumFree = GpuProfiles.MinimumFreeMiB(settings, gpu);
-        if (runtime.State != RuntimeState.Ready && gpu.FreeMiB < minimumFree) throw new InvalidOperationException(settings.EngineMode != EngineMode.KvMem
-            ? $"Este perfil necesita al menos unos {minimumFree:N0} MiB libres antes de iniciar. Cerrá otras aplicaciones que usen la GPU y reintentá; no se cerrará ningún programa ajeno."
-            : $"Este perfil pide al menos {minimumFree:N0} MiB libres para intentar el inicio. Cerrá otras aplicaciones que usen la GPU o elegí un perfil de menor contexto; no se cerrará ningún programa ajeno.");
+        if (runtime.State != RuntimeState.Ready && GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware) is { } issue)
+            throw new InvalidOperationException(issue);
         var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct, (PermissionMode)PermissionChoice.SelectedIndex);
         await OpenChatAsync(url);
     });

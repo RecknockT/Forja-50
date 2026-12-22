@@ -2,6 +2,14 @@
 
 El perfil automático usa [Basalt 0.10.0](https://github.com/jesdga95/basalt/releases/tag/v0.10.0) y un [archivo NVFP4 de 34,4 GB](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/e986e975935d96b01f491dd9f9bf4ca9dce112d5). El motor lee la tabla de embeddings directamente del SSD, usa KV INT8 y DFlash 2 con hasta ocho borradores. El límite de 8 GiB se aplica a la memoria residente de expertos. El proceso también necesita memoria para trabajar.
 
+## Prueba de contexto y memoria en 0.4.66-dev
+
+Con la IA preparada y detenida, elegí un contexto y pulsá **Probar memoria**. El motor procesa una imagen con un número aleatorio y un registro sintético con tres claves. La prueba usa Basalt directamente, sin abrir OpenCode ni leer archivos del proyecto. Al finalizar se detiene el proceso de prueba. Podés cancelarla en cualquier momento.
+
+El informe local de **Diagnóstico y registros** muestra los tokens reales, el tiempo de consulta, los picos de uso de todo el equipo y los mínimos libres. Para aprobar se exige al menos el 90 % del contexto, las claves en orden y el número correcto. Se solicitan muestras cada 100 ms y se interrumpe la prueba por debajo de 768 MiB de VRAM o de 2 GiB de RAM libres. Puede haber picos entre muestras. El objetivo de 500 MiB libres no está garantizado en otros trabajos.
+
+En RTX 50 con 64 GB o más, probá primero 192K y después 256K. Son experimentales y están pendientes de validación física. Si Windows no informa la capacidad instalada, se admiten desde 62 GiB utilizables para contemplar la memoria reservada por hardware. Ambos perfiles piden 36 GiB libres de RAM como umbral preventivo y mantienen el mínimo de 14.000 MiB libres de VRAM. Basalt reserva 1.536 MiB, conserva 131.072 posiciones KV en GPU y usa RAM para el resto, con PLE en RAM y hasta 16 GiB de expertos en RAM. La visión es dinámica y la voz se deshabilita desde 128K.
+
 ## Visión dinámica en 0.4.65-dev
 
 Forja activa la visión dinámica en Basalt a 96K y 128K. En una RTX 5080 con 32 GB de RAM y contexto de 131.072 tokens, se probaron adjuntos sintéticos mediante la API local de OpenCode 2.6.6. Con un historial de 8.800 eventos repartido entre mensajes, ambas consultas superaron los 120.000 tokens y recuperaron las tres claves de control.

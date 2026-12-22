@@ -48,18 +48,43 @@ public static class BasaltProfile
         && File.Exists(Path.Combine(Root(paths), "serve", "server.py"))
         && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file)));
 
+    public const int Large = 196608, Maximum = 262144;
+    public static bool Expanded(int context) => context is Large or Maximum;
+    public static int ReserveFor(int context) => Expanded(context) ? 1536 : ReserveMiB;
+    public static int[] Contexts(HardwareReport? hardware) =>
+        hardware is { Has64GB: true, Problem: null, SelectedGpu.IsRtx3090: false }
+            ? [.. QwenPlannerProfile.Contexts, Large, Maximum] : QwenPlannerProfile.Contexts;
+
+    public static void Validate(int context)
+    {
+        if (!Expanded(context)) QwenPlannerProfile.Validate(context);
+    }
+
+    public const int LargeRamMiB = 36 * 1024;
+
+    public static void CheckMemory(int context, HardwareReport hardware)
+    {
+        Validate(context);
+        if (!Expanded(context)) return;
+        if (!Contexts(hardware).Contains(context))
+            throw new InvalidOperationException("192K y 256K requieren RTX 50 y 64 GB de RAM instalados.");
+        if (hardware.AvailableRamMiB < LargeRamMiB)
+            throw new InvalidOperationException("Para probar 192K o 256K liberá al menos 36 GiB de RAM o elegí 128K.");
+    }
+
     public static string Configuration(string model, int gpu, int context)
     {
-        QwenPlannerProfile.Validate(context);
+        Validate(context);
+        var expanded = Expanded(context);
+        var engine = new Dictionary<string, object>
+        {
+            ["resident-budget-gib"] = expanded ? 16 : 8, ["vram-reserve-mib"] = ReserveFor(context),
+            ["ple-io"] = expanded ? "ram" : "direct", ["drafter"] = "dflash2", ["spec"] = 8
+        };
+        if (expanded) engine["kv-resident"] = QwenPlannerProfile.ExtendedContext;
         return JsonSerializer.Serialize(new
         {
-            version = 2,
-            engine = new Dictionary<string, object>
-            {
-                // Dejar espacio para OpenCode, Whisper y el proceso persistente de Qwen3-TTS en 32 GB.
-                ["resident-budget-gib"] = 8, ["vram-reserve-mib"] = ReserveMiB,
-                ["ple-io"] = "direct", ["drafter"] = "dflash2", ["spec"] = 8
-            },
+            version = 2, engine,
             models = new[] { new Dictionary<string, object>
             {
                 ["model"] = model, ["alias"] = QwenPlannerProfile.ModelId, ["gpu"] = gpu.ToString(CultureInfo.InvariantCulture),
