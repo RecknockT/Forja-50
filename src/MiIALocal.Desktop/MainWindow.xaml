@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.0-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.1-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -301,15 +301,19 @@
                   <TextBlock x:Name="ContextHint" TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>
-              <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Ubicación del modelo" Click="FilesSection_Click" Padding="12,6" FontSize="13"/>
-                <TextBlock Text="Preparación local" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="14"/>
-              </DockPanel>
-              <TextBlock x:Name="DownloadNote" Foreground="#BAB5BB" Margin="0,8,0,0"/>
-              <CheckBox x:Name="LicenseCheck" Margin="0,15,0,9" FontSize="13"><TextBlock Text="Revisé y acepto las licencias aplicables al modelo y los componentes."/></CheckBox>
-            <TextBlock Margin="0,0,0,18" FontSize="12"><Hyperlink Foreground="#D0C9D6" Click="Licenses_Click">Ver licencias y condiciones de uso</Hyperlink></TextBlock>
-            <WrapPanel><Button x:Name="PrepareButton" Content="Preparar IA" Background="#393638" Padding="15,8" Foreground="White" FontWeight="SemiBold" Click="Prepare_Click" IsEnabled="False"/></WrapPanel>
-              <TextBlock x:Name="ModeFootnote" Text="La variante Swift tiene condiciones propias para uso comercial. La visión está desactivada para reservar memoria al código. La 5070 Ti todavía requiere validación física de esta aplicación." Foreground="#ABADB5" FontSize="11" Margin="0,22,0,0"/>
+              <Expander x:Name="PreparationSection" IsExpanded="True" Foreground="#ECEEF0">
+                <Expander.Header>
+                  <TextBlock Text="Preparación local" FontWeight="SemiBold" FontSize="14"/>
+                </Expander.Header>
+                <StackPanel Margin="0,12,0,0">
+                  <Button HorizontalAlignment="Left" Content="Ubicación del modelo" Click="FilesSection_Click" Padding="12,6" FontSize="13"/>
+                  <TextBlock x:Name="DownloadNote" Foreground="#BAB5BB" Margin="0,8,0,0"/>
+                  <CheckBox x:Name="LicenseCheck" Margin="0,15,0,9" FontSize="13"><TextBlock Text="Revisé y acepto las licencias aplicables al modelo y los componentes."/></CheckBox>
+                  <TextBlock Margin="0,0,0,18" FontSize="12"><Hyperlink Foreground="#D0C9D6" Click="Licenses_Click">Ver licencias y condiciones de uso</Hyperlink></TextBlock>
+                  <WrapPanel><Button x:Name="PrepareButton" Content="Preparar IA" Background="#393638" Padding="15,8" Foreground="White" FontWeight="SemiBold" Click="Prepare_Click" IsEnabled="False"/></WrapPanel>
+                  <TextBlock x:Name="ModeFootnote" Text="La variante Swift tiene condiciones propias para uso comercial. La visión está desactivada para reservar memoria al código. La 5070 Ti todavía requiere validación física de esta aplicación." Foreground="#ABADB5" FontSize="11" Margin="0,22,0,0"/>
+                </StackPanel>
+              </Expander>
             </StackPanel>
             <StackPanel x:Name="Section1" Visibility="Collapsed">
               <TextBlock Text="Chat y permisos" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,24"/>

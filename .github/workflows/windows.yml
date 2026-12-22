@@ -87,16 +87,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50: version de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
+            Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.0 · Espacio de trabajo de Forja
+            0.5.1 · Preparación local plegable
 
-            - La pantalla de inicio comparte la navegación del chat y separa modelo, permisos, voz y archivos del modelo.
-            - Chat propio con OpenCode 2, historial existente, adjuntos, actividad agrupada, cola, indicaciones e interrupción de tareas.
-            - Abrí otra conversación desde un pedido anterior, buscá en el chat y consultá el uso del contexto.
-            - Vista de Git y cambios por respuesta. Las ediciones se aplican directamente. Podés deshacer cambios compatibles con una copia previa.
-            - Preferencias por proyecto, permisos desde el chat, modo de solo lectura y controles de voz por debajo de 128K.
-            - La interfaz anterior sigue disponible como alternativa en los ajustes.
+            - En Modelo y contexto, Preparación local se pliega cuando la IA está lista y las licencias están aceptadas.
+            - Si falta preparar la IA, la sección se abre automáticamente. El modelo, el contexto y el botón Iniciar IA siguen a la vista.
+            - Podés abrir o cerrar la sección sin que las mediciones de memoria cambien tu elección.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

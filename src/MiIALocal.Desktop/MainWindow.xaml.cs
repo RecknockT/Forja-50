@@ -425,6 +425,16 @@ public partial class MainWindow : Window
         finally { RefreshControls(); }
     }
 
+    private bool? preparationReady;
+
+    private void UpdatePreparationSection(bool ready)
+    {
+        // Las mediciones periódicas no deben deshacer un cambio manual.
+        if (preparationReady == ready) return;
+        preparationReady = ready;
+        PreparationSection.IsExpanded = !ready;
+    }
+
     private void RefreshControls()
     {
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
@@ -439,9 +449,11 @@ public partial class MainWindow : Window
                 + (memoryProblem == null ? "" : $"\n{settings.ContextTokens / 1024}K · {memoryProblem}");
         }
         else ContextAvailability.Text = "";
-        StartButton.IsEnabled = available && compatible && memoryProblem == null && provisioner.IsPrepared(settings)
+        var prepared = provisioner.IsPrepared(settings);
+        if (!preparing) UpdatePreparationSection(prepared && settings.LicenseAccepted);
+        StartButton.IsEnabled = available && compatible && memoryProblem == null && prepared
             && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted);
-        StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !provisioner.IsPrepared(settings) ? "Prepará los modelos y herramientas de programación."
+        StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !prepared ? "Prepará los modelos y herramientas de programación."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
             : memoryProblem;
         GromiShare.Visibility = runtime.State == RuntimeState.Ready ? Visibility.Visible : Visibility.Collapsed;
@@ -520,6 +532,17 @@ public partial class MainWindow : Window
             if (!ContainsProjectSelector(ChatSidebar, OpenChatProject) || ChatSidebar.Visibility != Visibility.Collapsed
                 || ContainsProjectSelector(SettingsSidebar, OpenChatProject))
                 throw new InvalidDataException("El selector de proyecto debe estar únicamente en la barra del chat.");
+            UpdatePreparationSection(true);
+            UpdateLayout();
+            if (PreparationSection.IsExpanded || PrepareButton.IsVisible || !ContextChoice.IsVisible || !StartButton.IsVisible)
+                throw new InvalidDataException("Solo debe plegarse la preparación local.");
+            PreparationSection.IsExpanded = true;
+            UpdatePreparationSection(true);
+            if (!PreparationSection.IsExpanded) throw new InvalidDataException("Se perdió la apertura manual.");
+            PreparationSection.IsExpanded = false;
+            UpdatePreparationSection(false);
+            UpdateLayout();
+            if (!PrepareButton.IsVisible) throw new InvalidDataException("La preparación pendiente debe quedar abierta.");
             foreach (var (index, control) in new (int, FrameworkElement)[] {
                 (1, PermissionChoice), (2, VoiceChoice), (3, ImportButton), (0, ContextChoice) })
             {
