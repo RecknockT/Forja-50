@@ -9,6 +9,7 @@ let session, running = false, sending = false, stopped = false, loading = false,
 let rows = [], attached = [], active = {}, lastBody = "", lastRequests = "", lastQueue = "", lastIdle, estimated = 0;
 let projectRules = "", restoring = false, projectReady = false;
 let currentBranch="";
+let editing=null;
 async function vcs(endpoint,args={}){
   const directory=session.location.directory;
   const params=new URLSearchParams({"location[directory]":directory,...args});
@@ -258,6 +259,16 @@ async function addContext(payload,previous){
   }
   if(text!==payload.text)payload.metadata=metadata;
 }
+function responseTime(user,turn) {
+  const start=user?.time?.created ?? turn[0]?.time?.created;
+  const end=turn.at(-1)?.time?.completed;
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return "";
+  const seconds=(end-start)/1000;
+  if(seconds<1)return "Menos de 1 s";
+  const total=Math.round(seconds);
+  return [total>=3600?Math.floor(total/3600)+" h":"",
+    total>=60?Math.floor(total/60)%60+" min":"",total%60+" s"].filter(Boolean).join(" ");
+}
 function render(messages) {
   const open=new Map([...feed.querySelectorAll("details[open]")].map(x=>{
     const pane=x.querySelector(".terminal pre");
@@ -274,7 +285,7 @@ function render(messages) {
       const bubble=el("div",userText(msg),"user");
       for(const f of msg.files||[])bubble.append(imagePreview(f)||el("div","▧ "+(f.name||f.mime)));
       const actions=el("div",null,"actions");
-      actions.append(copy(userText(msg)),act("Editar en otro chat",()=>fork(msg,false)));
+      actions.append(copy(userText(msg)),act("Editar",()=>editMessage(msg,article)));
       article.append(bubble,actions);
     } else if (msg.type==="assistant") {
       turn.push(msg);
@@ -300,9 +311,11 @@ function render(messages) {
         const text=msg.content.filter(x=>x.type==="text").map(x=>x.text).join("\n");
         const actions=el("div",null,"actions");
         if(text)actions.append(copy(text));
-        if(lastUser){const user=lastUser;actions.append(act("Reintentar en otro chat",()=>fork(user,true)));}
+        actions.append(act("Bifurcar en chat nuevo",()=>fork(msg),"Continuar desde esta respuesta sin repetir el pedido"));
         const edits=fileChanges(turn).length;
         if(edits){const batch=turn;actions.append(act("Revisar cambios · "+edits,()=>review(batch)));}
+        const duration=responseTime(lastUser,turn);
+        if(duration)article.append(el("div","Tiempo de respuesta · "+duration,"responseTime"));
         article.append(actions);
       }
     } else if(msg.type==="idle" && msg.outcome!=="succeeded"){
@@ -325,18 +338,107 @@ function render(messages) {
   else viewport.scrollTop=atEnd?viewport.scrollHeight:oldTop;
   restoring=false;
 }
-async function fork(msg,retry){
-  if(running||sending)throw Error("Esperá a que termine la tarea.");
-  if(!confirm("Se abrirá un chat con el historial anterior al pedido. Los archivos actuales se conservan."))return;
-  const branch=await api("/fork",{before:msg.id});
-  const files=(msg.files||[]).filter(x=>x.data).map(x=>({name:x.name,uri:"data:"+x.mime+";base64,"+x.data}));
-  const text=userText(msg);
-  if(retry && files.length===(msg.files||[]).length){
-    const payload={text,files};
-    await addContext(payload,rows.slice(0,rows.indexOf(msg)).findLast(m=>m.type==="user"));
-    await request("/api/session/"+branch.id+"/prompt",payload);
-  }else sessionStorage.setItem("draft:"+branch.id,text);
-  host("open",branch.id);
+function checkHistoryAction(){
+  if(running||sending||!projectReady)throw Error("Esperá a que termine la tarea.");
+  if(editing)throw Error("Terminá o cancelá la edición primero.");
+}
+async function checkHistoryHead(expected){
+  const [info,head,activeSessions,inbox]=await Promise.all([
+    api(""),api("/message?limit=1&order=desc"),request("/api/session/active"),api("/inbox")
+  ]);
+  if(stopped||info.revert||head[0]?.id!==expected||activeSessions.data[sid]||inbox.length)
+    throw Error("El chat cambió o tiene tareas pendientes. Actualizalo antes de continuar.");
+  return info;
+}
+async function fork(msg){
+  checkHistoryAction();
+  if(attached.length)throw Error("Enviá o quitá los adjuntos pendientes antes de cambiar de chat.");
+  sending=true;controls();
+  try{
+    await checkHistoryHead(rows.at(-1)?.id);
+    const index=rows.findIndex(m=>m.id===msg.id);
+    if(index<0)throw Error("No se encontró la respuesta.");
+    let next=index+1;
+    if(rows[next]?.type==="idle")next++;
+    const branch=await api("/fork",rows[next]?{before:rows[next].id}:{});
+    host("open",branch.id);
+  }finally{sending=false;controls();}
+}
+function editMessage(msg,article){
+  checkHistoryAction();
+  const original=userText(msg);
+  const input=el("textarea");
+  input.setAttribute("aria-label","Editar mensaje");
+  input.value=original;
+  const editor=el("div",null,"editMessage");
+  const error=el("div",null,"bad");
+  const head=rows.at(-1)?.id;
+  const cancel=act("Cancelar",()=>{
+    if(sending)return;
+    editing=null;editor.remove();
+    for(const child of article.children)child.hidden=false;
+    controls();refresh();
+  });
+  const save=act("Guardar y enviar",async()=>{
+    if(sending||running||!input.value.trim()||input.value.trim()===original.trim())return;
+    sending=true;controls();input.readOnly=true;cancel.disabled=true;error.textContent="";
+    let staging=false;
+    try{
+      const files=(msg.files||[]).map(f=>{
+        if(!f.data||!f.mime)throw Error("No se pudo recuperar un adjunto. Se conserva el mensaje original.");
+        return {name:f.name,uri:"data:"+f.mime+";base64,"+f.data};
+      });
+      const payload={text:input.value.trim(),files,delivery:"queue"};
+      await addContext(payload,rows.slice(0,rows.indexOf(msg)).findLast(m=>m.type==="user"));
+      const info=await checkHistoryHead(head);
+      if(!editing.backup){
+        const backup=await api("/fork",{});
+        editing.backup=backup.id;
+        await request("/api/session/"+encodeURIComponent(backup.id),
+          {title:"Antes de editar · "+(info.title||"Chat").slice(0,120)},"PATCH").catch(()=>{});
+        host("refresh");
+      }
+      await checkHistoryHead(head);
+      staging=true;
+      await api("/revert/stage",{messageID:msg.id,files:false});
+      await api("/prompt",payload);
+      editing=null;lastBody="";lastIdle=null;rows=[];running=true;
+      feed.replaceChildren();
+      notice("Mensaje actualizado. La versión anterior se conserva en el historial de chats.");
+      host("refresh");
+    }catch(e){
+      error.textContent=e.message;
+      if(staging){
+        try{
+          if((await api("")).revert?.messageID===msg.id)await api("/revert",null,"DELETE");
+          else error.textContent+=" Comprobá si el cambio ya figura en el chat antes de volver a enviar.";
+        }catch{error.textContent+=" Revisá el historial antes de volver a enviar.";}
+      }
+    }finally{
+      sending=false;input.readOnly=false;cancel.disabled=false;controls();
+      if(!editing)refresh();
+    }
+  });
+  const fit=()=>{
+    input.style.height="auto";input.style.height=input.scrollHeight+4+"px";
+    save.disabled=!input.value.trim()||input.value.trim()===original.trim();
+  };
+  input.oninput=fit;
+  input.onkeydown=e=>{
+    if(e.isComposing)return;
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();cancel.click();}
+    if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();save.click();}
+  };
+  editing={};
+  const buttons=el("div",null,"row");
+  buttons.append(cancel,save);
+  editor.append(input);
+  for(const file of msg.files||[])editor.append(el("div","▧ "+(file.name||file.mime)));
+  error.setAttribute("role","alert");
+  editor.append(el("small","El chat continuará desde este mensaje. Se guardará una copia del historial anterior. Editar el mensaje no deshace cambios en archivos."),error,buttons);
+  for(const child of article.children)child.hidden=true;
+  article.append(editor);fit();controls();input.focus();input.setSelectionRange(input.value.length,input.value.length);
+  editor.scrollIntoView({block:"nearest"});
 }
 function setDraft(text) {
   if(promptBox.value.trim() && !confirm("¿Reemplazar el borrador actual?"))return;
@@ -348,17 +450,18 @@ function resize(){
   controls();
 }
 function controls(){
+  $("older").disabled=!!editing||sending;
   $("stop").hidden=!running;
   $("steer").hidden=!running || !promptBox.value.trim();
-  $("send").disabled=!session||!projectReady||sending||(!promptBox.value.trim()&&!attached.length);
+  $("send").disabled=!session||!projectReady||sending||!!editing||(!promptBox.value.trim()&&!attached.length);
   $("send").hidden=running&&!promptBox.value.trim()&&!attached.length;
   $("send").textContent=running?"＋":"↑";
   $("send").title=running?"Agregar a la cola":"Enviar (Enter)";
-  $("permissions").disabled=running||sending||Object.keys(active).length>0;
-  $("mic").disabled=$("talk").disabled=sending;
+  $("permissions").disabled=running||sending||!!editing||Object.keys(active).length>0;
+  $("mic").disabled=$("talk").disabled=sending||!!editing;
 }
 async function submit(delivery="queue"){
-  if(sending||!session||!projectReady||(!promptBox.value.trim()&&!attached.length))return;
+  if(editing||sending||!session||!projectReady||(!promptBox.value.trim()&&!attached.length))return;
   sending=true;controls();notice();
   const text=promptBox.value, files=attached.slice();
   try {
@@ -436,7 +539,7 @@ $("send").onclick=()=>submit();
 $("steer").onclick=()=>submit("steer");
 $("stop").onclick=async()=>{try{await api("/interrupt",null,"POST");refresh();}catch(e){notice(e.message);}};
 window.insertVoice=(text,send)=>{
-  if(!session||!projectReady||sending||$("panel").open||(send&&(promptBox.value.trim()||running||attached.length)))return false;
+  if(!session||!projectReady||editing||sending||$("panel").open||(send&&(promptBox.value.trim()||running||attached.length)))return false;
   promptBox.value+=(promptBox.value?" ":"")+text;resize();promptBox.focus();
   if(send)submit();
   return true;
@@ -518,7 +621,7 @@ async function measure(){
   return result;
 }
 async function refresh(){
-  if(loading||stopped||!sid)return;
+  if(loading||stopped||editing||!sid)return;
   loading=true;
   try{
     if(!session){
@@ -546,6 +649,7 @@ async function refresh(){
         data=log.data.reverse();
       }
     }
+    if(editing)return;
     const end=data.at(-1);
     running=running||!!(end && end.type!=="idle" && !end.finish && ["user","assistant"].includes(end.type));
     const signature=data.length+":"+JSON.stringify(data.slice(-3));

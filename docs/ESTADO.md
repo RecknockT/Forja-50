@@ -1,5 +1,11 @@
 # Estado verificable de Forja 50
 
+## Desarrollo 0.5.4-dev
+
+El chat de Forja muestra el tiempo de respuesta y permite bifurcar una conversación desde una respuesta o editar un mensaje enviado. Al guardar la edición se conserva una copia del historial anterior. [Uso y atajos](PRIMEROS-PASOS.md).
+
+La prueba de integración `node tests/chat-history.cjs <ruta-a-opencode.exe>` usa Node, jsdom 26 y OpenCode 2.6.7 con un proveedor simulado en loopback. Comprueba tiempos, bifurcaciones, cancelación, reenvío con adjuntos, recuperación ante un fallo de envío y acceso al historial anterior.
+
 ## Desarrollo 0.5.3-dev
 
 Qwen4 sigue como modelo principal. OpenCode 2.6.7 y contexto automático de 96K o 128K. [Criterios y pruebas pendientes](REVISION-0.5.3.md). En 0.5.2-dev se agrupó la actividad del chat y se incorporaron lecturas de RAM y VRAM.

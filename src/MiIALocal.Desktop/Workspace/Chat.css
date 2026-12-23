@@ -86,6 +86,14 @@ article .actions{opacity:0;margin:0 -6px;height:24px;transition:opacity .12s}
 article.user .actions{position:absolute;right:0;top:100%}
 article:hover .actions,article:focus-within .actions{opacity:1}
 article .actions button{color:#bcb8be}
+.responseTime{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums;margin:4px 0}
+article.user .editMessage{width:min(100%,690px);margin-left:auto;border-radius:18px;background:#2f2e2f;padding:14px 16px;box-shadow:0 0 0 1px #5e5c61}
+.editMessage textarea{padding:0;line-height:1.55;min-height:3em;max-height:38vh;resize:vertical}
+.editMessage small{display:block;color:var(--sub);margin:10px 0}
+.editMessage .row{justify-content:flex-end}
+.editMessage button{border-radius:18px;padding:7px 15px;color:var(--fg)}
+.editMessage button:last-child{background:var(--fg);color:var(--bg)}
+@media(max-width:540px){article.assistant .actions{height:auto;flex-wrap:wrap}}
 p{margin:13px 0}
 details{color:#949195;font-size:14px}
 #messages .activity{font-size:var(--size);color:#979397;margin:14px 0}

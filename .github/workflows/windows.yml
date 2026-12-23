@@ -89,13 +89,12 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.3 · Contexto automático y requisitos de memoria
+            0.5.4 · Edición de mensajes, bifurcaciones y tiempos de respuesta
 
-            - Qwen4 sigue como modelo principal. El selector automático elige 96K o 128K según la VRAM libre. También podés fijar el contexto manualmente.
-            - En RTX 50, Basalt requiere 19 GiB de RAM y 13,5 GiB de VRAM libres para ambos contextos. Automático elige 128K desde 14.000 MiB de VRAM libre. Para usar la voz, fijá 96K.
-            - En RTX 3090, KVMem sm86 requiere 15.000 MiB de RAM libre. Qwen4 necesita 18.500 MiB de VRAM para 96K y 20.000 MiB para 128K.
-            - OpenCode se actualiza a 2.6.7. Pulsá Preparar IA para descargar el componente. Se conservan los modelos compatibles y el historial.
-            - Los mínimos de arranque son provisionales. Para consultas largas con imágenes en equipos de 32 GB recomendamos 96K.
+            - El chat de Forja muestra el tiempo de cada respuesta terminada, incluido el uso de herramientas.
+            - Bifurcar en chat nuevo conserva la conversación hasta la respuesta elegida y permite continuar sin repetir el pedido.
+            - Editar permite corregir y reenviar un mensaje con sus adjuntos en el mismo chat. La conversación anterior queda guardada como Antes de editar.
+            - Estas acciones conservan los archivos actuales del proyecto. Editar el historial no deshace los cambios en disco.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
