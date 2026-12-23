@@ -200,7 +200,12 @@ public partial class MainWindow : Window
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(image))!); using (var output = File.Create(image)) png.Save(output);
                 exiting = true; Close(); return;
             }
-            if (!closing) _ = CheckUpdatesAtStartupAsync();
+            if (!closing)
+            {
+                updateTimer.Tick += async (_, _) => await CheckForUpdatesInBackgroundAsync();
+                updateTimer.Start();
+                _ = CheckForUpdatesInBackgroundAsync();
+            }
             if (!closing && !busy && CanBrowse && provisioner.IsPrepared(settings))
                 await RunOperationAsync(OpenHistoryAsync);
         };
@@ -219,7 +224,7 @@ public partial class MainWindow : Window
         verificationTimer.Start();
         Closed += (_, _) => verificationTimer.Stop();
         memoryTimer.Tick += async (_, _) => await RefreshMemoryAsync(); memoryTimer.Start();
-        Closed += (_, _) => { memoryTimer.Stop(); memoryLifetime.Cancel(); memoryLifetime.Dispose(); };
+        Closed += (_, _) => { updateTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel(); memoryLifetime.Dispose(); };
         UpdateConfigurationSummary(); synchronizingProfile = false;
     }
     private async Task SmokeHistoryAsync(string report)
@@ -250,7 +255,16 @@ public partial class MainWindow : Window
             if (UpdateBadge.IsVisible) throw new InvalidOperationException("Aviso sin actualización.");
             var fixture = new AppUpdate("9.9.9-dev", AppUpdates.ReleasesUrl,
                 new("update", "Prueba", "https://example.invalid/test", new string('0', 64), "fixture.exe"));
-            ShowUpdateBadge(fixture, false);
+            if (updateTimer.Interval != TimeSpan.FromMinutes(30))
+                throw new InvalidOperationException("Intervalo de actualización incorrecto.");
+            var checks = 0;
+            Task<AppUpdate?> SimulateRelease(CancellationToken _) =>
+                Task.FromResult<AppUpdate?>(++checks == 1 ? null : fixture);
+            await CheckForUpdatesInBackgroundAsync(SimulateRelease);
+            if (UpdateBadge.IsVisible) throw new InvalidOperationException("Aviso prematuro.");
+            await CheckForUpdatesInBackgroundAsync(SimulateRelease);
+            await CheckForUpdatesInBackgroundAsync(SimulateRelease);
+            if (checks != 2) throw new InvalidOperationException("No se respetó el aviso pendiente.");
             UpdateLayout();
             if (!UpdateArrow.IsVisible || RestartArrow.IsVisible || !UpdateBadge.IsEnabled || UpdateBadge.ActualWidth < 25 ||
                 UpdateBadge.PointToScreen(new Point()).X < DeskIdentity.PointToScreen(new Point(DeskIdentity.ActualWidth, 0)).X)
@@ -1673,17 +1687,19 @@ public partial class MainWindow : Window
     private void Logs_Click(object sender, RoutedEventArgs e) => Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true, Arguments = '"' + paths.Logs + '"' });
     private static bool PortableInstall => File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"));
     private Task<AppUpdate?>? updateCheck;
+    private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromMinutes(30) };
     private bool installerReady;
     private string UpdatePath(AppUpdate update) => Path.Combine(paths.Root, "updates", update.Asset.FileName);
 
-    private async Task<AppUpdate?> QueryUpdatesAsync()
+    private async Task<AppUpdate?> QueryUpdatesAsync(Func<CancellationToken, Task<AppUpdate?>>? check = null)
     {
         if (updateCheck != null) return await updateCheck;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(memoryLifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            updateCheck = AppUpdates.CheckAsync(http, ReleaseProfile.Version, PortableInstall, timeout.Token);
+            updateCheck = check != null ? check(timeout.Token) :
+                AppUpdates.CheckAsync(http, ReleaseProfile.Version, PortableInstall, timeout.Token);
             var update = await updateCheck;
             var ready = update != null && !PortableInstall &&
                 await VerifiedDownloader.MatchesAsync(UpdatePath(update), update.Asset, timeout.Token);
@@ -1733,9 +1749,10 @@ public partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(UpdateBadge, label);
     }
 
-    private async Task CheckUpdatesAtStartupAsync()
+    private async Task CheckForUpdatesInBackgroundAsync(Func<CancellationToken, Task<AppUpdate?>>? check = null)
     {
-        try { await QueryUpdatesAsync(); }
+        if (closing || exiting || availableUpdate != null || updateCheck != null) return;
+        try { await QueryUpdatesAsync(check); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // An offline launch must still open the local history. Help supports manual retry.
