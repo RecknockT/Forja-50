@@ -80,6 +80,7 @@ public partial class MainWindow : Window
             if (state is RuntimeState.Stopped or RuntimeState.Error && PermissionChoice.SelectedIndex == (int)PermissionMode.Full)
                 PermissionChoice.SelectedIndex = (int)PermissionMode.Automatic;
             StatusLabel.Text = message;
+            if (state == RuntimeState.Loading && ModelStartup.IsVisible) StartupStage.Text = message;
             UpdateConfigurationSummary();
         });
         PermissionChoice.SelectedIndex = (int)settings.Permissions;
@@ -267,6 +268,21 @@ public partial class MainWindow : Window
                 !ChatNavigation.IsEnabled || !ChatGroups.IsEnabled || !ChatMemory.IsVisible ||
                 await runtime.History!.SelectedAsync(project, id, ct) != Chat.Source!.AbsoluteUri)
                 throw new InvalidOperationException("El inicio no conservó el chat en modo lectura.");
+            var originalPage = Chat.Source;
+            var stayedInChat = false;
+            await RunOperationAsync(token => StartFromHistoryAsync(async () =>
+            {
+                await Task.Yield();
+                stayedInChat = Chat.IsVisible && Chat.Source == originalPage && !WelcomePane.IsVisible &&
+                    !SettingsSidebar.IsVisible && ModelStartup.IsVisible && CancelStartup.IsVisible;
+                CancelStartup.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("El botón no canceló el inicio.");
+            }, project, id, token));
+            while (CurrentSession() != id && runtime.Browsing) await Task.Delay(100, ct);
+            if (!stayedInChat || !runtime.Browsing || ModelStartup.IsVisible || !StartButton.IsVisible ||
+                SettingsSidebar.IsVisible || !Chat.IsVisible || StatusPanel.IsVisible)
+                throw new InvalidOperationException("La cancelación no conservó la conversación.");
             if (UpdateBadge.IsVisible) throw new InvalidOperationException("Aviso sin actualización.");
             var fixture = new AppUpdate("9.9.9-dev", AppUpdates.ReleasesUrl,
                 new("update", "Prueba", "https://example.invalid/test", new string('0', 64), "fixture.exe"));
@@ -1560,13 +1576,16 @@ public partial class MainWindow : Window
 
     private async void BrowseChats_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(OpenHistoryAsync);
 
-    private async Task OpenHistoryAsync(CancellationToken ct)
+    private Task OpenHistoryAsync(CancellationToken ct) => OpenHistoryAsync(ct, settings.LastProject, null);
+
+    private async Task OpenHistoryAsync(CancellationToken ct, string project, string? selected)
     {
         if (!CanBrowse) return;
         StatusLabel.Text = "Abriendo chats sin iniciar la IA…";
         try
         {
-            var url = await runtime.BrowseAsync(settings.LastProject, ct);
+            var url = await runtime.BrowseAsync(project, ct);
+            if (selected != null) url = await runtime.History!.SelectedAsync(project, selected, ct);
             await OpenChatAsync(url);
         }
         catch
@@ -1612,15 +1631,36 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("La carpeta del chat no está disponible. Podés seguir leyendo el historial.");
             project = chat.Directory;
         }
+        Task<string> StartModel() => runtime.StartAsync(settings, gpu, project, ct, (PermissionMode)PermissionChoice.SelectedIndex, selected);
         if (runtime.Browsing)
-        {
-            SetChatVisible(false);
-            WelcomePane.Visibility = Visibility.Visible;
-            await runtime.StopAsync();
-        }
-        var url = await runtime.StartAsync(settings, gpu, project, ct, (PermissionMode)PermissionChoice.SelectedIndex, selected);
-        await OpenChatAsync(url);
+            await StartFromHistoryAsync(StartModel, project, selected, ct);
+        else
+            await OpenChatAsync(await StartModel());
     });
+
+    private async Task StartFromHistoryAsync(Func<Task<string>> startModel, string project, string? selected, CancellationToken ct)
+    {
+        // Keep the read-only document on screen while the local agent changes.
+        StatusPanel.Visibility = Visibility.Collapsed;
+        StartupStage.Text = "Iniciando la IA…";
+        ModelStartup.Visibility = Visibility.Visible;
+        CancelStartup.IsEnabled = true;
+        try
+        {
+            await runtime.StopAsync();
+            await OpenChatAsync(await startModel());
+        }
+        catch (Exception ex) when (!closing)
+        {
+            CancelStartup.IsEnabled = false;
+            StartupStage.Text = "Volviendo al historial…";
+            if (runtime.State == RuntimeState.Ready) await runtime.StopAsync();
+            await OpenHistoryAsync(memoryLifetime.Token, project, selected);
+            if (ex is OperationCanceledException && ct.IsCancellationRequested) return;
+            throw;
+        }
+        finally { ModelStartup.Visibility = Visibility.Collapsed; }
+    }
     private async Task OpenChatAsync(string url)
     {
         try
@@ -1696,6 +1736,11 @@ public partial class MainWindow : Window
     });
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
+        if (ModelStartup.IsVisible)
+        {
+            CancelStartup.IsEnabled = false;
+            StartupStage.Text = "Cancelando el inicio…";
+        }
         if (preparing || visualPane.IsPreparing) { preparationPaused = true; StatusLabel.Text = "Pausando y guardando el progreso..."; }
         operation?.Cancel();
     }

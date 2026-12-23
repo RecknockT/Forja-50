@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.13-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.14-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -308,6 +308,13 @@
         </DockPanel>
         <StackPanel x:Name="WelcomeHeading"><TextBlock x:Name="WorkspaceTitle" Text="Programación" FontSize="18" FontWeight="SemiBold"/><TextBlock x:Name="WorkspaceDescription" Text="Chat, archivos y herramientas locales" Foreground="#ABADB5" Margin="0,4,0,0"/></StackPanel></Grid></DockPanel>
       <Border x:Name="StatusPanel" Grid.Row="1" Background="#252425" CornerRadius="12" Padding="16,12" Margin="0,0,0,22" BorderBrush="#363436" BorderThickness="1"><StackPanel><TextBlock x:Name="StatusLabel" Text="Revisando el equipo..." FontWeight="SemiBold"/><TextBlock x:Name="DetailLabel" Foreground="#ABADB5" FontSize="12" Margin="0,5,0,0"/><ProgressBar x:Name="Progress" Height="4" Margin="0,12,0,0" Visibility="Collapsed" Foreground="#087F70"/></StackPanel></Border>
+      <Grid x:Name="ModelStartup" Grid.Row="1" Visibility="Collapsed" Margin="16,4,16,8">
+        <DockPanel Margin="0,0,0,8">
+          <Button x:Name="CancelStartup" DockPanel.Dock="Right" Content="Cancelar" Click="Cancel_Click" Padding="12,4"/>
+          <TextBlock x:Name="StartupStage" VerticalAlignment="Center" Foreground="#C9C6CF" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <ProgressBar Height="2" VerticalAlignment="Bottom" IsIndeterminate="True" Foreground="#78DCC0" Background="#343235"/>
+      </Grid>
       <Grid Grid.Row="2">
         <Border x:Name="WelcomePane" Background="Transparent" Padding="0">
           <ScrollViewer x:Name="PreferenceScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
