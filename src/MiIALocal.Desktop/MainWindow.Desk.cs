@@ -45,11 +45,7 @@ public partial class MainWindow
                 CaptionHeight = 31, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(9), UseAeroCaptionButtons = false
             });
-        if (visible)
-        {
-            DeskIdentity.Text = Environment.UserName;
-            DeskIdentity.ToolTip = "Perfil local";
-        }
+        if (visible) ApplyProfile(LocalProfile.Load(paths));
         UpdateVisits();
     }
 

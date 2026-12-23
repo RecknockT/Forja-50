@@ -270,7 +270,8 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("La descarga debe esperar al segundo clic.");
             ShowUpdateBadge(null, false);
             if (UpdateBadge.IsVisible || installerReady) throw new InvalidOperationException("El aviso no se ocultó.");
-            AppPaths.AtomicWrite(report, "PASS historial sin IA, selección, reapertura y estados del aviso de actualización");
+            await SmokeProfileAsync();
+            AppPaths.AtomicWrite(report, "PASS historial sin IA, selección, reapertura, aviso de actualización y perfil local");
         }
         catch (Exception e) { AppPaths.AtomicWrite(report, "FAIL " + e.Message + " " + StatusLabel.Text); }
         finally { await runtime.DisposeAsync(); Chat.Dispose(); exiting = true; Close(); }

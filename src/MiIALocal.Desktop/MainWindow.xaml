@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.10-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.11-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -206,7 +206,7 @@
       <Button Content="Archivo" Click="DeskMenu" Tag="file"/>
       <Button Content="Editar" Click="DeskMenu" Tag="edit"/>
       <Button Content="Ver" Click="DeskMenu" Tag="view"/>
-      <Button Content="Ayuda" Click="DeskMenu" Tag="help"/>
+      <Button x:Name="HelpButton" Content="Ayuda" Click="DeskMenu" Tag="help"/>
     </DockPanel>
     <Border x:Name="ChatSidebar" Background="#201C23" Visibility="Collapsed" Padding="4,0,2,0" Margin="0,37,0,0">
       <Border.Resources>
@@ -236,10 +236,11 @@
           <Button DockPanel.Dock="Right" Click="DeskMenu" Tag="app" Content="···" ToolTip="Opciones de la IA"/>
           <Grid HorizontalAlignment="Left">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button Click="DeskAction" Tag="prefs" ToolTip="Preferencias del chat">
-              <DockPanel><Border Width="19" Height="19" CornerRadius="10" Background="#27865A" Margin="0,0,9,0">
-                <TextBlock Text="F" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White"/>
-              </Border><TextBlock x:Name="DeskIdentity" VerticalAlignment="Center" FontSize="13" Foreground="#BAB4BD" Text="Local" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="122"/></DockPanel>
+            <Button x:Name="ProfileButton" Click="ProfileMenu_Click" AutomationProperties.Name="Menú de perfil" MinHeight="38">
+              <DockPanel>
+                <ContentControl x:Name="DeskAvatar" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBlock x:Name="DeskIdentity" VerticalAlignment="Center" FontSize="13" Foreground="#E4DFE6" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="122"/>
+              </DockPanel>
             </Button>
             <Button x:Name="UpdateBadge" Grid.Column="1" Click="Update_Click" Visibility="Collapsed"
                     MinWidth="32" Padding="3,2" HorizontalContentAlignment="Center" ToolTipService.ShowOnDisabled="True"
