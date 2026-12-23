@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.17 · Avance de la carga de la IA
+            0.5.18 · Verificación inteligente del modelo
 
-            - Al iniciar la IA, Forja muestra tres pasos. Primero verifica los archivos, después carga el modelo en la GPU y por último conecta el chat.
-            - Durante la verificación podés ver cuántos GiB se leyeron. Al cargar Qwen4, aparece el porcentaje cuando Basalt lo informa.
-            - El panel conserva el botón Cancelar y omite los tiempos y las estimaciones.
+            - El primer inicio de la IA tras actualizar incluye una verificación completa. Los siguientes arranques reutilizan el resultado si coinciden los datos del archivo, las muestras y la huella esperada.
+            - Si Forja detecta cambios o no puede confirmar la identidad del archivo, vuelve a verificar todo el contenido.
+            - La comprobación rápida puede pasar por alto daños fuera de las muestras. Para revisar el archivo completo con SHA-256, elegí Configuración → Archivos del modelo → Verificar integridad del modelo.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

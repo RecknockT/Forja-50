@@ -479,6 +479,28 @@ public partial class MainWindow : Window
                     ModeChoice.SelectedIndex = 3;
                     if (settings.UseUncensored || ReleaseProfile.ModelFor(settings) != BasaltProfile.Model)
                         throw new InvalidDataException("No se pudo volver a Qwen4.");
+                    if (name.EndsWith("5080"))
+                    {
+                        var previous = settings.ImportedBasaltModel;
+                        settings.ImportedBasaltModel = Path.Combine(paths.Root, $"incomplete-{Guid.NewGuid():N}.basalt");
+                        try
+                        {
+                            File.WriteAllBytes(settings.ImportedBasaltModel, [1, 2, 3]);
+                            PreferencesSection.SelectedIndex = 3;
+                            RefreshControls();
+                            if (!VerifyModelButton.IsVisible || !VerifyModelButton.IsEnabled)
+                                throw new InvalidDataException("Falta la verificación manual en Archivos del modelo.");
+                            VerifyModelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                            if (!StatusLabel.Text.Contains("no coincide") || !File.Exists(settings.ImportedBasaltModel))
+                                throw new InvalidDataException("La verificación manual debe avisar sin borrar el archivo.");
+                        }
+                        finally
+                        {
+                            settings.ImportedBasaltModel = previous;
+                            PreferencesSection.SelectedIndex = 0;
+                            RefreshControls();
+                        }
+                    }
                     if (VoiceChoice.IsEnabled || VoiceChoice.SelectedItem is not ReplyVoice { Id: "none" }
                         || VoiceChatButton.IsEnabled || DictateButton.IsEnabled || PreviewVoice.IsEnabled || TestMicrophone.IsEnabled || ReadReplies.IsEnabled)
                         throw new InvalidDataException("La voz debe estar bloqueada en 128K.");
@@ -659,6 +681,7 @@ public partial class MainWindow : Window
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
         UpdateButton.IsEnabled = UpdateBadge.IsEnabled = available;
         ModelFolderButton.IsEnabled = ImportButton.IsEnabled = ContextChoice.IsEnabled;
+        VerifyModelButton.IsEnabled = available && settings.Mode == AppMode.Programming && File.Exists(paths.ActiveModelPath(settings));
         ImportButton.IsEnabled &= settings.EngineMode != EngineMode.Qwen4;
         CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelButton.Content = preparing || visualPane.IsPreparing ? "Pausar" : "Cancelar";
@@ -1554,6 +1577,42 @@ public partial class MainWindow : Window
         }
         paths.SaveSettings(settings); ModelLocation.Text = settings.ModelDirectory; RefreshControls();
     }
+    private async void VerifyModel_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
+    {
+        var files = new List<(string Path, DownloadAsset Asset)>
+        {
+            (paths.ActiveModelPath(settings), ReleaseProfile.ModelFor(settings))
+        };
+        if (settings.EngineMode == EngineMode.Qwen4)
+            files.Add((QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings));
+        if (settings.EngineMode == EngineMode.Inkling)
+            files.Add((paths.InklingDraftPath(settings), InklingProfile.Draft));
+        StatusPanel.Visibility = Visibility.Visible;
+        try
+        {
+            foreach (var (path, asset) in files)
+            {
+                StatusLabel.Text = $"Verificando {asset.Name}…";
+                DetailLabel.Text = "Comprobación completa con SHA-256";
+                Progress.IsIndeterminate = true;
+                if (!await ModelIntegrity.VerifyAsync(paths, path, asset, ct, force: true, progress: (done, total) =>
+                    Dispatcher.Invoke(() =>
+                    {
+                        Progress.IsIndeterminate = false;
+                        Progress.Value = total > 0 ? 100d * done / total : 0;
+                        DetailLabel.Text = $"{done / 1073741824d:N1} de {total / 1073741824d:N1} GiB · {Progress.Value:0} %";
+                    })))
+                    throw new InvalidDataException($"Falta {asset.Name} o su contenido no coincide. Usá Preparar IA para repararlo.");
+            }
+            StatusLabel.Text = "Integridad del modelo verificada.";
+            DetailLabel.Text = "La huella SHA-256 coincide con la esperada.";
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            StatusLabel.Text = "Verificación cancelada.";
+            DetailLabel.Text = "Los archivos del modelo se conservaron.";
+        }
+    });
     private async void Import_Click(object sender, RoutedEventArgs e)
     {
         var inkling = settings.EngineMode == EngineMode.Inkling;
@@ -1563,7 +1622,7 @@ public partial class MainWindow : Window
         await RunOperationAsync(async ct =>
         {
             StatusLabel.Text = "Verificando el modelo elegido...";
-            if (!await VerifiedDownloader.MatchesAsync(dialog.FileName, asset, ct)) throw new InvalidDataException("Ese archivo no coincide con el modelo de esta versión.");
+            if (!await ModelIntegrity.VerifyAsync(paths, dialog.FileName, asset, ct, force: true)) throw new InvalidDataException("Ese archivo no coincide con el modelo de esta versión.");
             if (settings.EngineMode == EngineMode.Basalt && settings.UseUncensored) settings.ImportedUncensoredModel = dialog.FileName;
             else if (settings.EngineMode == EngineMode.Basalt) settings.ImportedBasaltModel = dialog.FileName;
             else if (inkling) settings.ImportedInklingModel = dialog.FileName;

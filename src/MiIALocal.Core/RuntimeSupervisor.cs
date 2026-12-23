@@ -144,13 +144,13 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 ModelPort = FreePort();
                 modelKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
                 if (model is not null) { await model.DisposeAsync(); model = null; }
-                if (!await VerifiedDownloader.MatchesAsync(modelPath, modelAsset, ct, (done, total) =>
+                if (!await ModelIntegrity.VerifyAsync(paths, modelPath, modelAsset, ct, progress: (done, total) =>
                     loadProgress = new(1, $"Verificando {shortName}", $"{done / 1073741824d:N1} de {total / 1073741824d:N1} GiB leídos del disco",
                         total > 0 ? 100d * done / total : null)))
                     throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
-                if (qwen4 && !basalt && !await VerifiedDownloader.MatchesAsync(QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
+                if (qwen4 && !basalt && !await ModelIntegrity.VerifyAsync(paths, QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
                     throw new InvalidDataException("Los embeddings de Qwen4 no coinciden con esta versión.");
-                if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
+                if (inkling && !await ModelIntegrity.VerifyAsync(paths, draftPath, InklingProfile.Draft, ct))
                     throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
                 if (GpuProfiles.StartRamProblem(settings.EngineMode, context, HardwareDetector.RamSample().Free) is { } ramProblem)

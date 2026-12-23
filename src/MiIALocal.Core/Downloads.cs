@@ -26,6 +26,11 @@ public sealed class VerifiedDownloader(HttpClient client, DownloadOptions? optio
         if (!File.Exists(file) || (asset.Bytes is long size && new FileInfo(file).Length != size)) return false;
         await using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await MatchesAsync(input, asset, ct, progress);
+    }
+    internal static async Task<bool> MatchesAsync(FileStream input, DownloadAsset asset, CancellationToken ct,
+        Action<long, long>? progress)
+    {
         if (progress != null)
         {
             var total = input.Length;
@@ -365,7 +370,7 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         var modelAsset = ReleaseProfile.ModelFor(settings);
         if (!string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)))
         {
-            if (!await VerifiedDownloader.MatchesAsync(paths.ActiveModelPath(settings), modelAsset, ct)) throw new InvalidDataException("El archivo elegido no es el modelo de esta versión o está incompleto.");
+            if (!await ModelIntegrity.VerifyAsync(paths, paths.ActiveModelPath(settings), modelAsset, ct, force: true)) throw new InvalidDataException("El archivo elegido no es el modelo de esta versión o está incompleto.");
         }
         else await downloader.DownloadAsync(modelAsset, paths.ActiveModelPath(settings), progress, ct);
         if (settings.EngineMode == EngineMode.Inkling)

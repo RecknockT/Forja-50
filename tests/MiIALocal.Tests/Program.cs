@@ -140,6 +140,40 @@ void Assert(bool condition, string message) { if (!condition) throw new Exceptio
 async Task Throws<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Se esperaba " + typeof(T).Name); }
 DownloadAsset Asset(byte[] bytes) => new("test", "Prueba", "https://example.invalid/model", Convert.ToHexStringLower(SHA256.HashData(bytes)), "model.bin", bytes.Length);
 
+await Test("Verificación inteligente del modelo, invalidación y revisión manual", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "model-integrity"));
+    Directory.CreateDirectory(paths.Root);
+    var file = Path.Combine(paths.Root, "test.bin");
+    byte[] data = [1, 2, 3, 4];
+    var asset = Asset(data);
+    await File.WriteAllBytesAsync(file, data);
+    var reads = 0;
+    Task<bool> Verify(bool force = false) => ModelIntegrity.VerifyAsync(paths, file, asset, default, force, (_, _) => reads++);
+    Assert(await Verify() && reads == 1, "Falta verificación inicial.");
+    if (OperatingSystem.IsWindows())
+    {
+        Assert(await Verify() && reads == 1, "Se volvió a leer el modelo intacto.");
+        Assert(await Verify(true) && reads == 2, "La revisión manual usó la caché.");
+        var entry = Directory.GetFiles(Path.Combine(paths.Root, "preferences", "integrity")).Single();
+        File.WriteAllText(entry, "{");
+        Assert(await Verify() && reads == 3, "No se recuperó de la caché dañada.");
+    }
+    var original = File.GetLastWriteTimeUtc(file);
+    File.Move(file, file + ".old");
+    await File.WriteAllBytesAsync(file, [4, 3, 2, 1]);
+    File.SetLastWriteTimeUtc(file, original);
+    Assert(!await Verify(), "Se aceptó un reemplazo del mismo tamaño y fecha.");
+    await File.WriteAllBytesAsync(file, data);
+    Assert(await Verify(), "No se aceptó el modelo reparado.");
+    Assert(!await ModelIntegrity.VerifyAsync(paths, file, Asset([1,2,3,5]), default), "Se ignoró un cambio de huella.");
+    await File.WriteAllBytesAsync(file, [1, 2, 3, 5]);
+    Assert(!await Verify(), "Se aceptó un cambio de contenido.");
+    await File.WriteAllBytesAsync(file, [1]);
+    Assert(!await Verify(), "Se aceptó un archivo truncado.");
+    await Throws<OperationCanceledException>(() => ModelIntegrity.VerifyAsync(paths, file, asset, new CancellationToken(true)));
+});
+
 await Test("Avance de verificación y carga de Basalt", async () =>
 {
     var data = new byte[1048579];
