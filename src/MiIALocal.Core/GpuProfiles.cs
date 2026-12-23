@@ -101,10 +101,13 @@ public static class GpuProfiles
     }
 
     public const int MinimumStartRamMiB = 15000;
+    public static int MinimumRamMiB(EngineMode engine, int context) =>
+        engine != EngineMode.Basalt ? MinimumStartRamMiB
+            : BasaltProfile.Expanded(context) ? BasaltProfile.LargeRamMiB : BasaltProfile.MinimumRamMiB;
+
     public static string? StartRamProblem(EngineMode engine, int context, long availableMiB)
     {
-        var required = engine != EngineMode.Basalt ? MinimumStartRamMiB
-            : BasaltProfile.Expanded(context) ? BasaltProfile.LargeRamMiB : BasaltProfile.MinimumRamMiB;
+        var required = MinimumRamMiB(engine, context);
         return availableMiB < required
             ? $"Para iniciar se requieren {required:N0} MiB de RAM libres. Hay {availableMiB:N0} MiB disponibles."
             : null;

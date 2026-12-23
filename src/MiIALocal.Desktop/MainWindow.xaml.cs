@@ -242,6 +242,7 @@ public partial class MainWindow : Window
                    await Chat.CoreWebView2.ExecuteScriptAsync("document.getElementById('composer')?.hidden && document.getElementById('progress')?.textContent.includes('IA apagada')") != "true")
                 await Task.Delay(150, ct);
             if (runtime.ModelReady || !runtime.Browsing || !StartButton.IsVisible || StopButton.IsVisible ||
+                !ChatNavigation.IsEnabled || !ChatGroups.IsEnabled || !ChatMemory.IsVisible ||
                 await runtime.History!.SelectedAsync(project, id, ct) != Chat.Source!.AbsoluteUri)
                 throw new InvalidOperationException("El inicio no conservó el chat en modo lectura.");
             AppPaths.AtomicWrite(report, "PASS historial sin IA, selección y reapertura");
@@ -443,6 +444,7 @@ public partial class MainWindow : Window
         {
             var sample = await HardwareDetector.ReadMemoryAsync(gpu.Index, memoryLifetime.Token);
             if (closing) return;
+            memoryUnavailable = false;
             VramUsage.Text = $"En uso: {sample.UsedMiB / 1024d:0.0} GiB · Libre: {sample.FreeMiB / 1024d:0.0} GiB";
             VramBar.Value = sample.UsedPercent; VramBar.Visibility = Visibility.Visible;
             VramTotal.Text = $"Total: {sample.TotalMiB / 1024d:0.0} GiB · incluye todas las aplicaciones";
@@ -468,8 +470,16 @@ public partial class MainWindow : Window
             RefreshControls();
         }
         catch (OperationCanceledException) when (closing || memoryLifetime.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException)
-        { if (!closing) { if (hardware != null) hardware = hardware with { AvailableRamMiB = 0 }; RefreshControls(); ContextAvailability.Text = "Esperando medición de memoria…"; VramUsage.Text = "Medición de VRAM no disponible"; VramBar.Visibility = Visibility.Collapsed; VramTotal.Text = "Se volverá a intentar automáticamente."; } }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException)
+        {
+            if (closing) return;
+            memoryUnavailable = true;
+            RefreshControls();
+            ContextAvailability.Text = "Esperando medición de memoria…";
+            VramUsage.Text = "Medición de VRAM no disponible";
+            VramBar.Visibility = Visibility.Collapsed;
+            VramTotal.Text = "Se volverá a intentar automáticamente.";
+        }
         finally { readingMemory = false; }
     }
     private async void GromiShare_Click(object sender, RoutedEventArgs e)
@@ -498,7 +508,7 @@ public partial class MainWindow : Window
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
         var available = !busy && !closing;
         var memoryProblem = compatible && settings.Mode == AppMode.Programming && runtime.State != RuntimeState.Ready
-            ? GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware!) : null;
+            ? memoryUnavailable ? "Esperando medición de VRAM…" : GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware!) : null;
         if (compatible && settings.Mode == AppMode.Programming && runtime.State is RuntimeState.Stopped or RuntimeState.Error)
         {
             var options = ContextOptions.Where(tokens => GpuProfiles.MemoryProblem(settings.EngineMode, tokens, hardware!) == null);
@@ -511,9 +521,10 @@ public partial class MainWindow : Window
         if (!preparing) UpdatePreparationSection(prepared && settings.LicenseAccepted);
         StartButton.IsEnabled = available && compatible && memoryProblem == null && prepared
             && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted);
-        StartButton.ToolTip = !compatible ? "No se detectó un equipo compatible." : !prepared ? "Prepará los modelos y herramientas de programación."
+        var prerequisite = !compatible ? "No se detectó un equipo compatible." : !prepared ? "Prepará los modelos y herramientas de programación."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
-            : memoryProblem;
+            : null;
+        StartButton.ToolTip = prerequisite ?? memoryProblem;
         GromiShare.Visibility = runtime.State == RuntimeState.Ready ? Visibility.Visible : Visibility.Collapsed;
         GromiShare.IsChecked = runtime.SharingWithGromi;
         GromiShare.IsEnabled = available;
@@ -524,7 +535,7 @@ public partial class MainWindow : Window
             || (settings.EngineMode == EngineMode.Qwen4 && VerifiedDownloader.HasPartial(QwenPlannerProfile.Embeddings,
                 QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings)));
         PrepareButton.Content = preparationPaused || hasModelPartial ? "Reanudar preparación" : "Preparar IA";
-        ChatNavigation.IsEnabled = ChatGroups.IsEnabled = available && runtime.State == RuntimeState.Ready;
+        ChatNavigation.IsEnabled = ChatGroups.IsEnabled = available && (runtime.State == RuntimeState.Ready || runtime.Browsing);
         if (!runtime.ProcessesHealthy && !busy && ChatSidebar.Visibility != Visibility.Visible && recentChats.Length > 0)
         {
             recentChats = [];
@@ -575,6 +586,7 @@ public partial class MainWindow : Window
         StartButton.Visibility = (ChatHeading.Visibility == Visibility.Visible && !runtime.Browsing) || (visual && visualPane.IsReady)
             ? Visibility.Collapsed : Visibility.Visible;
         StorageButton.IsEnabled = available && bothStopped;
+        UpdateChatMemory(prerequisite, memoryProblem);
     }
     private async Task SmokeVisualModesAsync(string report)
     {
@@ -605,6 +617,30 @@ public partial class MainWindow : Window
             }
             CheckTitleButton(StartButton);
             SetChatLayout(true);
+            ChatHost.Visibility = Visibility.Visible;
+            var originalHardware = hardware;
+            var minimum = GpuProfiles.MinimumFreeMiB(settings, hardware.SelectedGpu!);
+            var requiredRam = GpuProfiles.MinimumRamMiB(settings.EngineMode, settings.ContextTokens);
+            void CheckMemory(long free, long ram, string vramText, string ramText)
+            {
+                hardware = originalHardware with
+                {
+                    Gpus = [originalHardware.SelectedGpu! with { FreeMiB = free }],
+                    AvailableRamMiB = ram
+                };
+                UpdateChatMemory(null, GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware));
+                UpdateLayout();
+                if (!ChatMemory.IsVisible || !ChatMemoryDetail.Text.Contains(ramText) || !ChatVram.Text.Contains(vramText) ||
+                    (ChatVram.Foreground == Brushes.Orange) != (free < minimum) ||
+                    (ChatMemoryDetail.Foreground == Brushes.Orange) != (ram < requiredRam) ||
+                    !ChatVram.Text.Contains(free.ToString("N0")) || ChatMemory.ActualWidth <= 0)
+                    throw new InvalidDataException("Indicador del chat incorrecto: " + ChatMemoryDetail.Text);
+            }
+            CheckMemory(minimum - 80, requiredRam, "faltan 80 MiB para iniciar", "RAM ·");
+            CheckMemory(minimum, requiredRam - 1003, "VRAM ·", $"faltan {1003:N0} MiB para iniciar");
+            CheckMemory(minimum - 50, requiredRam - 1, "faltan 50 MiB para iniciar", "falta 1 MiB para iniciar");
+            CheckMemory(minimum, requiredRam, "VRAM ·", "Mínimo para iniciar");
+            hardware = originalHardware;
             StopButton.IsEnabled = true;
             StopButton.Visibility = Visibility.Visible;
             CheckTitleButton(StopButton);

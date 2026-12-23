@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.8-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.9-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -194,6 +194,12 @@
       <Button x:Name="StartButton" DockPanel.Dock="Right" Content="Iniciar IA" Click="Start_Click"
               ToolTipService.ShowOnDisabled="True" IsEnabled="False" Height="28" MinWidth="98" Margin="6,0"
               Padding="12,2" FontWeight="SemiBold" Background="#303135" Foreground="White"/>
+      <StackPanel x:Name="ChatMemory" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center"
+                  Margin="4,0,9,0" MaxWidth="345" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+        <TextBlock x:Name="ChatVram" FontWeight="SemiBold" FontSize="12" TextAlignment="Right" TextWrapping="NoWrap"/>
+        <TextBlock x:Name="ChatMemoryDetail" FontSize="12" TextAlignment="Right"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
       <Button x:Name="ToggleSidebar" Click="ToggleSidebar_Click" FontFamily="Segoe MDL2 Assets" Content="&#xE8A1;" ToolTip="Mostrar u ocultar barra lateral (Ctrl+B)" AutomationProperties.Name="Alternar barra lateral"/>
       <Button x:Name="DeskBack" Click="DeskAction" Tag="back" FontFamily="Segoe MDL2 Assets" Content="&#xE76B;" ToolTip="Atrás"/>
       <Button x:Name="DeskForward" Click="DeskAction" Tag="forward" FontFamily="Segoe MDL2 Assets" Content="&#xE76C;" ToolTip="Adelante"/>

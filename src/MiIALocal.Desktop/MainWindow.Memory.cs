@@ -9,6 +9,57 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
+    private bool memoryUnavailable;
+
+    private void UpdateChatMemory(string? prerequisite, string? memoryProblem)
+    {
+        ChatMemory.Visibility = ChatHost.Visibility;
+        if (ChatMemory.Visibility != Visibility.Visible) return;
+        var reason = prerequisite ?? memoryProblem;
+        ChatMemoryDetail.Foreground = Brushes.LightGray;
+        if (memoryUnavailable || hardware?.SelectedGpu is not { } gpu)
+        {
+            ChatVram.Text = "VRAM sin medición";
+            ChatVram.Foreground = Brushes.LightGray;
+            ChatMemoryDetail.Text = memoryUnavailable ? "Reintentando automáticamente…" : reason;
+            ChatMemory.ToolTip = ChatMemoryDetail.Text;
+            return;
+        }
+
+        var minimum = GpuProfiles.MinimumFreeMiB(settings, gpu);
+        var ramMinimum = GpuProfiles.MinimumRamMiB(settings.EngineMode, settings.ContextTokens);
+        var ram = hardware.AvailableRamMiB;
+        var loaded = runtime.ModelReady;
+        var vramShort = !loaded && gpu.FreeMiB < minimum;
+        var ramShort = !loaded && ram < ramMinimum;
+        static string Shortage(string name, long free, long required)
+        {
+            var missing = required - free;
+            var verb = missing == 1 ? "falta" : "faltan";
+            return $"{name} · {free:N0} MiB libres · {verb} {missing:N0} MiB para iniciar";
+        }
+        ChatVram.Text = vramShort ? Shortage("VRAM", gpu.FreeMiB, minimum)
+            : $"VRAM · {gpu.FreeMiB:N0} MiB libres · {settings.ContextTokens / 1024}K";
+        ChatVram.Foreground = vramShort ? Brushes.Orange : Brushes.Aquamarine;
+        var detail = $"Mínimo para iniciar · {minimum:N0} MiB";
+        if (loaded) detail = $"IA activa · {gpu.TotalMiB:N0} MiB totales";
+        else if (ramShort)
+        {
+            detail = Shortage("RAM", ram, ramMinimum);
+            ChatMemoryDetail.Foreground = Brushes.Orange;
+        }
+        else if (vramShort)
+        {
+            detail = $"RAM · {ram:N0} MiB libres · {settings.ContextTokens / 1024}K";
+            ChatMemoryDetail.Foreground = Brushes.Aquamarine;
+        }
+        else if (reason != null) detail = reason;
+        ChatMemoryDetail.Text = detail;
+        ChatMemory.ToolTip = $"{gpu.Name} · {settings.ContextTokens / 1024}K\nVRAM · {gpu.FreeMiB:N0} de {gpu.TotalMiB:N0} MiB libres\nRAM · {ram:N0} MiB libres" +
+            (loaded ? "" : $"\nPara iniciar · {minimum:N0} MiB de VRAM y {ramMinimum:N0} MiB de RAM" +
+                (reason == null ? "" : "\n" + reason));
+    }
+
     private async void MemoryTest_Click(object sender, RoutedEventArgs e)
     {
         if (!MemoryTest.IsEnabled || busy || closing) return;

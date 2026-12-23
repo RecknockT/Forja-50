@@ -1,5 +1,9 @@
 # Estado verificable de Forja 50
 
+## Desarrollo 0.5.9-dev
+
+El chat muestra la VRAM libre junto a los controles de la IA. Cada memoria con capacidad libre insuficiente se resalta en naranja con los MiB que faltan para iniciar. La barra lateral permite cambiar de conversación con la IA apagada.
+
 ## Desarrollo 0.5.8-dev
 
 Con Programación preparada y la interfaz de Forja activa, la aplicación abre el historial con OpenCode local y la IA apagada. Iniciar IA retoma el chat seleccionado. Al detener el motor en el chat se vuelve a la lectura.

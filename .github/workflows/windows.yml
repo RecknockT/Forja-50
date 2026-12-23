@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.8 · Historial sin iniciar la IA y velocidad de respuesta
+            0.5.9 · Indicador de memoria en el chat
 
-            - Con Programación preparada, el chat de Forja abre el historial local sin cargar el modelo. Podés consultar tus conversaciones y sus versiones anteriores.
-            - Iniciar IA retoma el chat seleccionado. Detener IA desde el chat vuelve al modo de lectura.
-            - Junto al tiempo de cada respuesta aparece la velocidad en tokens/s cuando hay datos suficientes. Incluye la salida y el razonamiento de la generación final.
+            - La barra superior del chat muestra la VRAM libre y actualiza la medición cada cuatro segundos.
+            - Si falta RAM o VRAM para iniciar la IA, solo se resalta en naranja la memoria insuficiente y se indica cuántos MiB faltan.
+            - Se corrigió la navegación entre conversaciones con la IA apagada.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
