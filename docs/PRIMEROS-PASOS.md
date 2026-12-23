@@ -112,7 +112,9 @@ En una RTX 5080 con video en el navegador, la prueba de 128K procesó 126.291 to
 
 Si usabas Qwen 27B con NInfer nativo, la aplicación pasa al perfil recomendado de Qwen4 y vuelve a pedirte que revises su licencia. Los archivos anteriores se conservan y podés administrar su espacio desde Forja.
 
-Si hay una descarga en curso, pulsá **Cancelar** o **Pausar** y esperá a que se detenga. Pulsá **Buscar actualizaciones**. Si hay una versión nueva, guardá tu trabajo y elegí **Actualizar y reiniciar**. Forja muestra el progreso de descarga, verifica el paquete con SHA-256 y detiene la IA. Se cierra unos instantes mientras actualiza en la misma carpeta y se vuelve a abrir automáticamente. Se conservan tus modelos, chats, ajustes y la elección del acceso directo. La instalación inicial sigue permitiendo elegir la carpeta.
+Al arrancar, Forja consulta las versiones públicas en GitHub en segundo plano. La consulta funciona sin iniciar sesión y sin enviar tus chats. Si no hay conexión, podés seguir usando la aplicación y volver a consultar desde **Ayuda → Buscar actualizaciones**.
+
+Cuando haya una versión compatible más reciente, aparecerá una flecha verde junto a tu nombre en el chat. Pulsala para descargar. El indicador muestra el progreso y la verificación con SHA-256. Cuando aparezca **Reiniciar** en azul, guardá tu trabajo y pulsalo para instalar. Forja vuelve a verificar el archivo, detiene la IA, actualiza en la misma carpeta y se abre automáticamente. Se conservan los modelos, chats, ajustes y la elección del acceso directo. La edición portable descarga un ZIP y requiere reemplazo manual.
 
 En la edición portable, **Descargar portable** guarda el ZIP verificado y muestra cómo conservar la carpeta `datos`. El reemplazo del portable sigue siendo manual.
 

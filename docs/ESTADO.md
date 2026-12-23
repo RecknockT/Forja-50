@@ -1,5 +1,9 @@
 # Estado verificable de Forja 50
 
+## Desarrollo 0.5.10-dev
+
+Forja consulta las versiones al iniciar y desde Ayuda. La flecha junto al perfil permite descargar una actualización y seguir su progreso. En la versión instalada, el botón Reiniciar aparece cuando el instalador está verificado.
+
 ## Desarrollo 0.5.9-dev
 
 El chat muestra la VRAM libre junto a los controles de la IA. Cada memoria con capacidad libre insuficiente se resalta en naranja con los MiB que faltan para iniciar. La barra lateral permite cambiar de conversación con la IA apagada.

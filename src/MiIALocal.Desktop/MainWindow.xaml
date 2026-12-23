@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.9-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.10-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -234,11 +234,33 @@
         <DockPanel DockPanel.Dock="Bottom" Margin="2,8,6,6">
           <Button DockPanel.Dock="Right" Click="ChatSettings_Click" ToolTip="Configuración de Forja" FontFamily="Segoe MDL2 Assets" Content="&#xE713;"/>
           <Button DockPanel.Dock="Right" Click="DeskMenu" Tag="app" Content="···" ToolTip="Opciones de la IA"/>
-          <Button Click="DeskAction" Tag="prefs" ToolTip="Preferencias del chat">
-            <StackPanel Orientation="Horizontal"><Border Width="19" Height="19" CornerRadius="10" Background="#27865A" Margin="0,0,9,0">
-              <TextBlock Text="F" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White"/>
-            </Border><TextBlock x:Name="DeskIdentity" VerticalAlignment="Center" FontSize="13" Foreground="#BAB4BD" Text="Local" TextTrimming="CharacterEllipsis" MaxWidth="122"/></StackPanel>
-          </Button>
+          <Grid HorizontalAlignment="Left">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button Click="DeskAction" Tag="prefs" ToolTip="Preferencias del chat">
+              <DockPanel><Border Width="19" Height="19" CornerRadius="10" Background="#27865A" Margin="0,0,9,0">
+                <TextBlock Text="F" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White"/>
+              </Border><TextBlock x:Name="DeskIdentity" VerticalAlignment="Center" FontSize="13" Foreground="#BAB4BD" Text="Local" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="122"/></DockPanel>
+            </Button>
+            <Button x:Name="UpdateBadge" Grid.Column="1" Click="Update_Click" Visibility="Collapsed"
+                    MinWidth="32" Padding="3,2" HorizontalContentAlignment="Center" ToolTipService.ShowOnDisabled="True"
+                    AutomationProperties.Name="Actualización disponible">
+              <StackPanel Orientation="Horizontal">
+              <Grid Width="21" Height="21">
+                <Ellipse x:Name="UpdateCircle" Fill="#83E3C3"/>
+                <Path x:Name="UpdateArrow" Stroke="#103A30" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round" Data="M 10.5,5 V 15 M 6,10.5 L 10.5,15 15,10.5"/>
+                <Path x:Name="DownloadSpinner" Visibility="Collapsed" Stroke="Aquamarine" StrokeThickness="2.5"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 10.5,1.5 A 9,9 0 1 1 1.5,10.5">
+                  <Path.RenderTransform><RotateTransform x:Name="SpinnerRotation" CenterX="10.5" CenterY="10.5"/></Path.RenderTransform>
+                </Path>
+                <Path x:Name="RestartArrow" Visibility="Collapsed" Stroke="#13233A" StrokeThickness="1.8"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 16,10 A 5.5,5.5 0 1 1 14.5,6.7 L 15.2,7.4 M 15.2,3.8 V 7.4 H 11.6"/>
+              </Grid>
+              <TextBlock x:Name="BadgeCaption" Visibility="Collapsed" FontSize="12" FontWeight="SemiBold"
+                         Margin="5,0,0,0" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </Grid>
         </DockPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,5,0">

@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
     <AssemblyName>Forja 50</AssemblyName><ApplicationIcon>Assets\app.ico</ApplicationIcon><Product>Forja 50</Product><Title>Forja 50</Title><ApplicationManifest>app.manifest</ApplicationManifest>
     <OutputPath Condition="'$(ForjaDevelopment)' == 'true'">bin/dev/$(Configuration)/</OutputPath>
-    <Version>0.5.9</Version><AssemblyVersion>0.5.9.0</AssemblyVersion>
+    <Version>0.5.10</Version><AssemblyVersion>0.5.10.0</AssemblyVersion>
   </PropertyGroup>
   <ItemGroup><EmbeddedResource Include="Workspace\Chat.*" LogicalName="Workspace.%(Filename)%(Extension)" />
     <Resource Include="Assets\logo.png" /><Resource Include="Assets\app.ico" />

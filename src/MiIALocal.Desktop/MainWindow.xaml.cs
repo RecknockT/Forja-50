@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
@@ -199,6 +200,7 @@ public partial class MainWindow : Window
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(image))!); using (var output = File.Create(image)) png.Save(output);
                 exiting = true; Close(); return;
             }
+            if (!closing) _ = CheckUpdatesAtStartupAsync();
             if (!closing && !busy && CanBrowse && provisioner.IsPrepared(settings))
                 await RunOperationAsync(OpenHistoryAsync);
         };
@@ -245,7 +247,30 @@ public partial class MainWindow : Window
                 !ChatNavigation.IsEnabled || !ChatGroups.IsEnabled || !ChatMemory.IsVisible ||
                 await runtime.History!.SelectedAsync(project, id, ct) != Chat.Source!.AbsoluteUri)
                 throw new InvalidOperationException("El inicio no conservó el chat en modo lectura.");
-            AppPaths.AtomicWrite(report, "PASS historial sin IA, selección y reapertura");
+            if (UpdateBadge.IsVisible) throw new InvalidOperationException("Aviso sin actualización.");
+            var fixture = new AppUpdate("9.9.9-dev", AppUpdates.ReleasesUrl,
+                new("update", "Prueba", "https://example.invalid/test", new string('0', 64), "fixture.exe"));
+            ShowUpdateBadge(fixture, false);
+            UpdateLayout();
+            if (!UpdateArrow.IsVisible || RestartArrow.IsVisible || !UpdateBadge.IsEnabled || UpdateBadge.ActualWidth < 25 ||
+                UpdateBadge.PointToScreen(new Point()).X < DeskIdentity.PointToScreen(new Point(DeskIdentity.ActualWidth, 0)).X)
+                throw new InvalidOperationException("Falta el indicador de descarga junto al usuario.");
+            ShowDownloadProgress(new("Descargando", 42, 100));
+            UpdateLayout();
+            if (!DownloadSpinner.IsVisible || BadgeCaption.Text != "42%" || RestartArrow.IsVisible ||
+                (SystemParameters.ClientAreaAnimation && !SpinnerRotation.HasAnimatedProperties))
+                throw new InvalidOperationException("Falta el progreso de descarga.");
+            ShowDownloadProgress(new("Verificando integridad"));
+            if (BadgeCaption.Text != "Verificando") throw new InvalidOperationException("Falta el estado de verificación.");
+            ShowUpdateBadge(fixture, false);
+            if (SpinnerRotation.HasAnimatedProperties || installerReady) throw new InvalidOperationException("La cancelación no restableció el aviso.");
+            ShowUpdateBadge(fixture, true);
+            UpdateLayout();
+            if (!RestartArrow.IsVisible || UpdateArrow.IsVisible || pendingInstaller != null || BadgeCaption.Text != "Reiniciar")
+                throw new InvalidOperationException("La descarga debe esperar al segundo clic.");
+            ShowUpdateBadge(null, false);
+            if (UpdateBadge.IsVisible || installerReady) throw new InvalidOperationException("El aviso no se ocultó.");
+            AppPaths.AtomicWrite(report, "PASS historial sin IA, selección, reapertura y estados del aviso de actualización");
         }
         catch (Exception e) { AppPaths.AtomicWrite(report, "FAIL " + e.Message + " " + StatusLabel.Text); }
         finally { await runtime.DisposeAsync(); Chat.Dispose(); exiting = true; Close(); }
@@ -561,7 +586,7 @@ public partial class MainWindow : Window
         if (ModeChoice.Items[4] is System.Windows.Controls.ComboBoxItem alternative) alternative.IsEnabled = !GpuProfiles.Is3090(settings);
         if (ModeChoice.Items[3] is System.Windows.Controls.ComboBoxItem basaltChoice) basaltChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
-        UpdateButton.IsEnabled = available;
+        UpdateButton.IsEnabled = UpdateBadge.IsEnabled = available;
         ModelFolderButton.IsEnabled = ImportButton.IsEnabled = ContextChoice.IsEnabled;
         ImportButton.IsEnabled &= settings.EngineMode != EngineMode.Qwen4;
         CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
@@ -972,10 +997,24 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
+            if (updating && !closing && !operation.IsCancellationRequested)
+            {
+                StatusLabel.Text = "Se agotó el tiempo de espera al consultar las actualizaciones. Volvé a intentarlo.";
+                if (ChatHost.IsVisible) MessageBox.Show(this, StatusLabel.Text, "Actualizaciones de Forja", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             StatusLabel.Text = preparationPaused ? settings.Mode == AppMode.Visual ? "Descarga pausada. Abrí Modelos y descargas para continuar." : "Preparación pausada. Pulsá Preparar / reanudar para continuar." : settings.Mode == AppMode.Visual ? "Acción visual cancelada. Las creaciones anteriores se conservan." : "Acción cancelada. La descarga parcial se conserva para reanudar.";
             if (settings.Mode == AppMode.Visual) DetailLabel.Text = visualPane.IsReady ? "La IA sigue disponible para tu próximo pedido." : "Tus archivos se conservan. Podés volver a iniciar la IA cuando quieras.";
         }
-        catch (Exception ex) { LogError(ex); StatusPanel.Visibility = Visibility.Visible; StatusLabel.Text = ex.Message; DetailLabel.Text = "Podés revisar Diagnóstico y reintentar. No se muestra un error de una operación anterior."; }
+        catch (Exception ex)
+        {
+            LogError(ex);
+            StatusPanel.Visibility = Visibility.Visible;
+            StatusLabel.Text = ex.Message;
+            DetailLabel.Text = "Podés revisar Diagnóstico y reintentar. No se muestra un error de una operación anterior.";
+            if (updating && !closing && ChatHost.IsVisible)
+                MessageBox.Show(this, ex.Message, "Actualizaciones de Forja", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
         finally { operation.Dispose(); operation = null; busy = false; Progress.Visibility = Visibility.Collapsed; RefreshControls(); operationFinished.TrySetResult(); }
     }
     private void Storage_Click(object sender, RoutedEventArgs e)
@@ -1631,34 +1670,135 @@ public partial class MainWindow : Window
         operation?.Cancel();
     }
     private void Logs_Click(object sender, RoutedEventArgs e) => Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true, Arguments = '"' + paths.Logs + '"' });
+    private static bool PortableInstall => File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"));
+    private Task<AppUpdate?>? updateCheck;
+    private bool installerReady;
+    private string UpdatePath(AppUpdate update) => Path.Combine(paths.Root, "updates", update.Asset.FileName);
+
+    private async Task<AppUpdate?> QueryUpdatesAsync()
+    {
+        if (updateCheck != null) return await updateCheck;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(memoryLifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            updateCheck = AppUpdates.CheckAsync(http, ReleaseProfile.Version, PortableInstall, timeout.Token);
+            var update = await updateCheck;
+            var ready = update != null && !PortableInstall &&
+                await VerifiedDownloader.MatchesAsync(UpdatePath(update), update.Asset, timeout.Token);
+            if (!closing && !exiting) ShowUpdateBadge(update, ready);
+            return update;
+        }
+        finally { updateCheck = null; }
+    }
+
+    private void ShowUpdateBadge(AppUpdate? update, bool ready)
+    {
+        SpinnerRotation.BeginAnimation(RotateTransform.AngleProperty, null);
+        DownloadSpinner.Visibility = Visibility.Collapsed;
+        availableUpdate = update;
+        installerReady = update != null && ready && !PortableInstall;
+        UpdateBadge.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateArrow.Visibility = installerReady ? Visibility.Collapsed : Visibility.Visible;
+        RestartArrow.Visibility = installerReady ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCircle.Fill = installerReady ? Brushes.LightSkyBlue : Brushes.Aquamarine;
+        BadgeCaption.Visibility = installerReady ? Visibility.Visible : Visibility.Collapsed;
+        BadgeCaption.Text = installerReady ? "Reiniciar" : "";
+        BadgeCaption.Foreground = Brushes.LightSkyBlue;
+        var label = update == null ? "" : installerReady
+            ? $"Instalar Forja {update.Version} y reiniciar"
+            : $"Descargar Forja {update.Version}";
+        UpdateBadge.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(UpdateBadge, label);
+    }
+
+    private void ShowDownloadProgress(PreparationProgress progress)
+    {
+        if (DownloadSpinner.Visibility != Visibility.Visible)
+        {
+            UpdateArrow.Visibility = RestartArrow.Visibility = Visibility.Collapsed;
+            DownloadSpinner.Visibility = BadgeCaption.Visibility = Visibility.Visible;
+            UpdateCircle.Fill = new SolidColorBrush(Color.FromRgb(39, 80, 72));
+            BadgeCaption.Foreground = Brushes.Aquamarine;
+            if (SystemParameters.ClientAreaAnimation)
+                SpinnerRotation.BeginAnimation(RotateTransform.AngleProperty,
+                    new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(900)) { RepeatBehavior = RepeatBehavior.Forever });
+        }
+        var checking = progress.Stage.StartsWith("Verificando", StringComparison.Ordinal) ||
+                       progress.Stage.StartsWith("Comprobando", StringComparison.Ordinal);
+        BadgeCaption.Text = checking ? "Verificando" : progress.Percentage is { } pct ? $"{pct:0}%" : "Bajando";
+        var label = progress.Percentage is { } value ? $"Descargando Forja · {value:0}%" : progress.Stage;
+        UpdateBadge.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(UpdateBadge, label);
+    }
+
+    private async Task CheckUpdatesAtStartupAsync()
+    {
+        try { await QueryUpdatesAsync(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An offline launch must still open the local history. Help supports manual retry.
+            if (!closing && ex is not OperationCanceledException) Debug.WriteLine(ex.GetType().Name);
+        }
+    }
+
     private async void Update_Click(object sender, RoutedEventArgs e)
     {
+        if (busy || closing) return;
+        var inChat = ChatHost.IsVisible;
+        if (inChat) StatusPanel.Visibility = Visibility.Visible;
         await RunOperationAsync(async ct =>
         {
-            var portable = File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"));
-            if (availableUpdate is not { } update)
+            var portable = PortableInstall;
+            var direct = sender == UpdateBadge;
+            var update = direct ? availableUpdate : null;
+            if (update == null)
             {
                 StatusLabel.Text = "Buscando actualizaciones...";
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                availableUpdate = await AppUpdates.CheckAsync(http, ReleaseProfile.Version, portable, timeout.Token);
-                if (availableUpdate is null) { StatusLabel.Text = "Ya tenés la última versión disponible: " + ReleaseProfile.Version; return; }
-                UpdateButton.Content = portable ? "Descargar portable" : "Actualizar y reiniciar";
-                StatusLabel.Text = $"Forja {availableUpdate.Version} disponible. Pulsá «{UpdateButton.Content}».";
-                DetailLabel.Text = portable ? "El ZIP se reemplaza manualmente."
-                    : "Se detendrá la IA y se reiniciará Forja. Tus modelos, chats y ajustes se conservan.";
+                DetailLabel.Text = $"Versión actual · Forja {ReleaseProfile.Version}";
+                update = await QueryUpdatesAsync().WaitAsync(ct);
+                if (closing || ct.IsCancellationRequested) return;
+                if (update is null)
+                {
+                    StatusLabel.Text = $"Forja {ReleaseProfile.Version} está al día.";
+                    MessageBox.Show(this, StatusLabel.Text, "Actualizaciones de Forja", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+            }
+            var destination = UpdatePath(update);
+            if (installerReady)
+            {
+                if (!direct && MessageBox.Show(this, $"Forja {update.Version} ya está descargada. ¿Instalar y reiniciar ahora?",
+                    "Actualizaciones de Forja", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (!await VerifiedDownloader.MatchesAsync(destination, update.Asset, ct))
+                {
+                    ShowUpdateBadge(update, false);
+                    throw new InvalidDataException("El instalador no está disponible o cambió. Volvé a descargarlo.");
+                }
+                if (closing || ct.IsCancellationRequested) return;
+                StatusLabel.Text = "Actualización verificada. Reiniciando Forja…";
+                DetailLabel.Text = "Forja se abrirá al terminar.";
+                pendingInstaller = destination;
                 return;
             }
+            if (!direct && MessageBox.Show(this, $"Versión actual · {ReleaseProfile.Version}\n¿Descargar Forja {update.Version} ahora?",
+                "Actualizaciones de Forja", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             StatusLabel.Text = $"Descargando Forja {update.Version}…";
-            var destination = Path.Combine(paths.Root, "updates", update.Asset.FileName);
-            await new VerifiedDownloader(http).DownloadAsync(update.Asset, destination, new Progress<PreparationProgress>(p =>
+            DetailLabel.Text = "Se comprobará la integridad de la descarga.";
+            ShowDownloadProgress(new(StatusLabel.Text));
+            try
             {
-                if (ct.IsCancellationRequested || closing || pendingInstaller != null) return;
-                StatusLabel.Text = p.Percentage is { } percent ? $"Actualizando Forja · {percent:0}%" : p.Stage;
-                Progress.IsIndeterminate = p.Percentage is null;
-                DetailLabel.Text = p.TransferDetails;
-                if (p.Percentage is { } value) Progress.Value = value;
-            }), ct);
+                await new VerifiedDownloader(http).DownloadAsync(update.Asset, destination, new Progress<PreparationProgress>(p =>
+                {
+                    if (ct.IsCancellationRequested || closing || DownloadSpinner.Visibility != Visibility.Visible) return;
+                    ShowDownloadProgress(p);
+                    StatusLabel.Text = UpdateBadge.ToolTip.ToString();
+                    Progress.IsIndeterminate = p.Percentage is null;
+                    DetailLabel.Text = p.TransferDetails;
+                    if (p.Percentage is { } value) Progress.Value = value;
+                }), ct);
+            }
+            finally { ShowUpdateBadge(update, false); }
             ct.ThrowIfCancellationRequested();
             if (portable)
             {
@@ -1669,11 +1809,13 @@ public partial class MainWindow : Window
             else
             {
                 if (closing) return;
-                StatusLabel.Text = "Actualización verificada. Reiniciando Forja…";
-                DetailLabel.Text = "Forja se abrirá al terminar.";
-                pendingInstaller = destination;
+                ShowUpdateBadge(update, true);
+                StatusLabel.Text = $"Forja {update.Version} descargada y verificada.";
+                DetailLabel.Text = "Pulsá el ícono azul junto a tu nombre o usá Ayuda para instalar y reiniciar.";
             }
         }, updating: true);
+        if (inChat && ChatHost.IsVisible && !closing && pendingInstaller == null)
+            StatusPanel.Visibility = Visibility.Collapsed;
         if (pendingInstaller is not null && !closing) Close();
     }
     private void Versions_Click(object sender, RoutedEventArgs e) => OpenExternal(AppUpdates.ReleasesUrl);

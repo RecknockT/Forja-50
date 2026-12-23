@@ -185,6 +185,9 @@ public partial class MainWindow
                 Add("Contexto y memoria", () => WorkspaceAction("usage"), canChat);
                 break;
             case "help":
+                Add("Buscar actualizaciones…", () => Update_Click(button, new()), UpdateButton.IsEnabled);
+                if (installerReady && availableUpdate != null)
+                    Add($"Instalar {availableUpdate.Version} y reiniciar", () => Update_Click(UpdateBadge, new()), UpdateBadge.IsEnabled);
                 Add("Atajos del teclado", () => WorkspaceAction("prefs"), canChat);
                 Add("Diagnóstico y registros", () => Logs_Click(this, new()));
                 Add("Versiones de Forja 50", () => Versions_Click(this, new()));
