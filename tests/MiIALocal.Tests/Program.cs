@@ -522,6 +522,9 @@ if (OperatingSystem.IsWindows())
             if (request.Method == HttpMethod.Post)
             {
                 Assert(request.RequestUri?.AbsolutePath == "/load", "Ruta de precarga incorrecta.");
+                if (request.Content?.Headers.ContentType?.MediaType != "application/json")
+                    return new(HttpStatusCode.UnsupportedMediaType);
+                Assert(request.Content.ReadAsStringAsync().GetAwaiter().GetResult() == "{}", "Cuerpo de precarga incorrecto.");
                 loads++;
                 return new(HttpStatusCode.OK);
             }

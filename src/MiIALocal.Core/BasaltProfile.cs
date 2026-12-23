@@ -20,6 +20,7 @@ public static class BasaltProfile
                 if (!requested)
                 {
                     using var load = new HttpRequestMessage(HttpMethod.Post, new Uri(health, "/load"));
+                    load.Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
                     load.Headers.Authorization = new("Bearer", key);
                     using var result = await client.SendAsync(load, token);
                     if (!result.IsSuccessStatusCode)
