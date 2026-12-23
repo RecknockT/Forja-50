@@ -85,7 +85,12 @@ public partial class MainWindow : Window
         PermissionChoice.SelectedIndex = (int)settings.Permissions;
         ApplyModeToUi();
         ApplyWorkspaceToUi();
-        SetDesk(false);
+        // Choose the first frame before Loaded yields to hardware detection.
+        var historyTest = App.Argument("--smoke-history") != null && App.Argument("--data-root") != null;
+        var normalLaunch = !App.Arguments.Any(arg => arg.StartsWith("--smoke-") || arg.StartsWith("--preview"));
+        if (CanBrowse && (historyTest || normalLaunch && provisioner.IsPrepared(settings)))
+            SetChatLayout(true, opening: true);
+        else SetDesk(false);
         Loaded += async (_, _) =>
         {
             if (App.Argument("--smoke-visual") is { } visualReport && App.Argument("--data-root") is not null)
@@ -208,6 +213,12 @@ public partial class MainWindow : Window
             }
             if (!closing && !busy && CanBrowse && provisioner.IsPrepared(settings))
                 await RunOperationAsync(OpenHistoryAsync);
+            if (!closing && OpeningHistory.IsVisible)
+            {
+                SetChatVisible(false);
+                WelcomePane.Visibility = Visibility.Visible;
+                RefreshControls();
+            }
         };
         healthTimer.Tick += async (_, _) =>
         {
@@ -234,6 +245,9 @@ public partial class MainWindow : Window
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var ct = timeout.Token;
             var project = Path.Combine(paths.Root, "workspace");
+            if (!OpeningHistory.IsVisible || !ChatSidebar.IsVisible || SettingsSidebar.IsVisible ||
+                WelcomePane.IsVisible || StatusPanel.IsVisible || runtime.ModelReady)
+                throw new InvalidOperationException("El arranque mostró la configuración antes del historial.");
             var home = await runtime.BrowseAsync(project, ct);
             var history = runtime.History!;
             if (home != history.Home || (await history.ListAsync("", ct, true)).Length != 0)
@@ -248,7 +262,8 @@ public partial class MainWindow : Window
             while (CurrentSession() != id || !Chat.IsVisible || recentChats.Length != 2 ||
                    await Chat.CoreWebView2.ExecuteScriptAsync("document.getElementById('composer')?.hidden && document.getElementById('progress')?.textContent.includes('IA apagada')") != "true")
                 await Task.Delay(150, ct);
-            if (runtime.ModelReady || !runtime.Browsing || !StartButton.IsVisible || StopButton.IsVisible ||
+            if (OpeningHistory.IsVisible || !ChatSidebar.IsEnabled || SettingsSidebar.IsVisible ||
+                runtime.ModelReady || !runtime.Browsing || !StartButton.IsVisible || StopButton.IsVisible ||
                 !ChatNavigation.IsEnabled || !ChatGroups.IsEnabled || !ChatMemory.IsVisible ||
                 await runtime.History!.SelectedAsync(project, id, ct) != Chat.Source!.AbsoluteUri)
                 throw new InvalidOperationException("El inicio no conservó el chat en modo lectura.");

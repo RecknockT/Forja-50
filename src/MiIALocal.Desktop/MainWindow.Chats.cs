@@ -170,13 +170,21 @@ public partial class MainWindow
     private int refreshSequence;
     private System.Windows.Threading.DispatcherTimer? chatTimer;
 
-    private void SetChatLayout(bool visible)
+    private void SetChatLayout(bool visible, bool opening = false)
     {
+        OpeningHistory.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+        ChatSidebar.IsEnabled = MainHeader.IsEnabled = !opening;
         ChatHeading.Visibility = ToggleSidebar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         SidebarColumn.Width = new GridLength(visible && sidebarHidden ? 0 : DeskWidth);
         ChatSidebar.Visibility = visible && !sidebarHidden ? Visibility.Visible : Visibility.Collapsed;
         SettingsSidebar.Visibility = StatusPanel.Visibility = StartButton.Visibility = WelcomeHeading.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
         SetDesk(visible);
+        if (opening)
+        {
+            WelcomePane.Visibility = VoiceTools.Visibility = Visibility.Collapsed;
+            ChatHost.Visibility = Visibility.Visible;
+            return;
+        }
         if (!visible)
         {
             chatTimer?.Stop();

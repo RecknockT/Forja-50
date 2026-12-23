@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.12-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.13-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -463,7 +463,9 @@
                      AutomationProperties.Name="Texto dictado para copiar al chat"/>
           </StackPanel>
           <Grid>
-            <wv:WebView2 x:Name="Chat" Visibility="Collapsed"/>
+            <TextBlock x:Name="OpeningHistory" Text="Abriendo chats…" Foreground="#ABADB5"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <wv:WebView2 x:Name="Chat" Visibility="Collapsed" DefaultBackgroundColor="#FF19191A"/>
             <StackPanel x:Name="ChatLanding" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,65">
               <Image Source="Assets/logo.png" Width="46" Height="46"/>
               <TextBlock Text="¿En qué trabajamos?" HorizontalAlignment="Center" FontSize="29" FontWeight="SemiBold" Margin="0,20,0,9"/>

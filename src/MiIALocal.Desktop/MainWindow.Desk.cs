@@ -119,6 +119,7 @@ public partial class MainWindow
 
     private void DeskMenu(object sender, RoutedEventArgs args)
     {
+        if (OpeningHistory.IsVisible) return;
         var button = (Button)sender;
         var menu = new ContextMenu { Style = (Style)FindResource("ChatMenu"), PlacementTarget = button, Placement = PlacementMode.Bottom };
         void Add(string label, Action click, bool enabled = true)

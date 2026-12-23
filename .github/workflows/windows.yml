@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.12 · Búsqueda periódica de actualizaciones
+            0.5.13 · Inicio directo al chat
 
-            - Forja busca actualizaciones al iniciar y cada 30 minutos mientras esté abierta y no haya una actualización pendiente.
-            - Volver a la ventana no inicia una búsqueda. Podés consultar manualmente desde Ayuda.
-            - Cuando aparece el botón junto a tu nombre, vos decidís cuándo descargar e instalar.
+            - Si ya preparaste la IA en Programación, Forja muestra el chat desde el inicio y abre el historial con el modelo apagado.
+            - El fondo del chat se mantiene oscuro durante la carga.
+            - Si faltan componentes o falla la apertura del historial, Forja muestra la configuración.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
