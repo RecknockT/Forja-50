@@ -164,6 +164,7 @@ function act(label, fn, title = "") {
   return b;
 }
 async function request(path, body, method = body == null ? "GET" : "POST") {
+  if(cfg.browsing&&method!=="GET")throw Error("Iniciá la IA para realizar esta acción.");
   const res = await fetch(path,{method,cache:"no-store",signal:AbortSignal.timeout(25000),
     headers:{"Content-Type":"application/json"},body:body == null ? undefined : JSON.stringify(body)});
   const text = await res.text();
@@ -309,7 +310,7 @@ function diffFile(file,msg,part) {
     lines.append(el("span",line+"\n",line.startsWith("+")?"plus":line.startsWith("-")?"minus":""));
   box.append(lines);
   if (file.status==="modified" && !file.more && ["edit","write"].includes(part.name)) {
-    if(!viewing&&cfg.permission!==3)box.append(act("Deshacer esta edición…",()=>{
+    if(!cfg.browsing&&!viewing&&cfg.permission!==3)box.append(act("Deshacer esta edición…",()=>{
       if(running||sending)throw Error("Esperá a que termine la tarea.");
       host("undo",{message:msg.id,index:msg.content.indexOf(part),file:file.file});
     }));
@@ -407,6 +408,17 @@ function timingDetails(user,turn){
   if(cached)labels.push("Caché "+cached.toLocaleString("es-AR")+" tokens leídos");
   return labels.join(" · ");
 }
+function generationRate(msg){
+  const {firstToken,streamed,completed}=msg?.time||{};
+  const {output,reasoning=0}=msg?.tokens||{};
+  const end=streamed??completed;
+  if(!Number.isFinite(firstToken)||!Number.isFinite(end)||end<=firstToken||
+     !Number.isFinite(output)||output<=0||!Number.isFinite(reasoning)||reasoning<0)return null;
+  const seconds=(end-firstToken)/1000;
+  const label=((output+reasoning)/seconds).toFixed(1).replace(".",",")+" tokens/s";
+  return {label,seconds,description:"Generación final · "+output+" tokens de salida + "+reasoning+
+    " de razonamiento en "+seconds.toFixed(2).replace(".",",")+" s desde el primer token."};
+}
 function responseTime(user,turn) {
   const start=user?.time?.created ?? turn[0]?.time?.created;
   const end=turn.at(-1)?.time?.completed;
@@ -434,7 +446,7 @@ function render(messages) {
       for(const f of msg.files||[])bubble.append(imagePreview(f)||el("div","▧ "+(f.name||f.mime)));
       const actions=el("div",null,"actions");
       actions.append(copy(userText(msg)));
-      if(!viewing)actions.append(act("Editar",()=>editMessage(msg,article)));
+      if(!cfg.browsing&&!viewing)actions.append(act("Editar",()=>editMessage(msg,article)));
       const picker=versionPicker(msg,article,at);
       if(picker)actions.append(picker);
       article.append(bubble,actions);
@@ -462,12 +474,18 @@ function render(messages) {
         const text=msg.content.filter(x=>x.type==="text").map(x=>x.text).join("\n");
         const actions=el("div",null,"actions");
         if(text)actions.append(copy(text));
-        if(!viewing)actions.append(act("Bifurcar en chat nuevo",()=>fork(msg),"Continuar desde esta respuesta sin repetir el pedido"));
+        if(!cfg.browsing&&!viewing)actions.append(act("Bifurcar en chat nuevo",()=>fork(msg),"Continuar desde esta respuesta sin repetir el pedido"));
         const edits=fileChanges(turn).length;
         if(edits){const batch=turn;actions.append(act("Revisar cambios · "+edits,()=>review(batch)));}
         const duration=responseTime(lastUser,turn);
         if(duration){
           const timing=el("div","Tiempo de respuesta · "+duration,"responseTime");
+          const speed=generationRate(msg);
+          if(speed){
+            const rate=el("span"," · "+speed.label);
+            rate.title=speed.description;
+            timing.append(rate);
+          }
           const detail=timingDetails(lastUser,turn);
           if(detail){
             timing.append(el("div",detail));
@@ -477,7 +495,7 @@ function render(messages) {
         }
         article.append(actions);
       }
-    } else if(!viewing&&msg.type==="idle" && msg.outcome!=="succeeded"){
+    } else if(!cfg.browsing&&!viewing&&msg.type==="idle" && msg.outcome!=="succeeded"){
       article.append(el("p",msg.error?.message||"Tarea interrumpida.","bad"),
         act("Continuar",()=>setDraft("Retomá la tarea anterior desde el último paso pendiente. Revisá el estado de los archivos antes de continuar.")));
     } else if(msg.type==="compaction") article.append(el("small","Resumen de contexto · "+msg.status));
@@ -610,7 +628,7 @@ function resize(){
 function controls(){
   $("older").disabled=!!editing||sending||!!viewing||switching;
   $("versionBar").hidden=!viewing;
-  $("composer").hidden=!!viewing;
+  $("composer").hidden=!!viewing||!!cfg.browsing;
   $("stop").hidden=!running;
   $("steer").hidden=!running || !promptBox.value.trim();
   $("send").disabled=!session||!projectReady||sending||!!editing||(!promptBox.value.trim()&&!attached.length);
@@ -788,6 +806,17 @@ async function refresh(){
     if(!session){
       session=await api("");
       $("folder").textContent=session.location.directory.split(/[\\/]/).pop();
+    }
+    if(cfg.browsing){
+      const log=await request(route+"/message?order=desc&limit="+pageSize);
+      rows=log.data.reverse();
+      render(rows);
+      $("older").hidden=!log.cursor?.next;
+      controls();
+      return;
+    }
+    if(!sessionReady){
+      sessionReady=true;
       host("ready");updateBranch();
       try{await importLegacyVersions();}
       catch{notice("No se pudieron integrar todas las versiones anteriores. Podés volver a abrir el chat para reintentar.");}
@@ -836,20 +865,19 @@ async function refresh(){
 }
 async function poll(){
   await refresh();
-  if(!stopped)setTimeout(poll,document.hidden?3500:running?430:1700);
+  if(!cfg.browsing&&!stopped)setTimeout(poll,document.hidden?3500:running?430:1700);
 }
 $("older").onclick=()=>{pageSize+=48;restoring=true;refresh();};
 viewport.onscroll=()=>{$("latest").hidden=viewport.scrollHeight-viewport.scrollTop-viewport.clientHeight<150;};
 $("latest").onclick=()=>viewport.scrollTop=viewport.scrollHeight;
 function info(){
-  const stats=rows.findLast(m=>m.tokens?.output&&m.time.completed);
-  const sec=stats?(stats.time.completed-(stats.time.firstToken||stats.time.created))/1000:0;
+  const speed=generationRate(visibleRows().findLast(m=>m.type==="assistant"&&m.finish==="stop"));
   const counts=el("p","Calculando…");
   const resources=el("p");resources.id="resources";
   const compact=act("Resumir ahora",async()=>{if(running)throw Error("Hay una tarea activa.");await api("/compact",{});closePanel();refresh();});
   compact.disabled=running||!rows.some(x=>x.type==="assistant");
   show("Contexto y rendimiento",el("strong",cfg.engine),counts,resources,
-    el("p",sec>0?"Última generación · "+(stats.tokens.output/sec).toFixed(1)+" tokens/s · "+sec.toFixed(1)+" s":""),
+    el("p",speed?"Última generación · "+speed.label+" · "+speed.seconds.toFixed(1).replace(".",",")+" s":""),
     el("small",cfg.gpu),el("br"),el("small","OpenCode resume automáticamente el historial al acercarse al límite. El recuento es estimado."),el("div"),compact);
   host("stats");
   measure().then(result=>{
@@ -946,4 +974,9 @@ $("engine").append(el("span",cfg.limit/1024+"K","model-limit"));
 $("device").textContent="Local · "+cfg.gpu;
 document.documentElement.style.setProperty("--size",cfg.fontSize+"px");
 updateMeter();
+let sessionReady=false;
+if(cfg.browsing){
+  $("composer").hidden=true;
+  $("progress").textContent="IA apagada · Para continuar este chat, pulsá Iniciar IA en la barra superior.";
+}
 if(sid)poll();

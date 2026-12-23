@@ -44,7 +44,47 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     public event Action<RuntimeState, string>? StateChanged;
     private void SetState(RuntimeState state, string text) { State = state; StateChanged?.Invoke(state, text); }
 
-    public async Task<string> StartAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct, PermissionMode? permissions = null)
+    public bool Browsing => State == RuntimeState.Stopped && History != null && !ModelReady;
+
+    public async Task<string> BrowseAsync(string project, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!ReleaseProfile.AgentV2 || ModelReady || State is not (RuntimeState.Stopped or RuntimeState.Error))
+                throw new InvalidOperationException("El historial requiere el chat de Forja con la IA detenida.");
+            if (Browsing && agent is { HasExited: false }) return await History!.BrowseAsync(project, ct);
+            await StopOwnedAsync();
+            try
+            {
+                var folder = Path.Combine(paths.Root, "workspace");
+                Directory.CreateDirectory(folder);
+                AgentPort = FreePort();
+                AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+                var env = new Dictionary<string, string>
+                {
+                    ["OPENCODE_PASSWORD"] = AgentPassword,
+                    ["OPENCODE_DISABLE_AUTOUPDATE"] = "true", ["OPENCODE_DISABLE_LSP_DOWNLOAD"] = "true",
+                    ["OPENCODE_DISABLE_DEFAULT_PLUGINS"] = "true", ["OPENCODE_DISABLE_SHARE"] = "true",
+                    ["DO_NOT_TRACK"] = "1", ["OTEL_SDK_DISABLED"] = "true",
+                    ["OPENCODE_CONFIG_CONTENT"] = """
+                        {"update":"disable","share":"disabled","permissions":[{"action":"*","resource":"*","effect":"deny"}],
+                         "policies":[{"action":"provider.use","resource":"*","effect":"deny"}]}
+                        """
+                };
+                foreach (var kind in new[] { "data", "state", "config", "cache" })
+                    env["XDG_" + kind.ToUpperInvariant() + "_HOME"] = Path.Combine(paths.Root, "agent-" + kind, "v2");
+                await StartAgentAsync(folder, env, true, ct);
+                var url = await History!.BrowseAsync(project, ct);
+                State = RuntimeState.Stopped;
+                return url;
+            }
+            catch { await StopOwnedAsync(); throw; }
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<string> StartAsync(AppSettings settings, GpuInfo gpu, string selectedProject, CancellationToken ct, PermissionMode? permissions = null, string? selectedChat = null)
     {
         await gate.WaitAsync(ct);
         try
@@ -75,7 +115,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var agentKey = profileKey + ":" + mode + ":" + settings.VerifyChanges;
             selectedProject = Directory.Exists(selectedProject) ? Path.GetFullPath(selectedProject) : "";
             if (ProcessesHealthy && agentProfile == agentKey)
-                return await History!.ResumeAsync(selectedProject, ct);
+                return selectedChat == null ? await History!.ResumeAsync(selectedProject, ct) : await History!.SelectedAsync(selectedProject, selectedChat, ct);
             await CloseBridgeAsync();
             var workingDirectory = selectedProject;
             if (workingDirectory.Length == 0)
@@ -165,23 +205,19 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 foreach (var name in new[] { "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME" })
                     environment[name] = Path.Combine(environment[name], "v2");
             }
-            var arguments = new List<string> { "serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString() };
-            if (!v2) arguments.Add("--pure");
-            agent = OwnedProcess.Start(paths.AgentExe, arguments.ToArray(), workingDirectory, NewLog("agente"), environment);
-            var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
-            await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/{(v2 ? "api/info" : "global/health")}"), auth, TimeSpan.FromMinutes(1), ct);
+            await StartAgentAsync(workingDirectory, environment, v2, ct);
             activeModel = agentModelId;
             agentProfile = agentKey;
-            History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
+            var history = History!;
             if (v2 && ChatMigration.Needed(paths))
             {
                 SetState(RuntimeState.Loading, "Migrando los chats de OpenCode 1. Se conserva el historial original…");
-                await ChatMigration.RunAsync(paths, client, History, ct);
+                await ChatMigration.RunAsync(paths, client, history, ct);
             }
             settings.LastProject = selectedProject;
             paths.SaveSettings(settings);
             SetState(RuntimeState.Ready, $"IA lista. {agentModelName} está cargado.");
-            return await History.ResumeAsync(selectedProject, ct);
+            return selectedChat == null ? await history.ResumeAsync(selectedProject, ct) : await history.SelectedAsync(selectedProject, selectedChat, ct);
         }
         catch (Exception ex)
         {
@@ -190,6 +226,16 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             throw;
         }
         finally { gate.Release(); }
+    }
+
+    private async Task StartAgentAsync(string folder, Dictionary<string, string> environment, bool v2, CancellationToken ct)
+    {
+        var arguments = new List<string> { "serve", "--hostname", "127.0.0.1", "--port", AgentPort.ToString() };
+        if (!v2) arguments.Add("--pure");
+        agent = OwnedProcess.Start(paths.AgentExe, arguments.ToArray(), folder, NewLog("agente"), environment);
+        var auth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("opencode:" + AgentPassword));
+        await agent.WaitForReadyAsync(client, new($"http://127.0.0.1:{AgentPort}/{(v2 ? "api/info" : "global/health")}"), auth, TimeSpan.FromMinutes(1), ct);
+        History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
     }
 
     internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log)

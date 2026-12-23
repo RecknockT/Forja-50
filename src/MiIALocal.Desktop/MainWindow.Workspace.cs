@@ -60,7 +60,7 @@ public partial class MainWindow
         WorkspaceDocument.Attach(browser, () => runtime.AgentPort, () => new
         {
             fontSize = Math.Clamp(settings.ChatFontSize, 13, 21), engine = ChatEngine.Text, gpu = hardware?.SelectedGpu?.Profile, limit = settings.ContextTokens,
-            permission = PermissionChoice.SelectedIndex, voice = VoiceAllowed, vision = settings.EngineMode == EngineMode.Basalt
+            browsing = runtime.Browsing, permission = PermissionChoice.SelectedIndex, voice = !runtime.Browsing && VoiceAllowed, vision = settings.EngineMode == EngineMode.Basalt
         });
         browser.WebMessageReceived += WorkspaceMessage;
         voiceSync.Tick -= SyncVoice;

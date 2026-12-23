@@ -185,6 +185,11 @@ public partial class MainWindow : Window
                 await SmokeChatAsync(smokeFolder);
                 return;
             }
+            if (App.Argument("--smoke-history") is { } historyReport && App.Argument("--data-root") != null)
+            {
+                await SmokeHistoryAsync(historyReport);
+                return;
+            }
             if (App.Argument("--preview") is { } image)
             {
                 await Task.Delay(500); UpdateLayout();
@@ -192,8 +197,10 @@ public partial class MainWindow : Window
                 var bitmap = new RenderTargetBitmap((int)visual.ActualWidth, (int)visual.ActualHeight, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(visual); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap));
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(image))!); using (var output = File.Create(image)) png.Save(output);
-                exiting = true; Close();
+                exiting = true; Close(); return;
             }
+            if (!closing && !busy && CanBrowse && provisioner.IsPrepared(settings))
+                await RunOperationAsync(OpenHistoryAsync);
         };
         healthTimer.Tick += async (_, _) =>
         {
@@ -213,6 +220,36 @@ public partial class MainWindow : Window
         Closed += (_, _) => { memoryTimer.Stop(); memoryLifetime.Cancel(); memoryLifetime.Dispose(); };
         UpdateConfigurationSummary(); synchronizingProfile = false;
     }
+    private async Task SmokeHistoryAsync(string report)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var ct = timeout.Token;
+            var project = Path.Combine(paths.Root, "workspace");
+            var home = await runtime.BrowseAsync(project, ct);
+            var history = runtime.History!;
+            if (home != history.Home || (await history.ListAsync("", ct, true)).Length != 0)
+                throw new InvalidOperationException("La prueba requiere un historial vacío.");
+            var first = await history.NewAsync(project, ct);
+            var id = AgentConfiguration.SessionId(new Uri(first), runtime.AgentPort, "")!;
+            await history.NewAsync(project, ct);
+            history.Remember((await history.GetAsync(id, ct))!);
+            settings.LastProject = project;
+            await runtime.StopAsync();
+            await RunOperationAsync(OpenHistoryAsync);
+            while (CurrentSession() != id || !Chat.IsVisible || recentChats.Length != 2 ||
+                   await Chat.CoreWebView2.ExecuteScriptAsync("document.getElementById('composer')?.hidden && document.getElementById('progress')?.textContent.includes('IA apagada')") != "true")
+                await Task.Delay(150, ct);
+            if (runtime.ModelReady || !runtime.Browsing || !StartButton.IsVisible || StopButton.IsVisible ||
+                await runtime.History!.SelectedAsync(project, id, ct) != Chat.Source!.AbsoluteUri)
+                throw new InvalidOperationException("El inicio no conservó el chat en modo lectura.");
+            AppPaths.AtomicWrite(report, "PASS historial sin IA, selección y reapertura");
+        }
+        catch (Exception e) { AppPaths.AtomicWrite(report, "FAIL " + e.Message + " " + StatusLabel.Text); }
+        finally { await runtime.DisposeAsync(); Chat.Dispose(); exiting = true; Close(); }
+    }
+
     private async Task SmokeChatAsync(string folder)
     {
         Directory.CreateDirectory(folder);
@@ -533,7 +570,9 @@ public partial class MainWindow : Window
         StartButton.Background = StartButton.IsEnabled ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(48, 49, 53));
         StartButton.Foreground = StartButton.IsEnabled ? Brushes.Black : Brushes.White;
         StopButton.Visibility = StopButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        StartButton.Visibility = ChatHeading.Visibility == Visibility.Visible || (visual && visualPane.IsReady)
+        BrowseChats.Visibility = CanBrowse && !ChatHost.IsVisible ? Visibility.Visible : Visibility.Collapsed;
+        BrowseChats.IsEnabled = available;
+        StartButton.Visibility = (ChatHeading.Visibility == Visibility.Visible && !runtime.Browsing) || (visual && visualPane.IsReady)
             ? Visibility.Collapsed : Visibility.Visible;
         StorageButton.IsEnabled = available && bothStopped;
     }
@@ -1411,6 +1450,29 @@ public partial class MainWindow : Window
         }); }
         finally { preparing = false; RefreshControls(); }
     }
+    private bool CanBrowse => OwnChat && settings.Mode == AppMode.Programming && File.Exists(paths.AgentExe)
+        && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
+
+    private async void BrowseChats_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(OpenHistoryAsync);
+
+    private async Task OpenHistoryAsync(CancellationToken ct)
+    {
+        if (!CanBrowse) return;
+        StatusLabel.Text = "Abriendo chats sin iniciar la IA…";
+        try
+        {
+            var url = await runtime.BrowseAsync(settings.LastProject, ct);
+            await OpenChatAsync(url);
+        }
+        catch
+        {
+            if (runtime.Browsing) await runtime.StopAsync();
+            SetChatVisible(false);
+            WelcomePane.Visibility = Visibility.Visible;
+            throw;
+        }
+    }
+
     private async void Start_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
     {
         if (settings.Mode == AppMode.Programming && runtime.ProcessesHealthy && Chat.Source is not null)
@@ -1436,7 +1498,22 @@ public partial class MainWindow : Window
         GpuProfiles.ValidateBackend(settings);
         if (runtime.State != RuntimeState.Ready && GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware) is { } issue)
             throw new InvalidOperationException(issue);
-        var url = await runtime.StartAsync(settings, gpu, settings.LastProject, ct, (PermissionMode)PermissionChoice.SelectedIndex);
+        var selected = runtime.Browsing ? CurrentSession() : null;
+        var project = settings.LastProject;
+        if (selected != null)
+        {
+            var chat = await runtime.History!.GetAsync(selected, ct);
+            if (chat == null || !Directory.Exists(chat.Directory))
+                throw new InvalidOperationException("La carpeta del chat no está disponible. Podés seguir leyendo el historial.");
+            project = chat.Directory;
+        }
+        if (runtime.Browsing)
+        {
+            SetChatVisible(false);
+            WelcomePane.Visibility = Visibility.Visible;
+            await runtime.StopAsync();
+        }
+        var url = await runtime.StartAsync(settings, gpu, project, ct, (PermissionMode)PermissionChoice.SelectedIndex, selected);
         await OpenChatAsync(url);
     });
     private async Task OpenChatAsync(string url)
@@ -1501,7 +1578,17 @@ public partial class MainWindow : Window
             await runtime.StopAsync(); throw new InvalidOperationException("Falta Microsoft Edge WebView2 Runtime. Esta versión de desarrollo requiere instalarlo desde Microsoft; el instalador final lo preparará automáticamente.");
         }
     }
-    private async void Stop_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async _ => { dictation?.Cancel(); await runtime.StopAsync(); await visualPane.StopAsync(); SetChatVisible(false); ApplyWorkspaceToUi(); StatusLabel.Text = "IA detenida. Tus archivos y creaciones siguen guardados."; });
+    private async void Stop_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
+    {
+        var keepChat = ChatHost.IsVisible && OwnChat && runtime.ProcessesHealthy;
+        dictation?.Cancel();
+        await runtime.StopAsync();
+        await visualPane.StopAsync();
+        SetChatVisible(false);
+        ApplyWorkspaceToUi();
+        StatusLabel.Text = "IA detenida. Tus archivos y creaciones siguen guardados.";
+        if (keepChat) await OpenHistoryAsync(ct);
+    });
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         if (preparing || visualPane.IsPreparing) { preparationPaused = true; StatusLabel.Text = "Pausando y guardando el progreso..."; }

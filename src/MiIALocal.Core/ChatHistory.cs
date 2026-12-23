@@ -288,6 +288,23 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
         return AgentConfiguration.ChatUrl(port, chat.Id, v2);
     }
 
+    public async Task<string> BrowseAsync(string directory, CancellationToken ct)
+    {
+        var chats = await ListAsync("", ct);
+        var last = ReadIndex().GetValueOrDefault(Path.TrimEndingDirectorySeparator(directory));
+        var chat = chats.FirstOrDefault(c => c.Id == last && SameFolder(directory, c.Directory))
+            ?? chats.FirstOrDefault(c => SameFolder(directory, c.Directory)) ?? chats.FirstOrDefault();
+        return chat == null ? Home : AgentConfiguration.ChatUrl(port, chat.Id, v2);
+    }
+
+    public async Task<string> SelectedAsync(string directory, string id, CancellationToken ct)
+    {
+        if (!AgentConfiguration.ValidSessionId(id) || await GetAsync(id, ct) is not { } chat
+            || !SameFolder(directory, chat.Directory))
+            throw new InvalidDataException("El chat elegido ya no está disponible en este proyecto.");
+        return AgentConfiguration.ChatUrl(port, chat.Id, v2);
+    }
+
     public async Task<string> ResumeAsync(string directory, CancellationToken ct)
     {
         if (!Directory.Exists(directory)) return Home;

@@ -166,6 +166,30 @@ async function main(){
     assert.equal(counter(),"3/3");
     assert.deepEqual(await users(),["Tercero"]);
     assert.equal((await api("?limit=200")).length,4);
+    const reader=new JSDOM(source("html"),{url:base+"/?session="+id,runScripts:"outside-only"});
+    try{
+      const rw=reader.window,rd=rw.document,reads=[];
+      rw.AbortSignal=AbortSignal;
+      rw.HTMLElement.prototype.scrollIntoView=()=>{};
+      rw.fetch=(path,opts)=>{reads.push([path,opts.method]);return call(path,opts);};
+      rw.eval('const cfg={browsing:true,engine:"Qwen4",limit:131072,fontSize:14};\n'+source("js")+'\nObject.assign(window,{generationRate,render});');
+      await wait(()=>rd.querySelector(".responseTime"));
+      assert.ok(rd.querySelector("#composer").hidden);
+      assert.match(rd.querySelector("#progress").textContent,/IA apagada/);
+      assert.equal(rd.querySelector(".versions span").textContent,"3/3");
+      assert.equal(rd.querySelector("article.user .user").firstChild.textContent,"Tercero");
+      assert.equal(reads.length,2);
+      assert.ok(reads.every(([path,method])=>method==="GET"&&path.startsWith("/api/session/"+id)));
+      assert.ok(!rd.body.textContent.includes("Guardar y enviar"));
+      const reply={id:"final",type:"assistant",finish:"stop",content:[{type:"text",text:"Listo"}],
+        time:{created:1000,firstToken:5000,streamed:7000,completed:7500},tokens:{output:350,reasoning:100,cache:{read:2000}}};
+      rw.render([reply]);
+      assert.match(rd.querySelector(".responseTime").textContent,/225,0 tokens\/s/);
+      assert.equal(rw.generationRate({...reply,time:{firstToken:5000,completed:7000},tokens:{output:350}}).label,"175,0 tokens/s");
+      for(const time of [{completed:7000},{firstToken:7000,completed:7000},{firstToken:8000,completed:7000}])
+        assert.equal(rw.generationRate({...reply,time}),null);
+      assert.equal(rw.generationRate({...reply,tokens:{}}),null);
+    }finally{reader.window.close();}
     console.log("PASS tiempos, bifurcaciones, edición, cancelación, fallo, adjuntos e historial");
   }finally{
     page?.window.close();child.kill();provider.closeAllConnections();provider.close();

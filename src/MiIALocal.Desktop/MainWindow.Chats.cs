@@ -206,11 +206,12 @@ public partial class MainWindow
         _ = RefreshChatsAsync(true);
     }
 
-    private void ChatSettings_Click(object sender, RoutedEventArgs e)
+    private async void ChatSettings_Click(object sender, RoutedEventArgs e)
     {
         if (busy) return;
         SetChatVisible(false);
         WelcomePane.Visibility = Visibility.Visible;
+        if (runtime.Browsing) await RunOperationAsync(_ => runtime.StopAsync());
         RefreshControls();
     }
 

@@ -1,5 +1,9 @@
 # Estado verificable de Forja 50
 
+## Desarrollo 0.5.8-dev
+
+Con Programación preparada y la interfaz de Forja activa, la aplicación abre el historial con OpenCode local y la IA apagada. Iniciar IA retoma el chat seleccionado. Al detener el motor en el chat se vuelve a la lectura.
+
 ## Desarrollo 0.5.7-dev
 
 Los controles Iniciar IA y Detener IA se ubican junto a minimizar. Al detener la IA desde el chat, Forja vuelve al inicio y mantiene la ventana abierta.
