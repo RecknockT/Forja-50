@@ -39,6 +39,7 @@ internal static class WorkspaceDocument
 
 public partial class MainWindow
 {
+    private readonly PcDiagnostics pcDiagnostics = new();
     private bool OwnChat => ReleaseProfile.AgentV2 && !settings.ClassicChat;
     private HashSet<string> activeChats = [];
     private readonly DispatcherTimer voiceSync = new() { Interval = TimeSpan.FromMilliseconds(350) };
@@ -113,6 +114,12 @@ public partial class MainWindow
                     return;
                 case "sidebar": ToggleSidebar_Click(this, new()); return;
                 case "project": ChooseProject_Click(this, new()); return;
+                case "diagnostics" when value.TryGetInt32(out var diagnosticId):
+                    string? report = null;
+                    try { report = await pcDiagnostics.ReadAsync(hardware?.SelectedGpu, ct); }
+                    catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception) { }
+                    Send(new { sid, type = "memory", requestId = diagnosticId, reading = report });
+                    return;
                 case "memory" when value.TryGetInt32(out var requestId):
                     string? reading = null;
                     if (hardware?.SelectedGpu is { } gpu)

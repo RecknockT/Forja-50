@@ -12,6 +12,18 @@ if (args.Contains("--early-exit-fixture"))
     return 0;
 }
 if (args.Contains("--gromi")) { await GromiTests.RunAsync(); return 0; }
+if (args.Contains("--pc-sample"))
+{
+    var hardware = await HardwareDetector.DetectAsync(default);
+    var reader = new PcDiagnostics();
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    var results = await Task.WhenAll(reader.ReadAsync(hardware.SelectedGpu, default), reader.ReadAsync(hardware.SelectedGpu, default));
+    if (results[0] != results[1] || !results[0].Contains("CPU") || !results[0].Contains("RAM física"))
+        throw new Exception("Diagnóstico concurrente inconsistente");
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { reading = results[0], elapsed = timer.ElapsedMilliseconds,
+        instructions = AgentConfiguration.ComposeInstructions(false, "") }));
+    return 0;
+}
 if (args.Contains("--integration")) return await Integration.RunAsync(args);
 if (args.Contains("--reference-probe"))
 {

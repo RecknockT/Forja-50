@@ -1,5 +1,9 @@
 # Estado verificable de Forja 50
 
+## Desarrollo 0.5.6-dev
+
+Forja consulta en paralelo los recursos del equipo y agrupa los servicios por proceso mediante Windows. El chat muestra los tiempos por etapa y los tokens leídos de caché cuando el motor los informa. La ventana tiene esquinas redondeadas en modo normal.
+
 ## Desarrollo 0.5.5-dev
 
 Las ediciones del chat de Forja tienen un selector de versiones bajo el mensaje. Se conserva localmente el tramo anterior desde el mensaje editado, con sus adjuntos y respuestas. Las versiones anteriores se consultan en modo de lectura. Las bifurcaciones explícitas siguen creando conversaciones independientes.

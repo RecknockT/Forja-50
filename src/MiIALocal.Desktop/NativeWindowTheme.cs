@@ -18,6 +18,8 @@ internal static class NativeWindowTheme
         var handle = new WindowInteropHelper(window).Handle;
         if (handle == IntPtr.Zero) return;
         var dark = 1;
+        var rounded = 2; // DWMWCP_ROUND
+        _ = DwmSetWindowAttribute(handle, 33, ref rounded, sizeof(int));
         var caption = 0x00201810; // COLORREF: #101820.
         var text = 0x00F1ECE2; // COLORREF: #E2ECF1.
         _ = DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));

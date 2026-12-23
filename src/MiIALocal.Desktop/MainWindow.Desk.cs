@@ -43,7 +43,7 @@ public partial class MainWindow
             WindowChrome.SetWindowChrome(this, new WindowChrome
             {
                 CaptionHeight = 31, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false
+                CornerRadius = new CornerRadius(9), UseAeroCaptionButtons = false
             });
         if (visible)
         {

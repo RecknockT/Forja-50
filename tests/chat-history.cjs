@@ -66,10 +66,14 @@ async function main(){
     w.HTMLElement.prototype.scrollIntoView=()=>{};
     w.AbortSignal=AbortSignal;
     let listener,opened,reject=false;
-    const versions=new Map();
+    const versions=new Map(),measurements=[];
     w.chrome={webview:{addEventListener:(_,cb)=>listener=cb,postMessage:msg=>{
       if(msg.action==="ready")listener({data:{type:"ready",sid:id,rules:""}});
       if(msg.action==="open")opened=msg.value;
+      if(["diagnostics","memory"].includes(msg.action)){
+        measurements.push(msg.action);
+        listener({data:{sid:id,type:"memory",requestId:msg.value,reading:"Lectura local"}});
+      }
       if(["saveVersion","readVersion"].includes(msg.action)){
         const {messages,key,requestId}=msg.value;
         const hash=String(versions.size+1).padStart(64,"0");
@@ -83,7 +87,22 @@ async function main(){
       if(!r.ok)console.error(path,r.status,(await r.clone().text()).slice(0,180));
       return r;
     };
-    w.eval('const cfg={engine:"Qwen4",limit:131072,fontSize:14,permission:0,vision:true};\n'+source("js")+'\nwindow.elapsed=responseTime;');
+    w.eval('const cfg={engine:"Qwen4",limit:131072,fontSize:14,permission:0,vision:true};\n'+source("js")+'\nObject.assign(window,{elapsed:responseTime,timingDetails,addContext,userText});');
+    const pc={text:"procesos o servicios que podriamos cerrar o optimizar de la pc"};
+    const original=pc.text;
+    await w.addContext(pc);
+    assert.equal(w.userText(pc),original);
+    assert.ok(pc.text.includes("Lectura local"));
+    await w.addContext({text:"revisalo otra vez"},pc);
+    await w.addContext({text:"RAM y VRAM"});
+    await w.addContext({text:"implementá servicios de facturación"});
+    await w.addContext({text:"¿Cómo funciona un procesador?"});
+    assert.deepEqual(measurements,["diagnostics","diagnostics","memory"]);
+    const step={time:{created:0,firstToken:1000,streamed:5000,completed:5000},tokens:{cache:{read:123}},content:[
+      {type:"reasoning",time:{created:1000,completed:2000}},{type:"text"},
+      {type:"tool",time:{ran:2000,completed:3500}},{type:"tool",time:{ran:3000,completed:4000}}]};
+    assert.match(w.timingDetails(pc,[step]),/Razonamiento 1,0 s · Herramientas 2,0 s · Generación 1,0 s · Caché 123/);
+    assert.equal(w.elapsed({time:{created:0},metadata:{forjaMeasurementMs:800}},[step]),"6 s");
     assert.equal(w.elapsed({time:{created:1000}},[{time:{created:2000,completed:3000}},{time:{created:58000,completed:66000}}]),"1 min 5 s");
     assert.equal(w.elapsed({time:{created:1000}},[{time:{created:2000}}]),"");
     const buttons=label=>[...doc.querySelectorAll("button")].filter(x=>x.textContent===label);
