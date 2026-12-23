@@ -80,7 +80,6 @@ public partial class MainWindow : Window
             if (state is RuntimeState.Stopped or RuntimeState.Error && PermissionChoice.SelectedIndex == (int)PermissionMode.Full)
                 PermissionChoice.SelectedIndex = (int)PermissionMode.Automatic;
             StatusLabel.Text = message;
-            if (state == RuntimeState.Loading && ModelStartup.IsVisible) StartupStage.Text = message;
             if (!closing && !exiting)
             {
                 memoryTimer.Interval = TimeSpan.FromSeconds(state is RuntimeState.Loading or RuntimeState.Stopping ? 1 : 4);
@@ -282,6 +281,14 @@ public partial class MainWindow : Window
                 await Task.Yield();
                 stayedInChat = Chat.IsVisible && Chat.Source == originalPage && !WelcomePane.IsVisible &&
                     !SettingsSidebar.IsVisible && ModelStartup.IsVisible && CancelStartup.IsVisible;
+                var stage = new ModelLoadProgress(2, "Cargando Qwen4 en la GPU", "RTX 5080 · Contexto de 128K");
+                ShowLoadProgress(stage, 63);
+                if (StartupBar.IsIndeterminate || StartupBar.Value != 63 || StartupMetrics.Text != "63 %")
+                    throw new InvalidOperationException("Falta el porcentaje de carga.");
+                CapturePreview(ModelStartup, "carga.png", "--preview-load");
+                ShowLoadProgress(stage, null);
+                if (!StartupBar.IsIndeterminate || StartupMetrics.Text.Length > 0)
+                    throw new InvalidOperationException("Se mostró un porcentaje sin medición.");
                 CancelStartup.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 token.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("El botón no canceló el inicio.");
@@ -1649,7 +1656,8 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("La carpeta del chat no está disponible. Podés seguir leyendo el historial.");
             project = chat.Directory;
         }
-        Task<string> StartModel() => runtime.StartAsync(settings, gpu, project, ct, (PermissionMode)PermissionChoice.SelectedIndex, selected);
+        Task<string> StartModel() => WithLoadProgressAsync(
+            () => runtime.StartAsync(settings, gpu, project, ct, (PermissionMode)PermissionChoice.SelectedIndex, selected), ct);
         if (runtime.Browsing)
             await StartFromHistoryAsync(StartModel, project, selected, ct);
         else
@@ -1660,18 +1668,20 @@ public partial class MainWindow : Window
     {
         // Keep the read-only document on screen while the local agent changes.
         StatusPanel.Visibility = Visibility.Collapsed;
-        StartupStage.Text = "Iniciando la IA…";
+        ShowTransition("Preparando el inicio", "Podés seguir leyendo la conversación.");
         ModelStartup.Visibility = Visibility.Visible;
         CancelStartup.IsEnabled = true;
         try
         {
             await runtime.StopAsync();
-            await OpenChatAsync(await startModel());
+            var url = await startModel();
+            ShowTransition("Abriendo el chat", "El modelo ya está listo.");
+            await OpenChatAsync(url);
         }
         catch (Exception ex) when (!closing)
         {
             CancelStartup.IsEnabled = false;
-            StartupStage.Text = "Volviendo al historial…";
+            ShowTransition("Volviendo al historial", "Recuperando la conversación con la IA apagada.");
             if (runtime.State == RuntimeState.Ready) await runtime.StopAsync();
             await OpenHistoryAsync(memoryLifetime.Token, project, selected);
             if (ex is OperationCanceledException && ct.IsCancellationRequested) return;
@@ -1759,7 +1769,7 @@ public partial class MainWindow : Window
     {
         var selected = CurrentSession();
         var project = settings.LastProject;
-        StartupStage.Text = "Deteniendo la IA y liberando memoria…";
+        ShowTransition("Deteniendo la IA", "Liberando memoria y volviendo al modo de lectura.");
         CancelStartup.Visibility = Visibility.Collapsed;
         ModelStartup.Visibility = Visibility.Visible;
         try
@@ -1782,7 +1792,7 @@ public partial class MainWindow : Window
         if (ModelStartup.IsVisible)
         {
             CancelStartup.IsEnabled = false;
-            StartupStage.Text = "Cancelando el inicio…";
+            ShowTransition("Cancelando el inicio", "Liberando la memoria del modelo.");
         }
         if (preparing || visualPane.IsPreparing) { preparationPaused = true; StatusLabel.Text = "Pausando y guardando el progreso..."; }
         operation?.Cancel();

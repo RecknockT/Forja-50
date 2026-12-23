@@ -9,6 +9,23 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
+    private static void CapturePreview(FrameworkElement element, string file, string option = "--preview-profile")
+    {
+        if (App.Argument(option) is not { } folder) return;
+        Directory.CreateDirectory(folder);
+        element.UpdateLayout();
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * 2),
+            (int)Math.Ceiling(element.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
+        var drawing = new DrawingVisual();
+        using (var dc = drawing.RenderOpen())
+            dc.DrawRectangle(new VisualBrush(element), null, new Rect(element.RenderSize));
+        bitmap.Render(drawing);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output = File.Create(Path.Combine(folder, file));
+        png.Save(output);
+    }
+
     private async Task SmokeProfileAsync()
     {
         var temp = new AppPaths(Path.Combine(paths.Root, "profile-test"));
@@ -17,28 +34,11 @@ public partial class MainWindow
         if (((Grid)DeskAvatar.Content).Children[1] is not TextBlock { Text: "Á" })
             throw new InvalidDataException("Inicial de perfil incorrecta.");
 
-        void Capture(FrameworkElement element, string file)
-        {
-            if (App.Argument("--preview-profile") is not { } folder) return;
-            Directory.CreateDirectory(folder);
-            element.UpdateLayout();
-            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * 2),
-                (int)Math.Ceiling(element.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
-            var drawing = new DrawingVisual();
-            using (var dc = drawing.RenderOpen())
-                dc.DrawRectangle(new VisualBrush(element), null, new Rect(element.RenderSize));
-            bitmap.Render(drawing);
-            var png = new PngBitmapEncoder();
-            png.Frames.Add(BitmapFrame.Create(bitmap));
-            using var output = File.Create(Path.Combine(folder, file));
-            png.Save(output);
-        }
-
         var menu = CreateProfileMenu();
         menu.IsOpen = true;
         await Task.Delay(250);
         if (!menu.IsOpen || menu.Items.Count < 5) throw new InvalidDataException("No se abrió el menú de perfil.");
-        Capture(menu, "menu.png");
+        CapturePreview(menu, "menu.png");
         menu.IsOpen = false;
         var file = Path.Combine(temp.Root, "photo.png");
         Directory.CreateDirectory(temp.Root);
@@ -53,7 +53,7 @@ public partial class MainWindow
         {
             editor.RemovePhoto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             editor.NameInput.Text = "María López";
-            Capture((FrameworkElement)editor.Content, "perfil.png");
+            CapturePreview((FrameworkElement)editor.Content, "perfil.png");
             editor.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (editor.IsVisible) editor.Close();
         };

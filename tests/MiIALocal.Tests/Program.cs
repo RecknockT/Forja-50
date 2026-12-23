@@ -140,6 +140,33 @@ void Assert(bool condition, string message) { if (!condition) throw new Exceptio
 async Task Throws<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Se esperaba " + typeof(T).Name); }
 DownloadAsset Asset(byte[] bytes) => new("test", "Prueba", "https://example.invalid/model", Convert.ToHexStringLower(SHA256.HashData(bytes)), "model.bin", bytes.Length);
 
+await Test("Avance de verificación y carga de Basalt", async () =>
+{
+    var data = new byte[1048579];
+    var file = Path.Combine(root, "load-progress.bin");
+    await File.WriteAllBytesAsync(file, data);
+    var asset = Asset(data);
+    long last = 0;
+    void Report(long done, long total)
+    {
+        Assert(done >= last && done <= total && total == data.Length, "Avance de lectura inválido.");
+        last = done;
+    }
+    Assert(await VerifiedDownloader.MatchesAsync(file, asset, default, Report) && last == data.Length, "Verificación incompleta.");
+    data[0] = 1;
+    Assert(!await VerifiedDownloader.MatchesAsync(file, Asset(data), default, (_, _) => { }), "Se aceptó un archivo distinto.");
+    foreach (var (body, expected) in new (string, double?)[]
+    {
+        ("""{"loading":true,"percent":63}""", 63),
+        ("""{"loading":true,"percent":null}""", null),
+        ("""{"loading":false,"percent":100}""", null),
+        ("""{"loading":true,"percent":109}""", null)
+    })
+    {
+        using var client = new HttpClient(new Handler(_ => new(HttpStatusCode.ServiceUnavailable) { Content = new StringContent(body) }));
+        Assert(await BasaltProfile.ReadLoadPercentAsync(client, 12345, "fixture", default) == expected, "Avance incorrecto.");
+    }
+});
 await Test("Gromi comparte solo el modelo mientras está habilitado", GromiTests.RunAsync);
 await DownloadTests.RunAsync(root, Assert, Test);
 await StorageCleanupTests.RunAsync(root, Assert, Test);

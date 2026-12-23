@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 namespace MiIALocal.Core;
 
 public enum RuntimeState { Stopped, Loading, Ready, Stopping, Error }
+public sealed record ModelLoadProgress(int Step, string Title, string Detail, double? Percent = null);
 public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -42,6 +43,13 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     public GpuMemorySample? BeforeLoad { get; private set; }
     public RuntimeState State { get; private set; } = RuntimeState.Stopped;
     public event Action<RuntimeState, string>? StateChanged;
+    private volatile ModelLoadProgress? loadProgress;
+    public ModelLoadProgress? LoadProgress => State == RuntimeState.Loading ? loadProgress : null;
+    public Task<double?> ReadLoadPercentAsync(CancellationToken ct) =>
+        LoadProgress?.Step == 2 && model != null && loadingBasalt
+            ? BasaltProfile.ReadLoadPercentAsync(client, ModelPort, modelKey, ct)
+            : Task.FromResult<double?>(null);
+    private bool loadingBasalt;
     private void SetState(RuntimeState state, string text) { State = state; StateChanged?.Invoke(state, text); }
 
     public bool Browsing => State == RuntimeState.Stopped && History != null && !ModelReady;
@@ -124,7 +132,9 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 Directory.CreateDirectory(workingDirectory);
             }
             if (!new Provisioner(paths, new VerifiedDownloader(client)).IsPrepared(settings)) throw new InvalidOperationException("Primero prepará la IA o importá tu modelo descargado.");
-            SetState(RuntimeState.Loading, $"Cargando {(qwen4 ? "Qwen4" : inkling ? "Inkling" : "Qwen")} en tu placa...");
+            var shortName = qwen4 ? "Qwen4" : inkling ? "Inkling" : "Qwen";
+            loadProgress = new(1, $"Verificando {shortName}", "Comprobando los archivos locales del modelo.");
+            SetState(RuntimeState.Loading, loadProgress.Title);
             if (agent is not null) { await agent.DisposeAsync(); agent = null; }
             if (model is not null && loadedProfile != profileKey) { await model.DisposeAsync(); model = null; }
             if (!ModelReady)
@@ -134,7 +144,10 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 ModelPort = FreePort();
                 modelKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
                 if (model is not null) { await model.DisposeAsync(); model = null; }
-                if (!await VerifiedDownloader.MatchesAsync(modelPath, modelAsset, ct)) throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
+                if (!await VerifiedDownloader.MatchesAsync(modelPath, modelAsset, ct, (done, total) =>
+                    loadProgress = new(1, $"Verificando {shortName}", $"{done / 1073741824d:N1} de {total / 1073741824d:N1} GiB leídos del disco",
+                        total > 0 ? 100d * done / total : null)))
+                    throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (qwen4 && !basalt && !await VerifiedDownloader.MatchesAsync(QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
                     throw new InvalidDataException("Los embeddings de Qwen4 no coinciden con esta versión.");
                 if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
@@ -151,6 +164,9 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                     ? QwenPlannerProfile.CpuExpertLayers(BeforeLoad!.FreeMiB, context)
                     : 0;
                 var modelLog = NewLog("modelo");
+                loadingBasalt = basalt;
+                loadProgress = new(2, $"Cargando {shortName} en la GPU", $"{gpu.Name} · Contexto de {context / 1024}K");
+                SetState(RuntimeState.Loading, loadProgress.Title);
                 model = settings.EngineMode switch
                 {
                     EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog),
@@ -177,7 +193,9 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 loadedProfile = profileKey;
             }
             ct.ThrowIfCancellationRequested();
-            SetState(RuntimeState.Loading, "Modelo listo. Abriendo OpenCode…");
+            loadingBasalt = false;
+            loadProgress = new(3, "Conectando el chat", $"{shortName} ya está cargado. Preparando las herramientas locales.");
+            SetState(RuntimeState.Loading, loadProgress.Title);
             AgentPort = FreePort(); AgentPassword = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             var instruction = Path.Combine(paths.Root, "instrucciones.md");
             var gitEnvironment = GitHubConnection.GitEnvironment(paths);
@@ -212,7 +230,8 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
             var history = History!;
             if (v2 && ChatMigration.Needed(paths))
             {
-                SetState(RuntimeState.Loading, "Migrando los chats de OpenCode 1. Se conserva el historial original…");
+                loadProgress = new(3, "Importando los chats anteriores", "Se conserva el historial original.");
+                SetState(RuntimeState.Loading, loadProgress.Title);
                 await ChatMigration.RunAsync(paths, client, history, ct);
             }
             settings.LastProject = selectedProject;

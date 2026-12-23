@@ -5,6 +5,27 @@ namespace MiIALocal.Core;
 
 public static class BasaltProfile
 {
+    // Basalt also returns progress with HTTP 503 while its blocking /load request is in flight.
+    public static async Task<double?> ReadLoadPercentAsync(HttpClient client, int port, string key, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/health");
+        request.Headers.Authorization = new("Bearer", key);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(1));
+        try
+        {
+            using var result = await client.SendAsync(request, timeout.Token);
+            if (!result.IsSuccessStatusCode && result.StatusCode != System.Net.HttpStatusCode.ServiceUnavailable) return null;
+            using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync(timeout.Token));
+            var body = json.RootElement;
+            return body.ValueKind == JsonValueKind.Object &&
+                body.TryGetProperty("loading", out var loading) && loading.ValueKind == JsonValueKind.True &&
+                body.TryGetProperty("percent", out var value) && value.ValueKind == JsonValueKind.Number &&
+                value.TryGetDouble(out var percent) && percent is >= 0 and <= 100 ? percent : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException) { return null; }
+    }
+
     public static Task WaitForModelAsync(OwnedProcess process, HttpClient client, int port, string key, CancellationToken ct)
     {
         var health = new Uri($"http://127.0.0.1:{port}/health");

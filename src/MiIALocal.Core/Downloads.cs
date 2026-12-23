@@ -20,10 +20,29 @@ public sealed record DownloadOptions(int Connections = 16, int ChunkBytes = 64 *
 public sealed class VerifiedDownloader(HttpClient client, DownloadOptions? options = null)
 {
     private readonly DownloadOptions options = options ?? new();
-    public static async Task<bool> MatchesAsync(string file, DownloadAsset asset, CancellationToken ct)
+    public static async Task<bool> MatchesAsync(string file, DownloadAsset asset, CancellationToken ct,
+        Action<long, long>? progress = null)
     {
         if (!File.Exists(file) || (asset.Bytes is long size && new FileInfo(file).Length != size)) return false;
-        await using var input = File.OpenRead(file);
+        await using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (progress != null)
+        {
+            var total = input.Length;
+            var buffer = new byte[1024 * 1024];
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var clock = Stopwatch.StartNew();
+            int count;
+            while ((count = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) != 0)
+            {
+                hash.AppendData(buffer, 0, count);
+                if (clock.ElapsedMilliseconds < 200) continue;
+                progress(input.Position, total);
+                clock.Restart();
+            }
+            progress(input.Position, total);
+            return Convert.ToHexStringLower(hash.GetHashAndReset()).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase);
+        }
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(input, ct)).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase);
     }
     public async Task DownloadAsync(DownloadAsset asset, string destination, IProgress<PreparationProgress>? progress, CancellationToken ct)
