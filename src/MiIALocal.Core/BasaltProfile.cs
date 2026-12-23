@@ -6,7 +6,9 @@ namespace MiIALocal.Core;
 public static class BasaltProfile
 {
     public const string ModelName = "Qwen4-35B-A3B · Basalt NVFP4 + DFlash 2";
-    public const int MinimumFreeMiB = 14000;
+    public const int MinimumRamMiB = 19 * 1024;
+    public const int Automatic128VramMiB = 14000;
+    public static int MinimumFreeFor(int context) => Expanded(context) ? 14000 : 13824;
     public const int ReserveMiB = 1050;
     internal const string DirectoryName = "basalt-v0.10.0-windows-x64";
     public static readonly DownloadAsset Engine = new("basalt-0.10.0", "Basalt 0.10.0",
@@ -70,11 +72,10 @@ public static class BasaltProfile
     public static void CheckMemory(int context, HardwareReport hardware)
     {
         Validate(context);
-        if (!Expanded(context)) return;
-        if (!Contexts(hardware).Contains(context))
+        if (Expanded(context) && !Contexts(hardware).Contains(context))
             throw new InvalidOperationException("192K y 256K requieren RTX 50 y 64 GB de RAM instalados.");
-        if (hardware.AvailableRamMiB < LargeRamMiB)
-            throw new InvalidOperationException("Para probar 192K o 256K liberá al menos 36 GiB de RAM o elegí 128K.");
+        if (GpuProfiles.StartRamProblem(EngineMode.Basalt, context, hardware.AvailableRamMiB) is { } problem)
+            throw new InvalidOperationException(problem);
     }
 
     public static string Configuration(string model, int gpu, int context)

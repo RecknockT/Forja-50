@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "status": "alternative-swift-profile",
   "gpu": "NVIDIA GeForce RTX 3090",
   "vramGiB": 24,
   "ramInstalledGiB": 32,

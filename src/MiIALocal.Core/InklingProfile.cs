@@ -6,7 +6,8 @@ public static class InklingProfile
 {
     public const string ModelId = "inkling-local";
     public const string ModelName = "Inkling 2 Mini · GSQ-RCO IQ3_S";
-    public const string RuntimeVersion = "b13581";
+    private static readonly bool Preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
+    public static readonly string RuntimeVersion = Preview ? "b13638" : "b13581";
     public const int Context = 65536;
     public const int ExperimentalContext = 98304;
     public const int MaxExperimentalContext = 131072;
@@ -27,10 +28,13 @@ public static class InklingProfile
     public static readonly DownloadAsset Draft = new("inkling-draft", "Inkling DSpark Q8_0",
         "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/Mainline_Support/dspark-Inkling-2-Mini-Q8_0.gguf_file",
         "3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0", "dspark-Inkling-2-Mini-Q8_0.gguf", 503889952);
-    private const string RuntimeUrl = "https://github.com/ggml-org/llama.cpp/releases/download/" + RuntimeVersion + "/";
-    private const string EngineArchive = "llama-" + RuntimeVersion + "-bin-win-cuda-13.5-x64.zip";
+    private static readonly string RuntimeUrl = "https://github.com/ggml-org/llama.cpp/releases/download/" + RuntimeVersion + "/";
+    private static readonly string EngineArchive = "llama-" + RuntimeVersion + "-bin-win-cuda-13.5-x64.zip";
     private const string CudaArchive = "cudart-llama-bin-win-cuda-13.5-x64.zip";
-    public static readonly DownloadAsset Engine = new("llama-inkling", "llama.cpp " + RuntimeVersion, RuntimeUrl + EngineArchive,
+    public static readonly DownloadAsset Engine = Preview
+        ? new("llama-inkling-b13638", "llama.cpp b13638 (preview)", RuntimeUrl + EngineArchive,
+            "fd48ef33c75a1e04cd74f54668caff12edf4119885ee41a0ee20237bea649c64", EngineArchive, 241000617)
+        : new("llama-inkling", "llama.cpp " + RuntimeVersion, RuntimeUrl + EngineArchive,
         "aa26af619f0ee6e69438adec992caf51387e1fb4a6e2c74306216263ffce6324", EngineArchive, 239833763);
     public static readonly DownloadAsset Cuda = new("llama-inkling-cuda", "Bibliotecas CUDA 13.5", RuntimeUrl + CudaArchive,
         "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba", CudaArchive, 426314199);

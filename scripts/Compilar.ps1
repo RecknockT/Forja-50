@@ -2,6 +2,7 @@
 param([switch]$Publicar, [string]$CompiladorInstalador)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
+$env:DOTNET_ROOT_X64 = Join-Path $projectRoot '.tools\dotnet'
 $version = [regex]::Match([IO.File]::ReadAllText((Join-Path $projectRoot 'src\MiIALocal.Core\Configuration.cs')), 'public const string Version = "([^"]+)"').Groups[1].Value
 if ($version -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') { throw 'La version del producto no es valida.' }
 $dotnetExe = Join-Path $projectRoot '.tools\dotnet\dotnet.exe'
@@ -12,7 +13,7 @@ $env:DOTNET_CLI_HOME = Join-Path $projectRoot '.tools\dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $projectRoot '.tools\nuget'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-& $dotnetExe build (Join-Path $projectRoot 'MiIALocal.slnx') -c Release --nologo
+& $dotnetExe build (Join-Path $projectRoot 'MiIALocal.slnx') -c Release --nologo -p:ForjaDevelopment=true
 if ($LASTEXITCODE -ne 0) { throw 'La compilación falló.' }
 & $dotnetExe run --project (Join-Path $projectRoot 'tests\MiIALocal.Tests') -c Release --no-build
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas fallaron.' }
@@ -22,12 +23,13 @@ if ($env:FORJA_TEST_PYTHON) {
     & $env:FORJA_TEST_PYTHON (Join-Path $projectRoot 'tests/wan_stage_test.py')
     if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba de etapas Wan.' }
 }
-& (Join-Path $PSScriptRoot 'Verificar-Cierre.ps1') -Aplicacion (Join-Path $projectRoot 'src\MiIALocal.Desktop\bin\Release\net10.0-windows\Forja 50.exe')
-& (Join-Path $PSScriptRoot 'Verificar-Configuracion.ps1') -Aplicacion (Join-Path $projectRoot 'src\MiIALocal.Desktop\bin\Release\net10.0-windows\Forja 50.exe')
-& (Join-Path $PSScriptRoot 'Verificar-Perfiles.ps1') -Aplicacion (Join-Path $projectRoot 'src\MiIALocal.Desktop\bin\Release\net10.0-windows\Forja 50.exe')
-& (Join-Path $PSScriptRoot 'Verificar-Modos.ps1') -Aplicacion (Join-Path $projectRoot 'src\MiIALocal.Desktop\bin\Release\net10.0-windows\Forja 50.exe')
-& (Join-Path $PSScriptRoot 'Verificar-CuentaYLimpieza.ps1') -Aplicacion (Join-Path $projectRoot 'src\MiIALocal.Desktop\bin\Release\net10.0-windows\Forja 50.exe')
-& (Join-Path $PSScriptRoot 'Verificar-Almacenamiento.ps1') -Aplicacion (Join-Path $projectRoot 'src\MiIALocal.Desktop\bin\Release\net10.0-windows\Forja 50.exe')
+$developmentApp = Join-Path $projectRoot 'src\MiIALocal.Desktop\bin\dev\Release\net10.0-windows\Forja 50.exe'
+& (Join-Path $PSScriptRoot 'Verificar-Cierre.ps1') -Aplicacion $developmentApp
+& (Join-Path $PSScriptRoot 'Verificar-Configuracion.ps1') -Aplicacion $developmentApp
+& (Join-Path $PSScriptRoot 'Verificar-Perfiles.ps1') -Aplicacion $developmentApp
+& (Join-Path $PSScriptRoot 'Verificar-Modos.ps1') -Aplicacion $developmentApp
+& (Join-Path $PSScriptRoot 'Verificar-CuentaYLimpieza.ps1') -Aplicacion $developmentApp
+& (Join-Path $PSScriptRoot 'Verificar-Almacenamiento.ps1') -Aplicacion $developmentApp
 if (!$Publicar) { return }
 if ($CompiladorInstalador) {
     & (Join-Path $PSScriptRoot 'Verificar-Instalador.ps1') -Compilador $CompiladorInstalador

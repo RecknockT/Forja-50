@@ -303,12 +303,24 @@ public partial class MainWindow : Window
             foreach (var (name, memory, prefill) in new[] { ("NVIDIA GeForce RTX 5080", 16303, 896), ("NVIDIA GeForce RTX 5070 Ti", 16303, 512), ("NVIDIA GeForce RTX 3090", 24576, 512) })
             {
                 settings.EngineMode = EngineMode.NInfer5080; settings.UseRecommendedEngine = true; settings.UseRecommendedProfile = true; settings.ContextTokens = 65536;
-                hardware = new([new(0, name, memory, memory, "fixture")], 32);
+                settings.AutomaticContext = true;
+                hardware = new([new(0, name, memory, memory, "fixture")], 32) { AvailableRamMiB = name.EndsWith("3090") ? 15000 : 19456 };
                 ApplyHardwareProfile(); RefreshControls();
                 if (hardware.Problem is not null || !ConfigurationSummary.Text.Contains(hardware.SelectedGpu!.Profile)) throw new InvalidDataException("Falta el perfil detectado.");
+                if (ContextChoice.SelectedIndex != ContextOptions.Length) throw new InvalidDataException("Falta Automático.");
+                ContextChoice.SelectedIndex = 1;
+                var full = hardware;
+                hardware = hardware with { Gpus = [hardware.SelectedGpu! with { FreeMiB = name.EndsWith("3090") ? 19500 : 13824 }] };
+                ApplyHardwareProfile();
+                if (settings.AutomaticContext || settings.ContextTokens != 131072) throw new InvalidDataException("Se perdió 128K manual.");
+                ContextChoice.SelectedIndex = ContextOptions.Length;
+                if (!settings.AutomaticContext || settings.ContextTokens != 98304) throw new InvalidDataException("No bajó a 96K automático.");
+                hardware = full;
+                ApplyHardwareProfile();
+                if (settings.ContextTokens != 131072) throw new InvalidDataException("No recuperó 128K automático.");
                 if (name.EndsWith("3090"))
                 {
-                    if (ModeChoice.SelectedIndex != 2 || ((System.Windows.Controls.ComboBoxItem)ModeChoice.Items[1]).IsEnabled || settings.ContextTokens != 131072 || ContextChoice.Items.Count != 2 || !ConfigurationSummary.Text.Contains("PolyStrata"))
+                    if (ModeChoice.SelectedIndex != 2 || ((System.Windows.Controls.ComboBoxItem)ModeChoice.Items[1]).IsEnabled || settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3 || !ConfigurationSummary.Text.Contains("PolyStrata"))
                         throw new InvalidDataException("La 3090 no eligió KVMem/128K o permite el motor RTX 50.");
                     ModeChoice.SelectedIndex = 1;
                     if (settings.EngineMode != EngineMode.Qwen4 || ModeChoice.SelectedIndex != 2) throw new InvalidDataException("Se aceptó un motor incompatible.");
@@ -356,7 +368,7 @@ public partial class MainWindow : Window
                     }
                     hardware = hardware with { InstalledRamGiB = 32, RamGiB = 31.2 };
                     ApplyHardwareProfile();
-                    if (settings.ContextTokens != 131072 || ContextChoice.Items.Count != 2)
+                    if (settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3)
                         throw new InvalidDataException("No se restauró 128K al volver a 32 GB.");
                     ModeChoice.SelectedIndex = 2;
                     ContextChoice.SelectedIndex = 1;
@@ -406,6 +418,15 @@ public partial class MainWindow : Window
                     Gpus = hardware.Gpus.Select(item => item.Index == gpu.Index ? item with { FreeMiB = sample.FreeMiB, TotalMiB = sample.TotalMiB } : item).ToArray()
                 };
                 RamLabel.Text = $"RAM: {ram.Free / 1024d:0.0} GiB libres de {hardware.RamGiB:0.0} GiB";
+                if (!busy && !ContextChoice.IsDropDownOpen && settings.Mode == AppMode.Programming
+                    && runtime.State is RuntimeState.Stopped or RuntimeState.Error
+                    && GpuProfiles.AdjustContext(settings, hardware))
+                {
+                    PopulateContextChoices();
+                    UpdateVoiceUiState();
+                    UpdateContextDetail();
+                    UpdateConfigurationSummary();
+                }
             }
             RefreshControls();
         }
@@ -604,6 +625,18 @@ public partial class MainWindow : Window
         if (settings is null || paths is null || populatingContext) return; // XAML may raise this during InitializeComponent.
         var options = ContextOptions;
         var index = ContextChoice.SelectedIndex;
+        if (index == options.Length && GpuProfiles.SupportsAutomaticContext(settings))
+        {
+            settings.AutomaticContext = true;
+            if (hardware != null) GpuProfiles.AdjustContext(settings, hardware);
+            PopulateContextChoices();
+            UpdateVoiceUiState();
+            paths.SaveSettings(settings);
+            UpdateContextDetail();
+            UpdateConfigurationSummary();
+            RefreshControls();
+            return;
+        }
         if (index < 0 || index >= options.Length) return;
         var requestedContext = options[index];
         EngineTuning? recommended = null;
@@ -629,9 +662,10 @@ public partial class MainWindow : Window
             return;
         }
         settings.ContextTokens = requestedContext;
+        if (GpuProfiles.SupportsAutomaticContext(settings)) settings.AutomaticContext = false;
         UpdateVoiceUiState();
         if (recommended is not null) settings.Tuning = recommended;
-        if (!synchronizingProfile) settings.UseRecommendedProfile = false;
+        if (!synchronizingProfile && settings.EngineMode == EngineMode.KvMem) settings.UseRecommendedProfile = false;
         paths.SaveSettings(settings);
         UpdateContextDetail();
         UpdateConfigurationSummary();
@@ -667,6 +701,12 @@ public partial class MainWindow : Window
             var options = ContextOptions;
             foreach (var tokens in options) ContextChoice.Items.Add(ContextLabel(settings.EngineMode, tokens));
             var index = Array.IndexOf(options, settings.ContextTokens);
+            if (GpuProfiles.SupportsAutomaticContext(settings))
+            {
+                ContextChoice.Items.Add(settings.AutomaticContext
+                    ? $"Automático · {settings.ContextTokens / 1024}K" : "Automático · 96K o 128K");
+                if (settings.AutomaticContext) index = options.Length;
+            }
             ContextChoice.SelectedIndex = index >= 0 ? index : 0;
         }
         finally { populatingContext = guard; }
@@ -712,7 +752,7 @@ public partial class MainWindow : Window
     {
         if (settings.EngineMode == EngineMode.Basalt)
         {
-            DetailLabel.Text = $"Basalt · {settings.ContextTokens / 1024}K · {BasaltProfile.MinimumFreeMiB:N0} MiB libres para iniciar.";
+            DetailLabel.Text = $"Basalt · {settings.ContextTokens / 1024}K · {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB libres para iniciar.";
             return;
         }
         if (settings.EngineMode == EngineMode.Qwen4)
@@ -747,6 +787,7 @@ public partial class MainWindow : Window
         else if (settings.EngineMode == EngineMode.Qwen4) settings.ContextTokens = GpuProfiles.Is3090(settings) ? QwenPlannerProfile.ExtendedContext : QwenPlannerProfile.Context;
         else if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
         else if (!GpuProfiles.KvMemContexts(settings).Contains(settings.ContextTokens)) settings.ContextTokens = ReleaseProfile.Context;
+        if (hardware != null) GpuProfiles.AdjustContext(settings, hardware);
         paths.SaveSettings(settings);
         ApplyModeToUi(); RefreshControls(); UpdateContextDetail();
         StatusLabel.Text = "Perfil seleccionado. Pulsá Preparar IA para descargar los componentes que falten.";
@@ -779,7 +820,7 @@ public partial class MainWindow : Window
         if (settings.EngineMode == EngineMode.Basalt)
         {
             ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
-                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeMiB:N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
+                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
         if (settings.EngineMode == EngineMode.Qwen4)
@@ -812,6 +853,7 @@ public partial class MainWindow : Window
     {
         if (hardware?.SelectedGpu is not { } gpu) return;
         _ = GpuProfiles.Apply(settings, gpu);
+        if (runtime.State is RuntimeState.Stopped or RuntimeState.Error) GpuProfiles.AdjustContext(settings, hardware);
         if (settings.EngineMode == EngineMode.Basalt && !ContextOptions.Contains(settings.ContextTokens))
             settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
         LicenseCheck.IsChecked = settings.LicenseAccepted;

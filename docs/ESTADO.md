@@ -1,6 +1,10 @@
 # Estado verificable de Forja 50
 
-11 de diciembre de 2026 · desarrollo 0.4.35.
+## Desarrollo 0.5.3-dev
+
+Qwen4 sigue como modelo principal. OpenCode 2.6.7 y contexto automático de 96K o 128K. [Criterios y pruebas pendientes](REVISION-0.5.3.md). En 0.5.2-dev se agrupó la actividad del chat y se incorporaron lecturas de RAM y VRAM.
+
+## Historial hasta el 11 de diciembre de 2026
 
 ## Plan predeterminado en OpenCode · 0.4.35
 

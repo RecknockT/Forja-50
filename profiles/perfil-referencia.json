@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "development-reference-rtx5080-not-all-hardware-qualified",
+  "status": "legacy-swift-reference",
   "platform": "windows11-x64-desktop",
   "gpu": "NVIDIA GeForce RTX 5080",
   "vramGiB": 16,

@@ -135,6 +135,98 @@ await Rtx3090Tests.RunAsync(root, Assert, Test);
 await GitHubTests.RunAsync(root, Assert, Test);
 await VisualTests.RunAsync(root, Assert, Test);
 
+await Test("Contexto automático en las tres placas y selección manual", () =>
+{
+    foreach (var name in new[] { "5080", "5070 Ti", "3090" })
+    {
+        var ampere = name == "3090";
+        var threshold = ampere ? 20000 : 14000;
+        var gpu = new GpuInfo(0, "NVIDIA GeForce RTX " + name, ampere ? 24576 : 16384, threshold, "fixture");
+        var ram = ampere ? 15000 : 19456;
+        var report = new HardwareReport([gpu], 32) { AvailableRamMiB = ram };
+        var s = new AppSettings();
+        GpuProfiles.Apply(s, gpu);
+        Assert(s.EngineMode == (ampere ? EngineMode.Qwen4 : EngineMode.Basalt), "Motor inesperado");
+        Assert(s.AutomaticContext, "Falta contexto automático inicial");
+        var lower = ampere ? 18500 : 13824;
+        foreach (var free in new[] { lower - 1, lower, lower + 1, threshold - 1, threshold, threshold + 1 })
+        {
+            var sample = report with { Gpus = [gpu with { FreeMiB = free }] };
+            GpuProfiles.AdjustContext(s, sample);
+            Assert(s.ContextTokens == (free >= threshold ? 131072 : 98304), $"Selección incorrecta con {free} MiB");
+            Assert((GpuProfiles.MemoryProblem(s.EngineMode, 98304, sample) == null) == (free >= lower), "Mínimo 96K");
+            Assert((GpuProfiles.MemoryProblem(s.EngineMode, 131072, sample) == null) == (free >= (ampere ? 20000 : 13824)), "Mínimo 128K");
+        }
+        foreach (var context in QwenPlannerProfile.Contexts)
+        {
+            Assert(GpuProfiles.MemoryProblem(s.EngineMode, context, report with { AvailableRamMiB = ram - 1 }) != null, "Se omitió el mínimo de RAM");
+            Assert(GpuProfiles.MemoryProblem(s.EngineMode, context, report) == null, "Se rechazó el mínimo de RAM");
+        }
+        Assert(!GpuProfiles.AdjustContext(s, report with { AvailableRamMiB = ram - 1 }) && s.ContextTokens == 131072,
+            "La RAM insuficiente debe bloquear el arranque sin cambiar el contexto");
+        Assert(!GpuProfiles.AdjustContext(s, report with { AvailableRamMiB = 0 }), "Muestra ausente");
+        Assert(GpuProfiles.AdjustContext(s, report with { Gpus = [gpu with { FreeMiB = threshold - 1 }] })
+            && s.ContextTokens == 98304, "VRAM");
+        s.AutomaticContext = false;
+        GpuProfiles.Apply(s, gpu);
+        Assert(!GpuProfiles.AdjustContext(s, report) && s.ContextTokens == 98304, "Se perdió 96K manual");
+        s.AutomaticContext = true;
+        s.EngineMode = ampere ? EngineMode.KvMem : EngineMode.Inkling;
+        Assert(!GpuProfiles.AdjustContext(s, report), "Se alteró el motor alternativo");
+    }
+    return Task.CompletedTask;
+});
+
+await Test("RAM de arranque para motores alternativos y pruebas de memoria", async () =>
+{
+    foreach (var engine in new[] { EngineMode.Inkling, EngineMode.KvMem, EngineMode.Qwen4 })
+    foreach (var context in engine == EngineMode.Inkling ? InklingProfile.Contexts :
+        engine == EngineMode.KvMem ? new[] { 32768, 65536, 131072 } : QwenPlannerProfile.Contexts)
+    {
+        Assert(GpuProfiles.StartRamProblem(engine, context, 14999) != null
+            && GpuProfiles.StartRamProblem(engine, context, 15000) == null, $"RAM incorrecta en {engine} {context}");
+    }
+    var pc = new HardwareReport([new(0, "NVIDIA GeForce RTX 5080", 16384, 15000, "fixture")], 64);
+    foreach (var context in BasaltProfile.Contexts(pc))
+    {
+        var minimum = BasaltProfile.Expanded(context) ? 36864 : 19456;
+        await Throws<InvalidOperationException>(() =>
+        {
+            BasaltProfile.CheckMemory(context, pc with { AvailableRamMiB = minimum - 1 });
+            return Task.CompletedTask;
+        });
+        BasaltProfile.CheckMemory(context, pc with { AvailableRamMiB = minimum });
+    }
+});
+
+await Test("Migración del contexto manual y persistencia del automático", () =>
+{
+    var store = new AppPaths(Path.Combine(root, "context-choice"));
+    store.SaveSettings(new());
+    File.WriteAllText(store.SettingsFile, """{"EngineMode":4,"UseRecommendedProfile":true,"ContextTokens":131072}""");
+    Assert(store.LoadSettings().AutomaticContext, "Se perdió el perfil recomendado");
+    File.WriteAllText(store.SettingsFile, """{"EngineMode":4,"UseRecommendedProfile":false,"ContextTokens":98304}""");
+    var saved = store.LoadSettings();
+    Assert(!saved.AutomaticContext && saved.ContextTokens == 98304, "Se perdió el ajuste anterior");
+    saved.AutomaticContext = true;
+    store.SaveSettings(saved);
+    Assert(store.LoadSettings().AutomaticContext, "No se guardó Automático");
+    return Task.CompletedTask;
+});
+
+await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
+{
+    if (ReleaseProfile.AgentV2)
+        Assert(ReleaseProfile.Agent.Id.EndsWith(ReleaseProfile.AgentVersion)
+            && ReleaseProfile.Agent.FileName == "opencode-2.6.7.zip"
+            && ReleaseProfile.Agent.Sha256.Length == 64, "Se reutiliza un agente anterior");
+    var preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
+    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13581")
+        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling")
+        && QwenPlannerProfile.Engine.FileName.Contains("b13581"), "Se mezclaron los motores");
+    return Task.CompletedTask;
+});
+
 await Test("VRAM: valores reales, memoria reservada y mediciones inválidas", () =>
 {
     var sample = HardwareDetector.ParseMemory("16384, 8192, 7168\r\n");

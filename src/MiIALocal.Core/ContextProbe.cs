@@ -98,9 +98,10 @@ public sealed class ContextProbe
             throw new InvalidOperationException("Prepará Basalt y aceptá las licencias primero.");
         var hardware = await HardwareDetector.DetectAsync(ct);
         var gpu = hardware.SelectedGpu;
-        if (gpu is null || gpu.IsRtx3090 || hardware.Problem != null || gpu.FreeMiB < BasaltProfile.MinimumFreeMiB)
-            throw new InvalidOperationException("Se necesita una RTX 50 compatible con 14.000 MiB de VRAM libres.");
         var context = settings.ContextTokens;
+        var minimum = BasaltProfile.MinimumFreeFor(context);
+        if (gpu is null || gpu.IsRtx3090 || hardware.Problem != null || gpu.FreeMiB < minimum)
+            throw new InvalidOperationException($"Se necesita una RTX 50 compatible con {minimum:N0} MiB de VRAM libres.");
         BasaltProfile.CheckMemory(context, hardware);
         var path = paths.ActiveModelPath(settings);
         progress.Report("Verificando Qwen4…");

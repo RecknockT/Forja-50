@@ -100,6 +100,8 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
                     throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
+                if (GpuProfiles.StartRamProblem(settings.EngineMode, context, HardwareDetector.RamSample().Free) is { } ramProblem)
+                    throw new InvalidOperationException(ramProblem);
                 var needsCpuEstimate = qwen4 && !basalt && !poly;
                 BeforeLoad = null;
                 try { BeforeLoad = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct); }

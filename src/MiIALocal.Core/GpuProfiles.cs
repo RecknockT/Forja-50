@@ -82,6 +82,34 @@ public static class GpuProfiles
         settings.LicenseAccepted = false;
         settings.ContextTokens = QwenPlannerProfile.Context;
     }
+    public static bool SupportsAutomaticContext(AppSettings settings) =>
+        Is3090(settings) ? settings.EngineMode == EngineMode.Qwen4 : settings.EngineMode == EngineMode.Basalt;
+
+    // Free VRAM selects the context. StartRamProblem checks RAM separately.
+    public static bool AdjustContext(AppSettings settings, HardwareReport hardware)
+    {
+        if (!settings.AutomaticContext || !SupportsAutomaticContext(settings) || hardware.Problem != null
+            || hardware.SelectedGpu is not { } gpu || gpu.IsRtx3090 != Is3090(settings)
+            || gpu.FreeMiB <= 0) return false;
+        var minimum = gpu.IsRtx3090
+            ? PolyStrataMinimumFreeMiB(QwenPlannerProfile.ExtendedContext)
+            : BasaltProfile.Automatic128VramMiB;
+        var next = gpu.FreeMiB >= minimum ? QwenPlannerProfile.ExtendedContext : QwenPlannerProfile.Context;
+        if (settings.ContextTokens == next) return false;
+        settings.ContextTokens = next;
+        return true;
+    }
+
+    public const int MinimumStartRamMiB = 15000;
+    public static string? StartRamProblem(EngineMode engine, int context, long availableMiB)
+    {
+        var required = engine != EngineMode.Basalt ? MinimumStartRamMiB
+            : BasaltProfile.Expanded(context) ? BasaltProfile.LargeRamMiB : BasaltProfile.MinimumRamMiB;
+        return availableMiB < required
+            ? $"Para iniciar se requieren {required:N0} MiB de RAM libres. Hay {availableMiB:N0} MiB disponibles."
+            : null;
+    }
+
     public static string? MemoryProblem(EngineMode engine, int context, HardwareReport hardware)
     {
         if (hardware.Problem is { } problem) return problem;
@@ -90,17 +118,18 @@ public static class GpuProfiles
         if (engine == EngineMode.Basalt && BasaltProfile.Expanded(context))
         {
             if (!BasaltProfile.Contexts(hardware).Contains(context)) return "Se requieren 64 GB de RAM y RTX 50.";
-            if (hardware.AvailableRamMiB < BasaltProfile.LargeRamMiB) return "Se requieren 36 GiB de RAM libres.";
         }
-        if (hardware.AvailableRamMiB < 2048) return "Quedan menos de 2 GiB de RAM libres.";
+        if (StartRamProblem(engine, context, hardware.AvailableRamMiB) is { } ramProblem) return ramProblem;
         var minimum = MinimumFreeMiB(profile, gpu);
         return gpu.FreeMiB < minimum ? $"Se requieren {minimum:N0} MiB de VRAM libres." : null;
     }
 
+    private static int PolyStrataMinimumFreeMiB(int context) =>
+        context == QwenPlannerProfile.ExtendedContext ? 20000 : 18500;
     public static int MinimumQwenMiB(AppSettings settings) => Is3090(settings)
-        ? (settings.ContextTokens == 131072 ? 20000 : 18500)
+        ? PolyStrataMinimumFreeMiB(settings.ContextTokens)
         : QwenPlannerProfile.MinimumFreeFor(settings.ContextTokens);
-    public static int MinimumFreeMiB(AppSettings settings, GpuInfo gpu) => settings.EngineMode == EngineMode.Basalt ? BasaltProfile.MinimumFreeMiB
+    public static int MinimumFreeMiB(AppSettings settings, GpuInfo gpu) => settings.EngineMode == EngineMode.Basalt ? BasaltProfile.MinimumFreeFor(settings.ContextTokens)
         : settings.EngineMode == EngineMode.Qwen4 ? MinimumQwenMiB(settings)
         : settings.EngineMode == EngineMode.Inkling ? InklingProfile.MinimumFreeFor(settings.ContextTokens) : settings.EngineMode == EngineMode.NInfer5080
         ? (settings.ContextTokens == 131072 ? 15500 : Ninfer5080Profile.For(gpu).MinimumFreeMiB)

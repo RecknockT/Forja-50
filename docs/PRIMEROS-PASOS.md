@@ -2,8 +2,10 @@
 
 Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) o RTX 3090 (24 GB), con 32 GB de RAM o más. La prueba de inferencia de los nuevos perfiles en Forja está pendiente.
 
+En RTX 50, Qwen4 con Basalt a 96K y 128K requiere **19 GiB de RAM libre (19.456 MiB) y 13,5 GiB de VRAM libre (13.824 MiB)**. Los demás motores de programación conservan el mínimo de 15.000 MiB de RAM libre. Los contextos experimentales de 192K y 256K requieren 36 GiB libres. Este control se aplica antes de cargar el modelo y no interrumpe una sesión activa.
+
 1. Instalá el Setup, o extraé el ZIP portable y ejecutá `app\Forja 50.exe`. No hace falta instalar CUDA ni compiladores.
-2. Revisá la placa detectada en **Este equipo**. En la barra lateral elegí **Modelo y contexto**. Para cambiar la ubicación o importar un modelo, abrí **Archivos del modelo**. Las opciones de voz están en **Voz y micrófono** y la verificación automática en **Chat y permisos**. En **Contexto de la conversación**, **Disponibles ahora** indica qué opciones cumplen los mínimos de RAM y VRAM del motor. El listado cambia al liberar memoria y conserva tu elección. En RTX 50 con 64 GB de RAM o más, Basalt permite probar 192K y 256K. Detené la IA, elegí 192K y pulsá **Probar memoria**. Si supera la prueba, repetila con 256K. Podés ver los informes en **Diagnóstico y registros**. Qwen4 inicia con 128K. En RTX 50 usa Basalt 0.10.0 con NVFP4 y DFlash 2. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
+2. Revisá la placa detectada en **Este equipo**. En la barra lateral elegí **Modelo y contexto**. Para cambiar la ubicación o importar un modelo, abrí **Archivos del modelo**. Las opciones de voz están en **Voz y micrófono** y la verificación automática en **Chat y permisos**. En **Contexto de la conversación**, **Disponibles ahora** indica qué opciones cumplen los mínimos de RAM y VRAM del motor. El listado cambia al liberar memoria y conserva tu elección. En RTX 50 con 64 GB de RAM o más, Basalt permite probar 192K y 256K. Detené la IA, elegí 192K y pulsá **Probar memoria**. Si supera la prueba, repetila con 256K. Podés ver los informes en **Diagnóstico y registros**. En el motor principal de Qwen4, **Automático** elige 96K o 128K según la VRAM libre en las tres placas. Para conservar la voz, fijá 96K. [Cómo se elige el contexto](REVISION-0.5.3.md). En RTX 50 usa Basalt 0.10.0 con NVFP4 y DFlash 2. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
 3. Elegí un SSD para el archivo de Basalt (34,4 GB). Si ya lo tenés, pulsá **Usar modelo ya descargado** y elegí el archivo .basalt. El respaldo y el perfil de RTX 3090 usan dos archivos GGUF (37,3 GB en total). En RTX 50 también podés elegir Inkling 2 Mini con DSpark (11,93 GB). En la 3090 la alternativa es Swift (12,8 GB).
 4. Revisá las licencias y pulsá **Preparar IA**. Se descargan motor y modelo automáticamente. El descargador usa 16 conexiones y muestra GB, MB/s recientes y tiempo restante aproximado.
 5. **Pausar** conserva los bytes y fragmentos guardados. **Reanudar preparación** continúa incluso después de cerrar. No borres el `.part` ni la carpeta `.chunks-*` mientras la descarga esté incompleta.
@@ -17,7 +19,7 @@ El Setup reúne carpeta de instalación, **Crear acceso directo en el escritorio
 
 Con la IA detenida, podés cambiar contexto, prefill, razonamiento, salida máxima, MTP, temperatura, CUDA Graph y presupuesto de visión. Prefill 0 recupera el valor automático por placa. La visión viene desactivada para dar prioridad al código. 128K es experimental en Windows nativo y puede no entrar en la memoria libre. Un valor numéricamente válido no garantiza que entre en VRAM.
 
-La 3090 tiene opciones KVMem de 128K, 64K y 32K. Al cambiar desde los valores del perfil, se ajustan también historial y reserva para que quepan en el contexto elegido. Las personalizaciones incompatibles requieren corregirse en Configuración avanzada. **Restaurar recomendada** recupera los valores específicos de la placa. El motor sm120a de las RTX 50 permanece deshabilitado en la 3090.
+La alternativa Swift en la 3090 tiene opciones KVMem de 128K, 64K y 32K. Al cambiar desde los valores del perfil, se ajustan también historial y reserva para que quepan en el contexto elegido. Las personalizaciones incompatibles requieren corregirse en Configuración avanzada. **Restaurar recomendada** recupera los valores específicos de la placa. El motor sm120a de las RTX 50 permanece deshabilitado en la 3090.
 
 ## Cuenta de GitHub
 
@@ -95,7 +97,7 @@ Activá **Leer respuestas** para escuchar cada respuesta nueva cuando termina de
 
 **La voz está desactivada en 128K** para reservar RAM. Para dictar, charlar o escuchar respuestas, detené la IA, elegí 96K o un contexto menor e iniciá la IA de nuevo.
 
-Basalt admite 128K o 96K, con caché INT8, DFlash 2 de 8 borradores y una reserva configurada de 1.050 MiB de VRAM. Para iniciar pide 14.000 MiB libres.
+Basalt admite 128K o 96K, con caché INT8, DFlash 2 de 8 borradores y una reserva configurada de 1.050 MiB de VRAM. Automático elige 128K desde 14.000 MiB de VRAM libre y 96K entre 13.824 y 13.999 MiB. Podés fijar 128K desde 13.824 MiB.
 
 El respaldo llama.cpp con MTP de 2 borradores usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
 
@@ -109,7 +111,7 @@ En la edición portable, **Descargar portable** guarda el ZIP verificado y muest
 
 ### Actualización a OpenCode 2
 
-Desde Forja 0.4.63-dev se usa OpenCode 2.6.6. Si falta el nuevo componente, pulsá **Preparar IA**. Al iniciar la IA por primera vez, Forja convierte una copia de los chats de OpenCode 1 y los incorpora al historial de la versión 2. Dejá espacio en el disco para esa copia temporal. La duración depende del tamaño del historial.
+Forja 0.5.3-dev usa OpenCode 2.6.7. Si falta el nuevo componente, pulsá **Preparar IA**. Al iniciar la IA por primera vez, Forja convierte una copia de los chats de OpenCode 1 y los incorpora al historial de la versión 2. Dejá espacio en el disco para esa copia temporal. La duración depende del tamaño del historial.
 
 Se conservan los originales, los proyectos ocultos, los chats fijados y archivados y la última selección por carpeta. Si ya probaste la versión 2, tienen prioridad sus conversaciones y selecciones. Una interrupción permite reintentar al iniciar la IA. La migración no traslada autorizaciones de herramientas.
 

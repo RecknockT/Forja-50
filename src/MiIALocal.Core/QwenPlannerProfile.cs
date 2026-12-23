@@ -15,7 +15,6 @@ public static class QwenPlannerProfile
     // Rounded up from the RTX 5080 measurements with Q8/Q8 and 96K.
     public const int PreferredFreeMiB = 13300 + PlaybackReserveMiB;
     public const int MinimumFreeMiB = 12250 + PlaybackReserveMiB;
-    public const int RecommendedAvailableRamMiB = 24500;
     public const string ModelId = "qwen4-planner";
     public const string ModelName = "Qwen4-35B-A3B · GSQ-RCO IQ3_XXS";
     private const string ModelSource = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/";
