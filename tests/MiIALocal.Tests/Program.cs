@@ -138,6 +138,11 @@ await VisualTests.RunAsync(root, Assert, Test);
 await Test("VRAM: valores reales, memoria reservada y mediciones inválidas", () =>
 {
     var sample = HardwareDetector.ParseMemory("16384, 8192, 7168\r\n");
+    var reading = HardwareDetector.MemoryReading(new(0, "NVIDIA GeForce RTX 5080", 16384, 1, ""), sample,
+        (21000, 11000), DateTimeOffset.UnixEpoch, new(16384, 2000, 14000));
+    Assert(reading.Contains("8192 en uso, 7168 libres, 16384 totales") && reading.Contains("21000 en uso, 11000 libres, 32000 totales")
+        && reading.Contains("8.00 en uso, 7.00 libres, 16.00 totales") && reading.Contains("1970-01-01")
+        && reading.Contains("+6192 MiB") && reading.Contains("-6832 MiB") && reading.Contains("No se midió consumo por proceso"), "Lectura incompleta o desactualizada.");
     Assert(sample.UsedMiB == 8192 && sample.FreeMiB == 7168 && sample.UsedPercent == 50, "Se atribuye la memoria reservada al uso real.");
     foreach (var invalid in new[] { "N/A, N/A, N/A", "0, 0, 0", "16000, -1, 1000", "16000, 9000, 9000", "16000, 9000", "16000, 9000, 7000\n16000, 0, 16000" })
     { try { HardwareDetector.ParseMemory(invalid); throw new Exception("Se aceptó una medición inválida."); } catch (InvalidDataException) { } }

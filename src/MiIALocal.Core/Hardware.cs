@@ -27,6 +27,18 @@ public sealed record GpuMemorySample(long TotalMiB, long UsedMiB, long FreeMiB)
 
 public static class HardwareDetector
 {
+    public static string MemoryReading(GpuInfo gpu, GpuMemorySample sample, (long Used, long Free) ram, DateTimeOffset at,
+        GpuMemorySample? before = null) =>
+        $"[Forja · medición local al enviar {at:yyyy-MM-dd HH:mm:ss zzz}]\n" +
+        $"{gpu.Profile} (nvidia-smi, adaptador completo). VRAM en MiB: {sample.UsedMiB} en uso, {sample.FreeMiB} libres, {sample.TotalMiB} totales.\n" +
+        $"RAM física del equipo en MiB (Windows): {ram.Used} en uso, {ram.Free} libres, {ram.Used + ram.Free} totales. " +
+        FormattableString.Invariant($"En GiB (1024 MiB): {sample.UsedMiB / 1024d:F2} en uso, {sample.FreeMiB / 1024d:F2} libres, {sample.TotalMiB / 1024d:F2} totales de VRAM. ") +
+        "No se midió consumo por proceso. " +
+        (before?.TotalMiB == sample.TotalMiB
+            ? $"Antes de iniciar la IA local había {before.UsedMiB} MiB en uso y {before.FreeMiB} MiB libres. Cambio en toda la placa: uso {sample.UsedMiB - before.UsedMiB:+0;-0;0} MiB, margen libre {sample.FreeMiB - before.FreeMiB:+0;-0;0} MiB. Incluye otras aplicaciones. Usá estas cifras sin restar libre de total, hay memoria reservada."
+            : "Sin referencia previa al inicio.") +
+        "\nEn consultas breves usá hasta tres frases en español, sin ofrecer más tareas al final. Para explicar un consumo alto compará el margen antes y después en MiB. Estas muestras aisladas no permiten confirmar ni descartar fugas o picos. Las superficies compartidas pueden figurar en varios contadores por proceso de Windows, incluido DWM. Aquí nvidia-smi solo midió el total del adaptador. Solo pedí un desglose al sistema si solicitan expresamente medir procesos.";
+
     public static GpuMemorySample ParseMemory(string output)
     {
         var values = output.Trim().Split(',', StringSplitOptions.TrimEntries);

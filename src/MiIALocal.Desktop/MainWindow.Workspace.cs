@@ -113,6 +113,19 @@ public partial class MainWindow
                     return;
                 case "sidebar": ToggleSidebar_Click(this, new()); return;
                 case "project": ChooseProject_Click(this, new()); return;
+                case "memory" when value.TryGetInt32(out var requestId):
+                    string? reading = null;
+                    if (hardware?.SelectedGpu is { } gpu)
+                    {
+                        try
+                        {
+                            var sample = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct);
+                            reading = HardwareDetector.MemoryReading(gpu, sample, HardwareDetector.RamSample(), DateTimeOffset.Now, runtime.BeforeLoad);
+                        }
+                        catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException or System.ComponentModel.Win32Exception or TimeoutException) { }
+                    }
+                    Send(new { sid, type = "memory", requestId, reading });
+                    return;
                 case "stats":
                     var ram = HardwareDetector.RamSample();
                     Send(new { sid, type = "stats", value = $"Equipo · RAM en uso {ram.Used / 1024d:N1} GiB · Libre {ram.Free / 1024d:N1} GiB\nVRAM · {VramUsage.Text}" });

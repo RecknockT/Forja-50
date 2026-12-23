@@ -185,7 +185,7 @@ function tools(group,part,msg) {
   const files=names.includes("edit")||names.includes("write");
   const title=names.length===1?toolTitle(part):files?(names.includes("shell")?"Edición y ejecución de comandos":"Revisión y edición de archivos")
     :names.every(n=>n==="shell")?"Ejecución de comandos":"Exploración del proyecto";
-  group.firstChild.firstChild.textContent=title;
+  group.firstChild.firstChild.textContent=names.length>1?title+" · "+names.length:title;
 }
 function fileChanges(messages) {
   const result=[];
@@ -224,6 +224,40 @@ function review(messages) {
 }
 $("changes").onclick=()=>review(rows);
 $("branch").onclick=gitReview;
+function userText(msg){
+  const length=msg.metadata?.forjaTextLength;
+  if(Number.isInteger(length)&&length>=0)return msg.text.slice(0,length);
+  return msg.metadata?.forjaRules?msg.text.split("\n\n[Preferencias del proyecto]\n")[0]:msg.text;
+}
+let memoryId=0;
+const memoryRequests=new Map();
+function memoryReading(){
+  if(!bridge)return Promise.resolve(null);
+  return new Promise(resolve=>{
+    const id=++memoryId;
+    const timer=setTimeout(()=>finish(null),9000);
+    function finish(value){clearTimeout(timer);memoryRequests.delete(id);resolve(value);}
+    memoryRequests.set(id,finish);
+    host("memory",id);
+  });
+}
+async function addContext(payload,previous){
+  const text=payload.text;
+  const topic=/\b(vram|ram|memoria (de video|de la placa|gráfica|gpu|del sistema)|dwm(?:\.exe)?)\b/i;
+  const followUp=/\b(revis[aá]|comprob[aá]|med[ií]|verific[aá])(?:lo|la)?\b|tan alt[oa]|otra vez/i;
+  const needsMemory=topic.test(text)||(previous?.metadata?.forjaMemory && followUp.test(text));
+  const metadata={forjaTextLength:text.length};
+  if(needsMemory){
+    const reading=await memoryReading();
+    metadata.forjaMemory=true;
+    payload.text+="\n\n"+(reading||"[Forja · sin medición actual. No reutilices lecturas anteriores como actuales.]");
+  }
+  if(projectRules){
+    metadata.forjaRules=true;
+    payload.text+="\n\n[Preferencias del proyecto]\n"+projectRules;
+  }
+  if(text!==payload.text)payload.metadata=metadata;
+}
 function render(messages) {
   const open=new Map([...feed.querySelectorAll("details[open]")].map(x=>{
     const pane=x.querySelector(".terminal pre");
@@ -237,21 +271,25 @@ function render(messages) {
     const article=el("article");article.dataset.id=msg.id;article.className=msg.type;
     if (msg.type==="user") {
       group=null;turn=[];lastUser=msg;
-      const bubble=el("div",msg.metadata?.forjaRules ? msg.text.split("\n\n[Preferencias del proyecto]\n")[0] : msg.text,"user");
+      const bubble=el("div",userText(msg),"user");
       for(const f of msg.files||[])bubble.append(imagePreview(f)||el("div","▧ "+(f.name||f.mime)));
       const actions=el("div",null,"actions");
-      actions.append(copy(msg.text),act("Editar en otro chat",()=>fork(msg,false)));
+      actions.append(copy(userText(msg)),act("Editar en otro chat",()=>fork(msg,false)));
       article.append(bubble,actions);
     } else if (msg.type==="assistant") {
       turn.push(msg);
-      for(const part of msg.content||[]) {
-        if(part.type==="tool"){
+      const parts=msg.content||[];
+      const lastTool=parts.findLastIndex(p=>p.type==="tool");
+      for(const [index,part] of parts.entries()) {
+        const note=part.type==="text" && part.text && index<lastTool && part.text.length<400 && !part.text.includes("- [");
+        if(part.type==="tool" || note){
           if(!group) {
             group=el("details",null,"activity");group.dataset.key=msg.id+":"+part.id+":group";
             group.append(activitySummary("Actividad"),el("div",null,"operations"));article.append(group);
           }
-          tools(group,part,msg);
-
+          if(note)markdown(group.lastChild,part.text);
+          else tools(group,part,msg);
+          continue;
         }
         if(part.type==="text" && part.text) {
           group=null;
@@ -292,10 +330,10 @@ async function fork(msg,retry){
   if(!confirm("Se abrirá un chat con el historial anterior al pedido. Los archivos actuales se conservan."))return;
   const branch=await api("/fork",{before:msg.id});
   const files=(msg.files||[]).filter(x=>x.data).map(x=>({name:x.name,uri:"data:"+x.mime+";base64,"+x.data}));
-  const text=msg.metadata?.forjaRules?msg.text.split("\n\n[Preferencias del proyecto]\n")[0]:msg.text;
+  const text=userText(msg);
   if(retry && files.length===(msg.files||[]).length){
     const payload={text,files};
-    if(projectRules){payload.metadata={forjaRules:true};payload.text+="\n\n[Preferencias del proyecto]\n"+projectRules;}
+    await addContext(payload,rows.slice(0,rows.indexOf(msg)).findLast(m=>m.type==="user"));
     await request("/api/session/"+branch.id+"/prompt",payload);
   }else sessionStorage.setItem("draft:"+branch.id,text);
   host("open",branch.id);
@@ -330,10 +368,7 @@ async function submit(delivery="queue"){
       const target={compactar:"usage",cambios:"changes",git:"branch",ajustes:"prefs",buscar:"find"};
       $(target[local[1].toLowerCase()]).click();promptBox.value="";resize();return;
     }
-    if(projectRules){
-      payload.metadata={forjaRules:true};
-      payload.text+="\n\n[Preferencias del proyecto]\n"+projectRules;
-    }
+    await addContext(payload,rows.findLast(m=>m.type==="user"));
     await api("/prompt",payload);
     if(promptBox.value===text)promptBox.value="";
     attached=attached.filter(x=>!files.includes(x));renderFiles();resize();
@@ -364,7 +399,7 @@ async function addFiles(list) {
 }
 function exportChat(){
   const text=rows.map(m=>{
-    if(m.type==="user")return "### Usuario\n\n"+(m.metadata?.forjaRules?m.text.split("\n\n[Preferencias del proyecto]\n")[0]:m.text);
+    if(m.type==="user")return "### Usuario\n\n"+userText(m);
     if(m.type==="assistant")return m.content.filter(p=>p.type==="text").map(p=>p.text).join("\n");
     return "";
   }).filter(Boolean).join("\n\n");
@@ -391,7 +426,7 @@ promptBox.onkeydown=e=>{
     const previous=rows.findLast(m=>m.type==="user"&&!m.text.startsWith("[Forja ·"));
     if(previous){
       e.preventDefault();
-      setDraft(previous.metadata?.forjaRules?previous.text.split("\n\n[Preferencias del proyecto]\n")[0]:previous.text);
+      setDraft(userText(previous));
       promptBox.setSelectionRange(promptBox.value.length,promptBox.value.length);
     }
   }
@@ -448,7 +483,8 @@ function renderQueue(items){
   if(signature===lastQueue)return;
   lastQueue=signature;
   $("queue").replaceChildren(...items.map(item=>{
-    const row=el("div",(item.delivery==="steer"?"Indicación":"En cola")+" · "+(item.payload?.text||item.type).slice(0,72));
+    const label=item.payload?.text?userText(item.payload):item.type;
+    const row=el("div",(item.delivery==="steer"?"Indicación":"En cola")+" · "+label.slice(0,72));
     row.append(act("Quitar",async()=>{await api("/inbox/"+encodeURIComponent(item.id),null,"DELETE");refresh();}));
     return row;
   }));
@@ -612,6 +648,7 @@ for(const id of ["talk","mic","sound","silence"]){
 bridge?.addEventListener("message",event=>{
   const m=event.data;
   if(m.sid!==sid)return;
+  if(m.type==="memory")memoryRequests.get(m.requestId)?.(m.reading);
   if(m.type==="action"){
     if(m.action==="export")exportChat();
     else if(["usage","branch","changes","prefs","find"].includes(m.action))$(m.action).click();

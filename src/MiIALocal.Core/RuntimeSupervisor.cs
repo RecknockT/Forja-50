@@ -39,6 +39,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     public string AgentPassword { get; private set; } = "";
     public int AgentPort { get; private set; }
     public int ModelPort { get; private set; }
+    public GpuMemorySample? BeforeLoad { get; private set; }
     public RuntimeState State { get; private set; } = RuntimeState.Stopped;
     public event Action<RuntimeState, string>? StateChanged;
     private void SetState(RuntimeState state, string text) { State = state; StateChanged?.Invoke(state, text); }
@@ -99,8 +100,13 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                 if (inkling && !await VerifiedDownloader.MatchesAsync(draftPath, InklingProfile.Draft, ct))
                     throw new InvalidDataException("El borrador DSpark no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (!File.Exists(engineExe)) throw new InvalidOperationException("Falta el motor de esta versión. Usá Preparar IA para repararlo.");
-                var cpuExperts = qwen4 && !basalt && !poly
-                    ? QwenPlannerProfile.CpuExpertLayers((await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB, context)
+                var needsCpuEstimate = qwen4 && !basalt && !poly;
+                BeforeLoad = null;
+                try { BeforeLoad = await HardwareDetector.ReadMemoryAsync(gpu.Index, ct); }
+                catch (Exception ex) when (!needsCpuEstimate && !ct.IsCancellationRequested &&
+                    ex is IOException or InvalidDataException or OperationCanceledException) { }
+                var cpuExperts = needsCpuEstimate
+                    ? QwenPlannerProfile.CpuExpertLayers(BeforeLoad!.FreeMiB, context)
                     : 0;
                 var modelLog = NewLog("modelo");
                 model = settings.EngineMode switch
@@ -202,6 +208,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     {
         await CloseBridgeAsync();
         History = null;
+        BeforeLoad = null;
         var previousAgent = agent; agent = null;
         var previousModel = model; model = null;
         try { if (previousAgent is not null) await previousAgent.DisposeAsync(); }

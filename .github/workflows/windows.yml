@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.1 · Preparación local plegable
+            0.5.2 · Diagnóstico de memoria y actividad del chat
 
-            - En Modelo y contexto, Preparación local se pliega cuando la IA está lista y las licencias están aceptadas.
-            - Si falta preparar la IA, la sección se abre automáticamente. El modelo, el contexto y el botón Iniciar IA siguen a la vista.
-            - Podés abrir o cerrar la sección sin que las mediciones de memoria cambien tu elección.
+            - El chat de Forja incorpora lecturas locales de RAM y VRAM al consultar el consumo y compara la VRAM libre con la previa al inicio de la IA.
+            - Las operaciones relacionadas y sus avisos breves se agrupan en un bloque desplegable. Se conservan los comandos y resultados.
+            - Qwen4 recibe instrucciones para responder con mayor brevedad, contrastar cifras y distinguir las mediciones de las estimaciones.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
