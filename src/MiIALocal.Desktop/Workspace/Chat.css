@@ -86,6 +86,12 @@ article .actions{opacity:0;margin:0 -6px;height:24px;transition:opacity .12s}
 article.user .actions{position:absolute;right:0;top:100%}
 article:hover .actions,article:focus-within .actions{opacity:1}
 article .actions button{color:#bcb8be}
+article.user .actions:has(.versions){opacity:1;align-items:center}
+article .versions{display:inline-flex;align-items:center;gap:1px;color:#ddd9df;font-size:12px;font-variant-numeric:tabular-nums}
+article .versions button{font-size:19px;line-height:20px;padding:2px 8px}
+article .versions button:disabled{opacity:.35}
+#versionBar{justify-content:center;gap:12px;color:var(--sub);font-size:13px;background:var(--surface);border-radius:15px;padding:10px}
+#currentVersion{background:var(--fg);color:var(--bg);border-radius:14px;padding:5px 12px}
 .responseTime{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums;margin:4px 0}
 article.user .editMessage{width:min(100%,690px);margin-left:auto;border-radius:18px;background:#2f2e2f;padding:14px 16px;box-shadow:0 0 0 1px #5e5c61}
 .editMessage textarea{padding:0;line-height:1.55;min-height:3em;max-height:38vh;resize:vertical}

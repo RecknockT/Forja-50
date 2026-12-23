@@ -89,12 +89,12 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.4 · Edición de mensajes, bifurcaciones y tiempos de respuesta
+            0.5.5 · Versiones de mensajes dentro del mismo chat
 
-            - El chat de Forja muestra el tiempo de cada respuesta terminada, incluido el uso de herramientas.
-            - Bifurcar en chat nuevo conserva la conversación hasta la respuesta elegida y permite continuar sin repetir el pedido.
-            - Editar permite corregir y reenviar un mensaje con sus adjuntos en el mismo chat. La conversación anterior queda guardada como Antes de editar.
-            - Estas acciones conservan los archivos actuales del proyecto. Editar el historial no deshace los cambios en disco.
+            - Editar un mensaje conserva las versiones anteriores en el mismo chat sin duplicarlo en el historial.
+            - El selector ‹ 1/2 › permite consultar los mensajes y respuestas anteriores en modo de lectura, sin volver a ejecutar herramientas.
+            - Al abrir el chat original, Forja integra las copias compatibles «Antes de editar» de 0.5.4 y las archiva tras verificar el guardado.
+            - Las bifurcaciones manuales siguen siendo chats independientes. Cambiar de versión no modifica los archivos del proyecto.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

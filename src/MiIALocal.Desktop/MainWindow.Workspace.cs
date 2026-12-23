@@ -159,6 +159,21 @@ public partial class MainWindow
             var ruleFile = Path.Combine(paths.Root, "preferences", key + ".txt");
             switch (action)
             {
+                case "saveVersion":
+                case "readVersion":
+                    var versionRequest = value.GetProperty("requestId").GetInt32();
+                    try
+                    {
+                        object result = action == "saveVersion"
+                            ? await Task.Run(() => history.SaveVersion(sid, value.GetProperty("messages")), ct)
+                            : await history.ReadVersionAsync(sid, value.GetProperty("key").GetString()!, ct);
+                        Send(new { sid, type = "version", requestId = versionRequest, result });
+                    }
+                    catch (Exception error) when (error is not OutOfMemoryException)
+                    {
+                        Send(new { sid, type = "version", requestId = versionRequest, error = "No se pudo acceder a la versión local del mensaje." });
+                    }
+                    return;
                 case "ready":
                     lastVoiceState = "";
                     var rules = File.Exists(ruleFile) ? await File.ReadAllTextAsync(ruleFile, ct) : "";

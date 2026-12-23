@@ -1,5 +1,9 @@
 # Estado verificable de Forja 50
 
+## Desarrollo 0.5.5-dev
+
+Las ediciones del chat de Forja tienen un selector de versiones bajo el mensaje. Se conserva localmente el tramo anterior desde el mensaje editado, con sus adjuntos y respuestas. Las versiones anteriores se consultan en modo de lectura. Las bifurcaciones explícitas siguen creando conversaciones independientes.
+
 ## Desarrollo 0.5.4-dev
 
 El chat de Forja muestra el tiempo de respuesta y permite bifurcar una conversación desde una respuesta o editar un mensaje enviado. Al guardar la edición se conserva una copia del historial anterior. [Uso y atajos](PRIMEROS-PASOS.md).

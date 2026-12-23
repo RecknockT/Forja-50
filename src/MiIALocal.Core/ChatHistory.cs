@@ -13,6 +13,31 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
     public string Home => $"http://127.0.0.1:{port}/";
     private string State => Path.Combine(paths.Root, "agent-state", v2 ? "v2" : "");
     private string Index => Path.Combine(State, "forja-chats.json");
+    private string VersionFolder(string session)
+    {
+        if (!v2 || !AgentConfiguration.ValidSessionId(session)) throw new InvalidDataException("Chat inválido.");
+        return Path.Combine(State, "message-versions", session);
+    }
+
+    public string SaveVersion(string session, JsonElement messages)
+    {
+        if (messages.ValueKind != JsonValueKind.Array || messages.GetArrayLength() == 0
+            || messages[0].GetProperty("type").GetString() != "user")
+            throw new InvalidDataException("La versión debe empezar con tu mensaje.");
+        var text = messages.GetRawText();
+        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        AppPaths.AtomicWrite(Path.Combine(VersionFolder(session), key + ".json"), text);
+        return key;
+    }
+
+    public async Task<JsonElement> ReadVersionAsync(string session, string key, CancellationToken ct)
+    {
+        if (key.Length != 64 || !key.All(char.IsAsciiHexDigit)) throw new InvalidDataException("Versión inválida.");
+        var text = await File.ReadAllTextAsync(Path.Combine(VersionFolder(session), key + ".json"), ct);
+        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text))) != key)
+            throw new InvalidDataException("La versión guardada cambió.");
+        return JsonSerializer.Deserialize<JsonElement>(text);
+    }
     private string HiddenFile => Path.Combine(State, "forja-hidden-projects.json");
     // Sólo se guardan referencias locales. Los mensajes y títulos pertenecen a OpenCode.
     private string FlagsFile => Path.Combine(State, "forja-chat-flags.json");
@@ -223,6 +248,12 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
         await VerifyLocationAsync(chat, ct);
         var result = await RequestAsync(ChatRoute(chat), ct, HttpMethod.Delete);
         if (result.ValueKind != JsonValueKind.True) throw new InvalidDataException("OpenCode no confirmó la eliminación.");
+        if (v2 && Directory.Exists(VersionFolder(chat.Id)))
+        {
+            foreach (var file in Directory.EnumerateFiles(VersionFolder(chat.Id), "*.json"))
+                if (Path.GetFileNameWithoutExtension(file) is { Length: 64 } key && key.All(char.IsAsciiHexDigit))
+                    File.Delete(file);
+        }
         if (Flags.ContainsKey(chat.Id)) SetFlag(chat.Id, null);
         var index = ReadIndex();
         if (index.GetValueOrDefault(chat.Directory) != chat.Id) return;

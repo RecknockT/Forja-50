@@ -10,6 +10,111 @@ let rows = [], attached = [], active = {}, lastBody = "", lastRequests = "", las
 let projectRules = "", restoring = false, projectReady = false;
 let currentBranch="";
 let editing=null;
+let versionRequest=0, switching=false, viewing=null;
+const versionRequests=new Map();
+function versionStore(action,data){
+  return new Promise((resolve,reject)=>{
+    const requestId=++versionRequest;
+    const timer=setTimeout(()=>{
+      versionRequests.delete(requestId);
+      reject(Error("La versión local no respondió. Intentá nuevamente."));
+    },30000);
+    versionRequests.set(requestId,m=>{
+      clearTimeout(timer);
+      if(m.error)reject(Error(m.error));else resolve(m.result);
+    });
+    host(action,{requestId,...data});
+  });
+}
+function versionKeys(msg){
+  const refs=msg.metadata?.forjaVersions;
+  const keys=refs?.session===sid?refs.keys:session?.metadata?.forjaLegacy?.[msg.id];
+  return Array.isArray(keys)?keys.filter(key=>typeof key==="string"&&/^[A-F0-9]{64}$/.test(key)):[];
+}
+// 0.5.4 kept a full fork before editing. Match the shared prefix by timestamp:
+// OpenCode assigns new message IDs when it copies a session.
+async function importLegacyVersions(){
+  const directory=session.location.directory;
+  const prefix="Antes de editar · ";
+  const query=new URLSearchParams({directory,search:prefix,archived:"false",limit:"200"});
+  const candidates=(await request("/api/session?"+query)).data.filter(item=>
+    item.fork?.sessionID===sid&&item.fork.boundary?.type==="through"&&item.title?.startsWith(prefix)&&
+    item.location?.directory===directory&&!item.time?.archived&&!item.parentID);
+  if(!candidates.length)return;
+  const read=async id=>{
+    const messages=[];
+    let page="/api/session/"+encodeURIComponent(id)+"/message?limit=48&";
+    let params="order=asc";
+    do{
+      const result=await request(page+params);
+      messages.push(...result.data);
+      params=result.cursor?.next?"cursor="+encodeURIComponent(result.cursor.next):"";
+    }while(params&&!stopped);
+    return messages;
+  };
+  const current=await read(sid);
+  const links={...session.metadata?.forjaLegacy};
+  const converted=[];
+  for(const item of candidates.sort((a,b)=>a.time.created-b.time.created)){
+    const old=await read(item.id);
+    if(stopped)return;
+    // Never merge a copy in which the user has since continued the conversation.
+    if(old.some(m=>m.time?.created>item.time.created))continue;
+    const previous=old.filter(m=>m.type==="user");
+    const latest=current.filter(m=>m.type==="user");
+    const i=previous.findIndex((m,n)=>m.time?.created!==latest[n]?.time?.created||m.text!==latest[n]?.text);
+    if(i<0||!latest[i]||latest[i].time.created<item.time.created||latest[i].metadata?.forjaVersions)continue;
+    const tail=old.slice(old.indexOf(previous[i]));
+    const key=await versionStore("saveVersion",{messages:tail});
+    const list=links[latest[i].id]??=[];
+    if(!list.includes(key))list.push(key);
+    converted.push(item.id);
+  }
+  if(!converted.length||stopped)return;
+  const info=await checkHistoryHead(current.at(-1)?.id);
+  await api("",{metadata:{...info.metadata,forjaLegacy:links}},"PATCH");
+  session=await api("");
+  if(stopped||!Object.entries(links).every(([id,keys])=>keys.every(key=>session.metadata?.forjaLegacy?.[id]?.includes(key))))return;
+  for(const id of converted)await request("/api/session/"+encodeURIComponent(id),{archived:true},"PATCH");
+  host("refresh");
+}
+const visibleRows=()=>viewing?.rows||rows;
+async function selectVersion(frame,index,anchor){
+  if(editing||sending||running)throw Error("Esperá a que termine la tarea o la edición.");
+  if(switching||index<0||index>frame.keys.length)return;
+  switching=true;
+  const top=anchor.getBoundingClientRect().top;
+  try{
+    if(index===frame.keys.length)viewing=frame.parent;
+    else{
+      const tail=await versionStore("readVersion",{key:frame.keys[index]});
+      if(tail?.[0]?.type!=="user")throw Error("Versión no disponible.");
+      const previous=frame.parent?.rows||rows;
+      viewing={...frame,index,rows:previous.slice(0,frame.at).concat(tail)};
+    }
+    render(visibleRows());
+    const article=[...feed.children].find(el=>el.dataset.id===visibleRows()[frame.at].id);
+    if(article)viewport.scrollTop+=article.getBoundingClientRect().top-top;
+  }finally{switching=false;controls();}
+}
+function versionPicker(msg,article,at){
+  const selected=viewing?.at===at;
+  const keys=selected?viewing.keys:versionKeys(msg);
+  if(!keys.length||viewing&&at<viewing.at)return null;
+  const frame=selected?viewing:{parent:viewing,keys,at};
+  const index=selected?frame.index:keys.length;
+  const nav=el("div",null,"versions");
+  const prev=act("‹",()=>selectVersion(frame,index-1,article),"Versión anterior");
+  const next=act("›",()=>selectVersion(frame,index+1,article),"Versión siguiente");
+  prev.setAttribute("aria-label",prev.title);next.setAttribute("aria-label",next.title);
+  prev.disabled=index===0;next.disabled=index===keys.length;
+  nav.append(prev,el("span",(index+1)+"/"+(keys.length+1)),next);
+  return nav;
+}
+$("currentVersion").onclick=()=>{
+  if(switching)return;
+  viewing=null;render(rows);controls();viewport.scrollTop=viewport.scrollHeight;refresh();
+};
 async function vcs(endpoint,args={}){
   const directory=session.location.directory;
   const params=new URLSearchParams({"location[directory]":directory,...args});
@@ -204,7 +309,7 @@ function diffFile(file,msg,part) {
     lines.append(el("span",line+"\n",line.startsWith("+")?"plus":line.startsWith("-")?"minus":""));
   box.append(lines);
   if (file.status==="modified" && !file.more && ["edit","write"].includes(part.name)) {
-    if(cfg.permission!==3)box.append(act("Deshacer esta edición…",()=>{
+    if(!viewing&&cfg.permission!==3)box.append(act("Deshacer esta edición…",()=>{
       if(running||sending)throw Error("Esperá a que termine la tarea.");
       host("undo",{message:msg.id,index:msg.content.indexOf(part),file:file.file});
     }));
@@ -223,7 +328,7 @@ function review(messages) {
         "Revisá la rama y el remoto y pedime confirmación antes de publicar cambios."][i]);closePanel();
     })));
 }
-$("changes").onclick=()=>review(rows);
+$("changes").onclick=()=>review(visibleRows());
 $("branch").onclick=gitReview;
 function userText(msg){
   const length=msg.metadata?.forjaTextLength;
@@ -278,14 +383,17 @@ function render(messages) {
   const oldHeight=viewport.scrollHeight, oldTop=viewport.scrollTop;
   const next=document.createDocumentFragment();
   let group=null,turn=[],lastUser;
-  for (const msg of messages) {
+  for (const [at,msg] of messages.entries()) {
     const article=el("article");article.dataset.id=msg.id;article.className=msg.type;
     if (msg.type==="user") {
       group=null;turn=[];lastUser=msg;
       const bubble=el("div",userText(msg),"user");
       for(const f of msg.files||[])bubble.append(imagePreview(f)||el("div","▧ "+(f.name||f.mime)));
       const actions=el("div",null,"actions");
-      actions.append(copy(userText(msg)),act("Editar",()=>editMessage(msg,article)));
+      actions.append(copy(userText(msg)));
+      if(!viewing)actions.append(act("Editar",()=>editMessage(msg,article)));
+      const picker=versionPicker(msg,article,at);
+      if(picker)actions.append(picker);
       article.append(bubble,actions);
     } else if (msg.type==="assistant") {
       turn.push(msg);
@@ -311,14 +419,14 @@ function render(messages) {
         const text=msg.content.filter(x=>x.type==="text").map(x=>x.text).join("\n");
         const actions=el("div",null,"actions");
         if(text)actions.append(copy(text));
-        actions.append(act("Bifurcar en chat nuevo",()=>fork(msg),"Continuar desde esta respuesta sin repetir el pedido"));
+        if(!viewing)actions.append(act("Bifurcar en chat nuevo",()=>fork(msg),"Continuar desde esta respuesta sin repetir el pedido"));
         const edits=fileChanges(turn).length;
         if(edits){const batch=turn;actions.append(act("Revisar cambios · "+edits,()=>review(batch)));}
         const duration=responseTime(lastUser,turn);
         if(duration)article.append(el("div","Tiempo de respuesta · "+duration,"responseTime"));
         article.append(actions);
       }
-    } else if(msg.type==="idle" && msg.outcome!=="succeeded"){
+    } else if(!viewing&&msg.type==="idle" && msg.outcome!=="succeeded"){
       article.append(el("p",msg.error?.message||"Tarea interrumpida.","bad"),
         act("Continuar",()=>setDraft("Retomá la tarea anterior desde el último paso pendiente. Revisá el estado de los archivos antes de continuar.")));
     } else if(msg.type==="compaction") article.append(el("small","Resumen de contexto · "+msg.status));
@@ -339,7 +447,7 @@ function render(messages) {
   restoring=false;
 }
 function checkHistoryAction(){
-  if(running||sending||!projectReady)throw Error("Esperá a que termine la tarea.");
+  if(running||sending||viewing||switching||!projectReady)throw Error("Esperá a que termine la tarea.");
   if(editing)throw Error("Terminá o cancelá la edición primero.");
 }
 async function checkHistoryHead(expected){
@@ -390,21 +498,20 @@ function editMessage(msg,article){
       });
       const payload={text:input.value.trim(),files,delivery:"queue"};
       await addContext(payload,rows.slice(0,rows.indexOf(msg)).findLast(m=>m.type==="user"));
-      const info=await checkHistoryHead(head);
+      await checkHistoryHead(head);
       if(!editing.backup){
-        const backup=await api("/fork",{});
-        editing.backup=backup.id;
-        await request("/api/session/"+encodeURIComponent(backup.id),
-          {title:"Antes de editar · "+(info.title||"Chat").slice(0,120)},"PATCH").catch(()=>{});
-        host("refresh");
+        const at=rows.findIndex(m=>m.id===msg.id);
+        if(at<0)throw Error("No se encontró el mensaje.");
+        editing.backup=await versionStore("saveVersion",{messages:rows.slice(at)});
       }
+      payload.metadata={...payload.metadata,forjaVersions:{session:sid,keys:[...versionKeys(msg),editing.backup]}};
       await checkHistoryHead(head);
       staging=true;
       await api("/revert/stage",{messageID:msg.id,files:false});
       await api("/prompt",payload);
       editing=null;lastBody="";lastIdle=null;rows=[];running=true;
       feed.replaceChildren();
-      notice("Mensaje actualizado. La versión anterior se conserva en el historial de chats.");
+      notice();
       host("refresh");
     }catch(e){
       error.textContent=e.message;
@@ -435,7 +542,7 @@ function editMessage(msg,article){
   editor.append(input);
   for(const file of msg.files||[])editor.append(el("div","▧ "+(file.name||file.mime)));
   error.setAttribute("role","alert");
-  editor.append(el("small","El chat continuará desde este mensaje. Se guardará una copia del historial anterior. Editar el mensaje no deshace cambios en archivos."),error,buttons);
+  editor.append(el("small","Podés consultar la versión anterior con las flechas del mensaje. Los archivos del proyecto no cambian al editar."),error,buttons);
   for(const child of article.children)child.hidden=true;
   article.append(editor);fit();controls();input.focus();input.setSelectionRange(input.value.length,input.value.length);
   editor.scrollIntoView({block:"nearest"});
@@ -450,7 +557,9 @@ function resize(){
   controls();
 }
 function controls(){
-  $("older").disabled=!!editing||sending;
+  $("older").disabled=!!editing||sending||!!viewing||switching;
+  $("versionBar").hidden=!viewing;
+  $("composer").hidden=!!viewing;
   $("stop").hidden=!running;
   $("steer").hidden=!running || !promptBox.value.trim();
   $("send").disabled=!session||!projectReady||sending||!!editing||(!promptBox.value.trim()&&!attached.length);
@@ -461,7 +570,7 @@ function controls(){
   $("mic").disabled=$("talk").disabled=sending||!!editing;
 }
 async function submit(delivery="queue"){
-  if(editing||sending||!session||!projectReady||(!promptBox.value.trim()&&!attached.length))return;
+  if(viewing||switching||editing||sending||!session||!projectReady||(!promptBox.value.trim()&&!attached.length))return;
   sending=true;controls();notice();
   const text=promptBox.value, files=attached.slice();
   try {
@@ -501,7 +610,7 @@ async function addFiles(list) {
   }
 }
 function exportChat(){
-  const text=rows.map(m=>{
+  const text=visibleRows().map(m=>{
     if(m.type==="user")return "### Usuario\n\n"+userText(m);
     if(m.type==="assistant")return m.content.filter(p=>p.type==="text").map(p=>p.text).join("\n");
     return "";
@@ -539,7 +648,7 @@ $("send").onclick=()=>submit();
 $("steer").onclick=()=>submit("steer");
 $("stop").onclick=async()=>{try{await api("/interrupt",null,"POST");refresh();}catch(e){notice(e.message);}};
 window.insertVoice=(text,send)=>{
-  if(!session||!projectReady||editing||sending||$("panel").open||(send&&(promptBox.value.trim()||running||attached.length)))return false;
+  if(viewing||switching||!session||!projectReady||editing||sending||$("panel").open||(send&&(promptBox.value.trim()||running||attached.length)))return false;
   promptBox.value+=(promptBox.value?" ":"")+text;resize();promptBox.focus();
   if(send)submit();
   return true;
@@ -621,13 +730,15 @@ async function measure(){
   return result;
 }
 async function refresh(){
-  if(loading||stopped||editing||!sid)return;
+  if(loading||stopped||editing||viewing||switching||!sid)return;
   loading=true;
   try{
     if(!session){
       session=await api("");
       $("folder").textContent=session.location.directory.split(/[\\/]/).pop();
       host("ready");updateBranch();
+      try{await importLegacyVersions();}
+      catch{notice("No se pudieron integrar todas las versiones anteriores. Podés volver a abrir el chat para reintentar.");}
       promptBox.value=sessionStorage.getItem(draftKey)||"";resize();promptBox.focus();
     }
     active=(await request("/api/session/active")).data;
@@ -649,7 +760,7 @@ async function refresh(){
         data=log.data.reverse();
       }
     }
-    if(editing)return;
+    if(editing||viewing||switching)return;
     const end=data.at(-1);
     running=running||!!(end && end.type!=="idle" && !end.finish && ["user","assistant"].includes(end.type));
     const signature=data.length+":"+JSON.stringify(data.slice(-3));
@@ -752,6 +863,10 @@ for(const id of ["talk","mic","sound","silence"]){
 bridge?.addEventListener("message",event=>{
   const m=event.data;
   if(m.sid!==sid)return;
+  if(m.type==="version"){
+    versionRequests.get(m.requestId)?.(m);
+    versionRequests.delete(m.requestId);
+  }
   if(m.type==="memory")memoryRequests.get(m.requestId)?.(m.reading);
   if(m.type==="action"){
     if(m.action==="export")exportChat();

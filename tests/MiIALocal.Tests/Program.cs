@@ -826,8 +826,20 @@ await Test("OpenCode 2: historial independiente, sesiones por carpeta y respuest
     try { await history.DeleteAsync(chat with { Directory = paths.Root }, default); }
     catch (InvalidDataException) { }
     Assert(!removed, "Se eliminó una conversación de otra carpeta.");
+    var tail = System.Text.Json.JsonSerializer.SerializeToElement(new object[]
+    {
+        new { type = "user", text = "Versión anterior", files = new[] { new { name = "prueba.txt", data = "SG9sYQ==" } } },
+        new { type = "assistant", content = new[] { new { type = "text", text = "Respuesta" } } }
+    });
+    var key = history.SaveVersion(chat.Id, tail);
+    var reopened = new ChatHistory(paths, http, 18103, "test", true);
+    Assert((await reopened.ReadVersionAsync(chat.Id, key, default)).GetRawText() == tail.GetRawText(),
+        "Se perdieron mensajes o adjuntos al reabrir una versión.");
+    await Throws<InvalidDataException>(() => reopened.ReadVersionAsync(chat.Id, "../otro", default));
+    await Throws<DirectoryNotFoundException>(() => reopened.ReadVersionAsync("ses_otro", key, default));
     await history.DeleteAsync(chat, default);
     Assert(removed, "No se aceptó el código 204.");
+    await Throws<FileNotFoundException>(() => reopened.ReadVersionAsync(chat.Id, key, default));
 });
 await Test("Permisos por ejecución e instrucciones globales de OpenCode", () =>
 {
