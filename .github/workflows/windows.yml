@@ -89,12 +89,10 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.6 · Diagnóstico del equipo y tiempos de respuesta
+            0.5.7 · Controles de la IA en la barra superior
 
-            - En consultas sobre rendimiento, Forja reúne en paralelo datos de procesos, servicios, CPU, RAM y VRAM. La muestra se guarda en el historial local.
-            - El chat indica los tiempos aproximados de medición, espera, razonamiento, herramientas y generación, y los tokens leídos de caché cuando están disponibles.
-            - Se mantienen Qwen4 y su presupuesto de razonamiento.
-            - La ventana tiene esquinas redondeadas en modo normal.
+            - Iniciar IA y Detener IA aparecen a la izquierda del botón de minimizar, según el estado de la IA.
+            - Podés detener la IA desde el chat sin cerrar Forja. El menú Archivo conserva sus controles.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

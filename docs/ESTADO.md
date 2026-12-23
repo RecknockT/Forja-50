@@ -1,5 +1,9 @@
 # Estado verificable de Forja 50
 
+## Desarrollo 0.5.7-dev
+
+Los controles Iniciar IA y Detener IA se ubican junto a minimizar. Al detener la IA desde el chat, Forja vuelve al inicio y mantiene la ventana abierta.
+
 ## Desarrollo 0.5.6-dev
 
 Forja consulta en paralelo los recursos del equipo y agrupa los servicios por proceso mediante Windows. El chat muestra los tiempos por etapa y los tokens leídos de caché cuando el motor los informa. La ventana tiene esquinas redondeadas en modo normal.

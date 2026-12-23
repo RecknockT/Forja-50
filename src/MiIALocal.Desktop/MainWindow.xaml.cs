@@ -88,7 +88,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             if (App.Argument("--smoke-visual") is { } visualReport && App.Argument("--data-root") is not null)
-            { SmokeVisualModes(visualReport); exiting = true; Close(); return; }
+            { await SmokeVisualModesAsync(visualReport); exiting = true; Close(); return; }
             if (App.Argument("--smoke-cleanup-all") is { } cleanupReport && App.Argument("--data-root") is not null)
             {
                 await SmokeCleanupAllAsync(cleanupReport);
@@ -533,9 +533,11 @@ public partial class MainWindow : Window
         StartButton.Background = StartButton.IsEnabled ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(48, 49, 53));
         StartButton.Foreground = StartButton.IsEnabled ? Brushes.Black : Brushes.White;
         StopButton.Visibility = StopButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        StartButton.Visibility = ChatHeading.Visibility == Visibility.Visible || (visual && visualPane.IsReady)
+            ? Visibility.Collapsed : Visibility.Visible;
         StorageButton.IsEnabled = available && bothStopped;
     }
-    private void SmokeVisualModes(string report)
+    private async Task SmokeVisualModesAsync(string report)
     {
         try
         {
@@ -553,6 +555,27 @@ public partial class MainWindow : Window
             if (!ContainsProjectSelector(ChatSidebar, OpenChatProject) || ChatSidebar.Visibility != Visibility.Collapsed
                 || ContainsProjectSelector(SettingsSidebar, OpenChatProject))
                 throw new InvalidDataException("El selector de proyecto debe estar únicamente en la barra del chat.");
+            void CheckTitleButton(System.Windows.Controls.Button button)
+            {
+                UpdateLayout();
+                var gap = MinimizeButton.TranslatePoint(new Point(), DeskBar).X -
+                    button.TranslatePoint(new Point(button.ActualWidth, 0), DeskBar).X;
+                if (!button.IsVisible || button.ActualWidth < 90 || gap < 0 || gap > 10 ||
+                    !System.Windows.Shell.WindowChrome.GetIsHitTestVisibleInChrome(button))
+                    throw new InvalidDataException("El control de IA debe estar activo junto a minimizar.");
+            }
+            CheckTitleButton(StartButton);
+            SetChatLayout(true);
+            StopButton.IsEnabled = true;
+            StopButton.Visibility = Visibility.Visible;
+            CheckTitleButton(StopButton);
+            if (StartButton.IsVisible) throw new InvalidDataException("Inicio duplicado en el chat.");
+            StopButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            if (busy && operationFinished != null) await operationFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            UpdateLayout();
+            CheckTitleButton(StartButton);
+            if (!IsVisible || StopButton.IsVisible || !StatusLabel.Text.StartsWith("IA detenida", StringComparison.Ordinal))
+                throw new InvalidDataException("Detener IA debe volver al inicio sin cerrar Forja.");
             UpdatePreparationSection(true);
             UpdateLayout();
             if (PreparationSection.IsExpanded || PrepareButton.IsVisible || !ContextChoice.IsVisible || !StartButton.IsVisible)

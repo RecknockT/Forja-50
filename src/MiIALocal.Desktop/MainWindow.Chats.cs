@@ -175,8 +175,6 @@ public partial class MainWindow
         ChatHeading.Visibility = ToggleSidebar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         SidebarColumn.Width = new GridLength(visible && sidebarHidden ? 0 : DeskWidth);
         ChatSidebar.Visibility = visible && !sidebarHidden ? Visibility.Visible : Visibility.Collapsed;
-        StopButton.Content = visible ? "Detener IA" : "Detener";
-        StopButton.Padding = visible ? new Thickness(12, 6, 12, 6) : new Thickness(16, 10, 16, 10);
         SettingsSidebar.Visibility = StatusPanel.Visibility = StartButton.Visibility = WelcomeHeading.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
         SetDesk(visible);
         if (!visible)

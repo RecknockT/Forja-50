@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.6-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.7-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -187,7 +187,13 @@
       </DockPanel.Resources>
       <Button DockPanel.Dock="Right" Click="DeskAction" Tag="close" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;" Width="46" ToolTip="Cerrar"/>
       <Button DockPanel.Dock="Right" Click="DeskAction" Tag="maximize" FontFamily="Segoe MDL2 Assets" Content="&#xE922;" Width="46" ToolTip="Maximizar o restaurar"/>
-      <Button DockPanel.Dock="Right" Click="DeskAction" Tag="minimize" FontFamily="Segoe MDL2 Assets" Content="&#xE921;" Width="46" ToolTip="Minimizar"/>
+      <Button x:Name="MinimizeButton" DockPanel.Dock="Right" Click="DeskAction" Tag="minimize" FontFamily="Segoe MDL2 Assets" Content="&#xE921;" Width="46" ToolTip="Minimizar"/>
+      <Button x:Name="StopButton" DockPanel.Dock="Right" Content="Detener IA" Click="Stop_Click"
+              ToolTip="Detener la IA y mantener Forja abierta" Visibility="Collapsed" IsEnabled="False"
+              Height="28" MinWidth="98" Margin="6,0" Padding="12,2" FontWeight="SemiBold" Background="#512E34" Foreground="#FFD9D7"/>
+      <Button x:Name="StartButton" DockPanel.Dock="Right" Content="Iniciar IA" Click="Start_Click"
+              ToolTipService.ShowOnDisabled="True" IsEnabled="False" Height="28" MinWidth="98" Margin="6,0"
+              Padding="12,2" FontWeight="SemiBold" Background="#303135" Foreground="White"/>
       <Button x:Name="ToggleSidebar" Click="ToggleSidebar_Click" FontFamily="Segoe MDL2 Assets" Content="&#xE8A1;" ToolTip="Mostrar u ocultar barra lateral (Ctrl+B)" AutomationProperties.Name="Alternar barra lateral"/>
       <Button x:Name="DeskBack" Click="DeskAction" Tag="back" FontFamily="Segoe MDL2 Assets" Content="&#xE76B;" ToolTip="Atrás"/>
       <Button x:Name="DeskForward" Click="DeskAction" Tag="forward" FontFamily="Segoe MDL2 Assets" Content="&#xE76C;" ToolTip="Adelante"/>
@@ -260,7 +266,7 @@
           <Button Click="DeskAction" Tag="prefs" Content="&#xE9E9;" ToolTip="Ajustes del chat"/>
           <Button Click="DeskAction" Tag="changes" Content="&#xE8A1;" ToolTip="Revisar cambios"/>
         </StackPanel>
-        <StackPanel x:Name="EngineButtons" DockPanel.Dock="Right" Orientation="Horizontal"><CheckBox x:Name="GromiShare" Content="Gromi" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" Click="GromiShare_Click" ToolTip="Compartir el modelo hasta detener la IA. Las aplicaciones de tu usuario de Windows podrán enviar consultas locales sin acceso a OpenCode."/><Button x:Name="StartButton" ToolTipService.ShowOnDisabled="True" Padding="18,8" Content="Iniciar IA" Background="#087F70" Foreground="White" FontWeight="SemiBold" Click="Start_Click" IsEnabled="False"/><Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False"/><Button x:Name="CancelButton" Content="Cancelar" Click="Cancel_Click" Visibility="Collapsed"/></StackPanel>
+        <StackPanel x:Name="EngineButtons" DockPanel.Dock="Right" Orientation="Horizontal"><CheckBox x:Name="GromiShare" Content="Gromi" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" Click="GromiShare_Click" ToolTip="Compartir el modelo hasta detener la IA. Las aplicaciones de tu usuario de Windows podrán enviar consultas locales sin acceso a OpenCode."/><Button x:Name="CancelButton" Content="Cancelar" Click="Cancel_Click" Visibility="Collapsed"/></StackPanel>
         <Grid>
         <DockPanel x:Name="ChatHeading" Visibility="Collapsed" VerticalAlignment="Center" LastChildFill="False">
           <Button Background="Transparent" Click="DeskMenu" Tag="thread" Padding="2,3" Margin="0" ToolTip="{Binding Text,ElementName=ChatFolder}">
