@@ -514,6 +514,29 @@ if (OperatingSystem.IsWindows())
         int? lastCode = null;
         await child.WaitForReadyAsync(client, endpoint, "Bearer fixture", TimeSpan.FromSeconds(5), default, (_, code) => lastCode = code);
         Assert(lastCode == 503 && attempts == 2, "El motor no volvió a intentar un error transitorio.");
+        var checks = 0;
+        var loads = 0;
+        using var basalt = new HttpClient(new Handler(request =>
+        {
+            Assert(request.Headers.Authorization?.Parameter == "fixture", "Falta autenticación local.");
+            if (request.Method == HttpMethod.Post)
+            {
+                Assert(request.RequestUri?.AbsolutePath == "/load", "Ruta de precarga incorrecta.");
+                loads++;
+                return new(HttpStatusCode.OK);
+            }
+            return new(HttpStatusCode.OK) { Content = new StringContent(++checks switch
+            {
+                1 => """{"loaded":false,"loading":false}""",
+                2 => """{"loaded":false,"loading":true}""",
+                _ => """{"loaded":true,"loading":false}"""
+            }) };
+        }));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await BasaltProfile.WaitForModelAsync(child, basalt, 12345, "fixture", limit.Token);
+        Assert(checks == 3 && loads == 1, "Basalt debe esperar a que los pesos estén cargados.");
+        await BasaltProfile.WaitForModelAsync(child, basalt, 12345, "fixture", limit.Token);
+        Assert(checks == 4 && loads == 1, "No se debe recargar un modelo que ya está listo.");
         using var cancel = new CancellationTokenSource();
         await Throws<OperationCanceledException>(() => child.WaitForReadyAsync(client, endpoint, "Bearer fixture", TimeSpan.FromSeconds(5), cancel.Token, (_, _) => cancel.Cancel()));
         await Throws<TimeoutException>(() => child.WaitForReadyAsync(client, endpoint, "Bearer fixture", TimeSpan.FromMilliseconds(150), default));

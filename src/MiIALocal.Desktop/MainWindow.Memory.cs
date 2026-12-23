@@ -29,7 +29,15 @@ public partial class MainWindow
         var minimum = GpuProfiles.MinimumFreeMiB(settings, gpu);
         var ramMinimum = GpuProfiles.MinimumRamMiB(settings.EngineMode, settings.ContextTokens);
         var ram = hardware.AvailableRamMiB;
-        var loaded = runtime.ModelReady;
+        var loaded = runtime.ProcessesHealthy;
+        if (runtime.State is RuntimeState.Loading or RuntimeState.Stopping)
+        {
+            ChatVram.Text = $"VRAM · {gpu.FreeMiB:N0} MiB libres · {settings.ContextTokens / 1024}K";
+            ChatVram.Foreground = Brushes.Aquamarine;
+            ChatMemoryDetail.Text = runtime.State == RuntimeState.Loading ? "Iniciando IA…" : "Deteniendo IA…";
+            ChatMemory.ToolTip = $"RAM · {ram:N0} MiB libres";
+            return;
+        }
         var vramShort = !loaded && gpu.FreeMiB < minimum;
         var ramShort = !loaded && ram < ramMinimum;
         static string Shortage(string name, long free, long required)

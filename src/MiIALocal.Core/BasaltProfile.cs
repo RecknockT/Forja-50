@@ -5,6 +5,31 @@ namespace MiIALocal.Core;
 
 public static class BasaltProfile
 {
+    public static Task WaitForModelAsync(OwnedProcess process, HttpClient client, int port, string key, CancellationToken ct)
+    {
+        var health = new Uri($"http://127.0.0.1:{port}/health");
+        var requested = false;
+        return process.WaitForReadyAsync(client, health, "Bearer " + key, TimeSpan.FromMinutes(4), ct,
+            ready: async (response, token) =>
+            {
+                // The HTTP server can accept requests before the weights are resident.
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+                var state = json.RootElement;
+                if (state.GetProperty("loading").GetBoolean()) return false;
+                if (state.GetProperty("loaded").GetBoolean()) return true;
+                if (!requested)
+                {
+                    using var load = new HttpRequestMessage(HttpMethod.Post, new Uri(health, "/load"));
+                    load.Headers.Authorization = new("Bearer", key);
+                    using var result = await client.SendAsync(load, token);
+                    if (!result.IsSuccessStatusCode)
+                        throw new IOException($"Basalt no pudo cargar el modelo (HTTP {(int)result.StatusCode}). Revisá Diagnóstico.");
+                    requested = true;
+                }
+                return false;
+            });
+    }
+
     public const string ModelName = "Qwen4-35B-A3B · Basalt NVFP4 + DFlash 2";
     public const int MinimumRamMiB = 19 * 1024;
     public const int Automatic128VramMiB = 14000;

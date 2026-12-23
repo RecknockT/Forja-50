@@ -81,6 +81,13 @@ public partial class MainWindow : Window
                 PermissionChoice.SelectedIndex = (int)PermissionMode.Automatic;
             StatusLabel.Text = message;
             if (state == RuntimeState.Loading && ModelStartup.IsVisible) StartupStage.Text = message;
+            if (!closing && !exiting)
+            {
+                memoryTimer.Interval = TimeSpan.FromSeconds(state is RuntimeState.Loading or RuntimeState.Stopping ? 1 : 4);
+                UpdateChatMemory(null, null);
+                if (state is RuntimeState.Ready or RuntimeState.Stopped or RuntimeState.Error)
+                    _ = RefreshMemoryAsync();
+            }
             UpdateConfigurationSummary();
         });
         PermissionChoice.SelectedIndex = (int)settings.Permissions;
@@ -283,6 +290,17 @@ public partial class MainWindow : Window
             if (!stayedInChat || !runtime.Browsing || ModelStartup.IsVisible || !StartButton.IsVisible ||
                 SettingsSidebar.IsVisible || !Chat.IsVisible || StatusPanel.IsVisible)
                 throw new InvalidOperationException("La cancelación no conservó la conversación.");
+            var flashedSettings = false;
+            void ObserveSettings(object sender, DependencyPropertyChangedEventArgs args)
+                => flashedSettings |= (bool)args.NewValue;
+            WelcomePane.IsVisibleChanged += ObserveSettings;
+            SettingsSidebar.IsVisibleChanged += ObserveSettings;
+            await RunOperationAsync(StopInChatAsync);
+            WelcomePane.IsVisibleChanged -= ObserveSettings;
+            SettingsSidebar.IsVisibleChanged -= ObserveSettings;
+            while (CurrentSession() != id && runtime.Browsing) await Task.Delay(100, ct);
+            if (flashedSettings || !runtime.Browsing || !Chat.IsVisible || ModelStartup.IsVisible || !StartButton.IsVisible)
+                throw new InvalidOperationException("Detener la IA no conservó la vista de chat.");
             if (UpdateBadge.IsVisible) throw new InvalidOperationException("Aviso sin actualización.");
             var fixture = new AppUpdate("9.9.9-dev", AppUpdates.ReleasesUrl,
                 new("update", "Prueba", "https://example.invalid/test", new string('0', 64), "fixture.exe"));
@@ -1725,15 +1743,40 @@ public partial class MainWindow : Window
     }
     private async void Stop_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
     {
-        var keepChat = ChatHost.IsVisible && OwnChat && runtime.ProcessesHealthy;
         dictation?.Cancel();
+        if (ChatHost.IsVisible && OwnChat && runtime.ProcessesHealthy)
+        {
+            await StopInChatAsync(ct);
+            return;
+        }
         await runtime.StopAsync();
         await visualPane.StopAsync();
         SetChatVisible(false);
         ApplyWorkspaceToUi();
         StatusLabel.Text = "IA detenida. Tus archivos y creaciones siguen guardados.";
-        if (keepChat) await OpenHistoryAsync(ct);
     });
+    private async Task StopInChatAsync(CancellationToken ct)
+    {
+        var selected = CurrentSession();
+        var project = settings.LastProject;
+        StartupStage.Text = "Deteniendo la IA y liberando memoria…";
+        CancelStartup.Visibility = Visibility.Collapsed;
+        ModelStartup.Visibility = Visibility.Visible;
+        try
+        {
+            StopVoiceChat();
+            ReadReplies.IsChecked = false;
+            Silence();
+            await runtime.StopAsync();
+            await visualPane.StopAsync();
+            if (!closing) await OpenHistoryAsync(ct, project, selected);
+        }
+        finally
+        {
+            ModelStartup.Visibility = Visibility.Collapsed;
+            CancelStartup.Visibility = Visibility.Visible;
+        }
+    }
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         if (ModelStartup.IsVisible)

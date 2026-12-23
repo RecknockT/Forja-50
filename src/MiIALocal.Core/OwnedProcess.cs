@@ -42,7 +42,8 @@ public sealed class OwnedProcess : IAsyncDisposable
         await using var output = new StreamWriter(path, false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
         while (await reader.ReadLineAsync() is { } line) await output.WriteLineAsync(line);
     }
-    public async Task WaitForReadyAsync(HttpClient client, Uri endpoint, string authorization, TimeSpan timeout, CancellationToken ct, Action<TimeSpan, int?>? onAttempt = null)
+    public async Task WaitForReadyAsync(HttpClient client, Uri endpoint, string authorization, TimeSpan timeout, CancellationToken ct,
+        Action<TimeSpan, int?>? onAttempt = null, Func<HttpResponseMessage, CancellationToken, Task<bool>>? ready = null)
     {
         var elapsed = Stopwatch.StartNew();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(timeout);
@@ -63,7 +64,7 @@ public sealed class OwnedProcess : IAsyncDisposable
                 try
                 {
                     using var response = await client.SendAsync(request, attempt.Token);
-                    if (response.IsSuccessStatusCode) return;
+                    if (response.IsSuccessStatusCode && (ready == null || await ready(response, deadline.Token))) return;
                     status = (int)response.StatusCode;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }

@@ -170,7 +170,8 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
                         }),
                     _ => StartKvMem(paths, settings, EngineArguments(modelPath, gpu.Index, ModelPort, modelKey, settings.ContextTokens, settings.Tuning), modelLog)
                 };
-                await model.WaitForReadyAsync(client, new($"http://127.0.0.1:{ModelPort}/health"), "Bearer " + modelKey, TimeSpan.FromMinutes(4), ct);
+                if (basalt) await BasaltProfile.WaitForModelAsync(model, client, ModelPort, modelKey, ct);
+                else await model.WaitForReadyAsync(client, new($"http://127.0.0.1:{ModelPort}/health"), "Bearer " + modelKey, TimeSpan.FromMinutes(4), ct);
                 if ((inkling || qwen4) && (await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB < QwenPlannerProfile.PlaybackReserveMiB)
                     throw new InvalidOperationException($"La IA se detuvo para dejar {QwenPlannerProfile.PlaybackReserveMiB} MiB de VRAM para otras apps. Liberá memoria y reintentá.");
                 loadedProfile = profileKey;

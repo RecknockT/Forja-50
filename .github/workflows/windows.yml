@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.14 · Iniciar la IA desde el chat
+            0.5.15 · Carga de Qwen4 y regreso al historial
 
-            - La conversación queda visible mientras se carga el modelo.
-            - Podés ver el estado de la carga y cancelar el inicio desde el chat.
-            - Si cancelás, Forja vuelve a abrir la conversación elegida con la IA apagada.
+            - Forja espera a que Basalt confirme la carga del modelo antes de mostrar la IA como activa.
+            - Durante el inicio y la detención, la memoria se consulta cada segundo. Al finalizar se solicita una lectura nueva.
+            - Al detener la IA desde el chat, la conversación permanece visible mientras se vuelve al modo de lectura.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
