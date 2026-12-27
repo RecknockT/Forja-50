@@ -353,13 +353,31 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             && (GitHubConnection.SavedAccount(paths) is null || File.Exists(paths.GitHubCredentialExe))
             && (settings.EngineMode switch
             {
-                EngineMode.Basalt => BasaltProfile.IsPrepared(paths),
+                EngineMode.Basalt => BasaltProfile.IsPrepared(paths, settings.BasaltRecovery)
+                    || BasaltProfile.IsPrepared(paths, true),
                 EngineMode.Qwen4 => QwenPlannerProfile.IsPrepared(paths, settings),
                 EngineMode.Inkling => File.Exists(paths.InklingEngineExe) && File.Exists(paths.InklingDraftPath(settings))
                     && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file))),
                 _ => File.Exists(paths.KvMemEngineExe(settings))
             });
     }
+    // Existing installations can browse offline and upgrade only the engine at first launch.
+    public async Task EnsureBasaltAsync(AppSettings settings, CancellationToken ct)
+    {
+        if (settings.EngineMode != EngineMode.Basalt || BasaltProfile.IsPrepared(paths, settings.BasaltRecovery)) return;
+        if (!settings.LicenseAccepted) throw new InvalidOperationException("Aceptá las licencias antes de preparar Basalt.");
+        try
+        {
+            await PrepareComponentsAsync([settings.BasaltRecovery ? BasaltProfile.Recovery : BasaltProfile.Engine], null, ct);
+            if (!BasaltProfile.IsPrepared(paths, settings.BasaltRecovery))
+                throw new InvalidDataException("Faltan componentes de Basalt.");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && !settings.BasaltRecovery && BasaltProfile.IsPrepared(paths, true))
+        {
+            throw new IOException("No se pudo preparar Basalt 0.11.0. En Modelo y contexto podés elegir Basalt 0.10.0 de recuperación.", ex);
+        }
+    }
+
     public async Task PrepareAsync(AppSettings settings, IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
         GpuProfiles.ValidateBackend(settings);
@@ -395,7 +413,8 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             var archive = Path.Combine(paths.Downloads, asset.FileName);
             await downloader.DownloadAsync(asset, archive, progress, ct);
             var target = Path.Combine(paths.Runtime, asset.Id);
-            var fingerprint = asset == BasaltProfile.Engine
+            var basalt = asset == BasaltProfile.Engine || asset == BasaltProfile.Recovery;
+            var fingerprint = basalt
                 ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(
                     asset.Sha256 + string.Concat(BasaltProfile.Packages.Select(p => p.Sha256)))))
                 : asset.Sha256;
@@ -405,9 +424,9 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             progress?.Report(new($"Preparando {asset.Name}"));
             var staging = Path.Combine(paths.Runtime, asset.Id + ".stage-" + Guid.NewGuid().ToString("N"));
             await Task.Run(() => SafeArchive.Extract(archive, staging, ct), ct);
-            if (asset == BasaltProfile.Engine)
+            if (basalt)
             {
-                var root = Path.Combine(staging, BasaltProfile.DirectoryName);
+                var root = Path.Combine(staging, asset == BasaltProfile.Engine ? BasaltProfile.DirectoryName : BasaltProfile.RecoveryDirectory);
                 foreach (var package in BasaltProfile.Packages)
                 {
                     var file = Path.Combine(paths.Downloads, package.FileName);

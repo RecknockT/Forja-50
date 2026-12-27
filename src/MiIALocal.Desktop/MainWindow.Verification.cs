@@ -12,6 +12,7 @@ public partial class MainWindow
     private void VerifyChanges_Click(object sender, RoutedEventArgs e)
     {
         settings.VerifyChanges = VerifyChanges.IsChecked == true;
+        if (!settings.VerifyChanges) VerificationStatus.Visibility = Visibility.Collapsed;
         paths.SaveSettings(settings);
     }
 
@@ -28,6 +29,9 @@ public partial class MainWindow
             var result = await history.VerifyTurnAsync(id, Active, memoryLifetime.Token);
             if (!Active()) return true;
             VerificationStatus.Text = result.Status;
+            VerificationStatus.ToolTip = result.Status;
+            VerificationStatus.Foreground = history.VerificationPassed(id)
+                ? System.Windows.Media.Brushes.Aquamarine : System.Windows.Media.Brushes.Orange;
             VerificationStatus.Visibility = result.Status.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             return result.Sent;
         }
@@ -37,6 +41,8 @@ public partial class MainWindow
             if (!closing && Active())
             {
                 VerificationStatus.Text = "Verificación no disponible. Revisá el último turno.";
+                VerificationStatus.ToolTip = VerificationStatus.Text;
+                VerificationStatus.Foreground = System.Windows.Media.Brushes.Orange;
                 VerificationStatus.Visibility = Visibility.Visible;
             }
             return false;

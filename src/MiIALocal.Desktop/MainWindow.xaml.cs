@@ -626,6 +626,13 @@ public partial class MainWindow : Window
         PreparationSection.IsExpanded = !ready;
     }
 
+    private void BasaltRecovery_Click(object sender, RoutedEventArgs e)
+    {
+        settings.BasaltRecovery = BasaltRecovery.IsChecked == true;
+        paths.SaveSettings(settings);
+        RefreshControls();
+    }
+
     private void RefreshControls()
     {
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
@@ -677,6 +684,9 @@ public partial class MainWindow : Window
         AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4 or EngineMode.Basalt);
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
         ModeChoice.IsEnabled = ContextChoice.IsEnabled;
+        BasaltRecovery.Visibility = settings.EngineMode == EngineMode.Basalt ? Visibility.Visible : Visibility.Collapsed;
+        BasaltRecovery.IsChecked = settings.BasaltRecovery;
+        BasaltRecovery.IsEnabled = ContextChoice.IsEnabled;
         if (ModeChoice.Items[1] is System.Windows.Controls.ComboBoxItem inklingChoice) inklingChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.Content = GpuProfiles.Is3090(settings)
             ? "Qwen4 · KVMem PolyStrata · principal RTX 3090" : "Qwen4 · llama.cpp + MTP · respaldo";
@@ -700,7 +710,7 @@ public partial class MainWindow : Window
             StartButton.ToolTip = visualPane.StartProblem is { Length: > 0 } reason ? reason : null;
             StartButton.Content = visualPane.IsReady ? "IA iniciada" : "Iniciar IA";
             StopButton.IsEnabled = available && (visualPane.IsActive || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error));
-            ContextChoice.IsEnabled = AdvancedButton.IsEnabled = GitHubButton.IsEnabled = false;
+            BasaltRecovery.IsEnabled = ContextChoice.IsEnabled = AdvancedButton.IsEnabled = GitHubButton.IsEnabled = false;
         }
         StartButton.Background = StartButton.IsEnabled ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(48, 49, 53));
         StartButton.Foreground = StartButton.IsEnabled ? Brushes.Black : Brushes.White;

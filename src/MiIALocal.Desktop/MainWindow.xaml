@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.19-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.20-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -343,6 +343,9 @@
               <ComboBoxItem Content="Qwen4 original · Basalt NVFP4 + DFlash 2 · principal RTX 50"/>
               <ComboBoxItem Content="Qwen4 Uncensored · Basalt NVFP4 + DFlash 2 · RTX 50"/>
             </ComboBox>
+            <CheckBox x:Name="BasaltRecovery" Content="Usar Basalt 0.10.0 de recuperación" Click="BasaltRecovery_Click"
+                      ToolTip="Desmarcá esta opción para volver a Basalt 0.11.0 optimizado. Los modelos y los chats se conservan."
+                      Foreground="#EEECEF" Margin="0,0,0,12" Visibility="Collapsed"/>
             <TextBlock x:Name="ModeHint" Foreground="#ABADB5" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
                 </StackPanel>
               </Border>
@@ -397,7 +400,8 @@
               <Border BorderBrush="#353234" BorderThickness="0,0,0,1" Padding="0,0,0,20" Margin="0,0,0,20">
                 <StackPanel>
                   <TextBlock Text="Comportamiento" FontWeight="SemiBold" FontSize="14"/>
-                  <CheckBox x:Name="VerifyChanges" Margin="0,12,0,0" Content="Verificar y corregir cambios automáticamente" Click="VerifyChanges_Click"/>
+                  <CheckBox x:Name="VerifyChanges" Margin="0,12,0,0" Content="Verificar pruebas y requisitos automáticamente" Click="VerifyChanges_Click"
+                            ToolTip="Después de editar, Forja revisa los archivos y el pedido original. Puede ejecutar pruebas locales y pedir hasta dos correcciones con los permisos del chat."/>
             <TextBlock Text="OpenCode ejecuta las pruebas del proyecto. Si fallan, intenta hasta dos correcciones en el mismo chat y compara los resultados." TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12" Margin="0,5,0,14"/>
                 </StackPanel>
               </Border>

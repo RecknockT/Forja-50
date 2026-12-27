@@ -167,6 +167,37 @@ public partial class MainWindow
             var ruleFile = Path.Combine(paths.Root, "preferences", key + ".txt");
             switch (action)
             {
+                case "captureEdits":
+                case "checkEdits":
+                    var auditId = value.GetProperty("requestId").GetInt32();
+                    var turn = value.GetProperty("turn").GetGuid();
+                    try
+                    {
+                        if (action == "captureEdits")
+                        {
+                            var files = value.GetProperty("files").EnumerateArray().Take(24)
+                                .Select(f => f.GetString()!).ToArray();
+                            var snapshot = await Task.Run(() => EditEvidence.Capture(chat.Directory, files), ct);
+                            if (!Valid()) return;
+                            history.RememberSnapshot(sid, turn, snapshot);
+                            Send(new { sid, type = "audit", requestId = auditId, result = true });
+                        }
+                        else
+                        {
+                            var changes = value.GetProperty("changes").EnumerateArray().Take(64)
+                                .Select(c => new EditEvidence.Change(c.GetProperty("file").GetString()!,
+                                    c.GetProperty("patch").GetString())).ToArray();
+                            var snapshot = history.Snapshot(sid, turn);
+                            var result = await Task.Run(() => (snapshot ?? EditEvidence.Capture(chat.Directory, []))
+                                .Check(changes), ct);
+                            Send(new { sid, type = "audit", requestId = auditId, result });
+                        }
+                    }
+                    catch (Exception error) when (error is not OutOfMemoryException)
+                    {
+                        Send(new { sid, type = "audit", requestId = auditId });
+                    }
+                    return;
                 case "saveVersion":
                 case "readVersion":
                     var versionRequest = value.GetProperty("requestId").GetInt32();

@@ -57,10 +57,15 @@ public static class BasaltProfile
     public const int Automatic128VramMiB = 14000;
     public static int MinimumFreeFor(int context) => Expanded(context) ? 14000 : 13824;
     public const int ReserveMiB = 1050;
-    internal const string DirectoryName = "basalt-v0.10.0-windows-x64";
-    public static readonly DownloadAsset Engine = new("basalt-0.10.0", "Basalt 0.10.0",
-        "https://github.com/jesdga95/basalt/releases/download/v0.10.0/" + DirectoryName + ".zip",
-        "4b73a23ae413702caa71bf60c27fcbc089a5cdb1756b135b4dc9d1ab848a19b6", DirectoryName + ".zip", 98286673);
+    internal const string DirectoryName = "basalt-v0.11.0-windows-x64";
+    internal const string RecoveryDirectory = "basalt-v0.10.0-windows-x64";
+    private const string Archive = "basalt-forja-0.11.0-r1-win-x64.zip";
+    public static readonly DownloadAsset Engine = new("basalt-0.11.0-r1", "Basalt 0.11.0 optimizado",
+        "https://github.com/RecknockT/Forja-50/releases/download/basalt-forja-0.11.0-r1/" + Archive,
+        "7561cc584339bb91dcd8c57b8ca2b610711200f346a465fd4ea64578f9893a6a", Archive, 96073976);
+    public static readonly DownloadAsset Recovery = new("basalt-0.10.0", "Basalt 0.10.0",
+        "https://github.com/jesdga95/basalt/releases/download/v0.10.0/" + RecoveryDirectory + ".zip",
+        "4b73a23ae413702caa71bf60c27fcbc089a5cdb1756b135b4dc9d1ab848a19b6", RecoveryDirectory + ".zip", 98286673);
     public static readonly DownloadAsset Model = new("basalt-qwen4", ModelName,
         "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/e986e975935d96b01f491dd9f9bf4ca9dce112d5/Qwen4-35B-A3B-NVFP4.basalt",
         "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0", "Qwen4-35B-A3B-NVFP4.basalt", 34384266513);
@@ -95,11 +100,16 @@ public static class BasaltProfile
             "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e", "tqdm-4.70.2-py3-none-any.whl", 80326),
     ];
 
-    public static string Root(AppPaths paths) => Path.Combine(paths.Runtime, Engine.Id, DirectoryName);
-    public static string Python(AppPaths paths) => Path.Combine(Root(paths), "python.exe");
-    private static string Binary(AppPaths paths) => Path.Combine(Root(paths), "bin", "basalt.exe");
-    public static bool IsPrepared(AppPaths paths) => File.Exists(Python(paths)) && File.Exists(Binary(paths))
-        && File.Exists(Path.Combine(Root(paths), "serve", "server.py"))
+    public static string Root(AppPaths paths, bool recovery = false) => recovery
+        ? Path.Combine(paths.Runtime, Recovery.Id, RecoveryDirectory)
+        : Path.Combine(paths.Runtime, Engine.Id, DirectoryName);
+    public static string Python(AppPaths paths, bool recovery = false) => Path.Combine(Root(paths, recovery), "python.exe");
+    private static string Binary(AppPaths paths, bool recovery) => Path.Combine(Root(paths, recovery), "bin", "basalt.exe");
+    private static string ExpertProfile(AppPaths paths) => Path.Combine(Root(paths), "data", "forja.prof");
+    public static bool IsPrepared(AppPaths paths, bool recovery = false) =>
+        File.Exists(Python(paths, recovery)) && File.Exists(Binary(paths, recovery))
+        && File.Exists(Path.Combine(Root(paths, recovery), "serve", "server.py"))
+        && (recovery || (File.Exists(ExpertProfile(paths)) && File.Exists(Path.Combine(Root(paths), "tools", "model_file.py"))))
         && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file)));
 
     public const int Large = 196608, Maximum = 262144;
@@ -125,15 +135,26 @@ public static class BasaltProfile
             throw new InvalidOperationException(problem);
     }
 
-    public static string Configuration(string model, int gpu, int context)
+    public static string Configuration(string model, int gpu, int context, bool recovery = false, string? expertProfile = null)
     {
         Validate(context);
         var expanded = Expanded(context);
         var engine = new Dictionary<string, object>
         {
-            ["resident-budget-gib"] = expanded ? 16 : 8, ["vram-reserve-mib"] = ReserveFor(context),
+            ["vram-reserve-mib"] = ReserveFor(context),
             ["ple-io"] = expanded ? "ram" : "direct", ["drafter"] = "dflash2", ["spec"] = 8
         };
+        if (recovery || expanded)
+            engine["resident-budget-gib"] = expanded ? 16 : 8;
+        else
+        {
+            engine["mmap-experts"] = true;
+            engine["expert-profile"] = expertProfile ?? Path.Combine("data", "forja.prof");
+            engine["adapt-swaps"] = 1;
+            engine["adapt-decay"] = 0.97;
+            engine["prefill"] = "auto:16384";
+            engine["conversation-cache-page-lock"] = "off";
+        }
         if (expanded) engine["kv-resident"] = QwenPlannerProfile.ExtendedContext;
         return JsonSerializer.Serialize(new
         {
@@ -147,11 +168,11 @@ public static class BasaltProfile
         });
     }
 
-    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key)
+    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, bool recovery = false)
     {
         var config = Path.Combine(paths.Root, "basalt.json");
-        AppPaths.AtomicWrite(config, Configuration(model, gpu, context));
-        return ["-B", "-m", "serve.server", "--engine-bin", Binary(paths), "--health-loading", "503",
+        AppPaths.AtomicWrite(config, Configuration(model, gpu, context, recovery, ExpertProfile(paths)));
+        return ["-B", "-m", "serve.server", "--engine-bin", Binary(paths, recovery), "--health-loading", "503",
             "--config", config, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key];
     }
 }
