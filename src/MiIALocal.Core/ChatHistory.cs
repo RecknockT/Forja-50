@@ -135,8 +135,8 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
         }
     }
 
-    internal Task<JsonElement> PreloadRowsAsync(string id, CancellationToken ct) =>
-        RequestAsync($"session/{id}/message?order=desc&limit=100", ct);
+    internal Task<JsonElement> PreloadRowsAsync(string id, CancellationToken ct, int limit = 100) =>
+        RequestAsync($"session/{id}/message?order=desc&limit={limit}", ct);
 
     private async Task<JsonElement> RequestAsync(string route, CancellationToken ct, HttpMethod? method = null, object? body = null)
     {

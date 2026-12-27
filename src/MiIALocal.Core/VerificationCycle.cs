@@ -9,9 +9,13 @@ public sealed class VerificationCycle(long since, string directory = "")
     public const string Guide = """
         Verificación de programación de Forja. Comprobá cada requisito del usuario, incluidos casos límite y archivos pedidos.
         Si falta algo, indicá qué queda pendiente. No afirmes que editaste sin una edición real.
-        Hasta la revisión final informá avances y pruebas sin anunciar que el pedido entero está cumplido.
+        Concentrá el razonamiento en las dudas y riesgos pendientes. Reutilizá evidencia vigente y profundizá ante cualquier incertidumbre.
+        Tras aprobar las pruebas, revisá en el mismo turno cada requisito, los casos límite y posibles omisiones o pruebas debilitadas.
+        Si todo está cubierto, resumí la evidencia por archivo con su nombre, qué cumple y qué prueba pasó. Terminá con [Requisitos revisados].
+        Si hay dudas o pendientes explicalos sin esa marca.
         Después de editar código con edit o write, ejecutá con shell las pruebas locales
-        relevantes del proyecto en primer plano. Respetá el pedido original, las reglas del proyecto y los permisos. No instales
+        que cubran los cambios en primer plano. Preferí el conjunto específico y ampliá si hay dependencias compartidas, dudas de cobertura
+        o si lo exige el proyecto o el usuario. Evitá repetir pruebas que ya pasaron sobre el mismo estado. Respetá el pedido original, las reglas del proyecto y los permisos. No instales
         dependencias ni publiques ni uses servicios externos para verificar. No cambies pruebas para ocultar fallos.
         Si el usuario excluye las pruebas, no hay pruebas locales adecuadas, necesitás autorización o hay un bloqueo externo,
         explicalo y terminá con [Sin verificación] solo cuando no se ejecutaron. Una prueba ejecutada con fallos cuenta como verificación.
@@ -102,6 +106,7 @@ public sealed class VerificationCycle(long since, string directory = "")
         var skipped = false;
         var final = "";
         var functional = false;
+        var needsReview = false;
         var results = new Dictionary<string, (int Exit, int? Failed)>(StringComparer.Ordinal);
         foreach (var row in rows.Take(userIndex).Reverse())
         {
@@ -114,6 +119,7 @@ public sealed class VerificationCycle(long since, string directory = "")
                     if (final.Contains("[Sin verificación]", StringComparison.OrdinalIgnoreCase)) skipped = true;
                 }
                 if (Str(part, "type") != "tool" || !part.TryGetProperty("state", out var state)) continue;
+                final = ""; // Solo vale la conclusión posterior a la última herramienta.
                 var tool = Str(part, "name");
                 if (Str(state, "status") != "completed")
                 {
@@ -142,6 +148,7 @@ public sealed class VerificationCycle(long since, string directory = "")
                     continue;
                 }
                 if (tool != "shell" || !state.TryGetProperty("input", out var input)) continue;
+                if (functional) needsReview = true;
                 var command = Str(input, "command").Trim();
                 if (command.Length is 0 or > 2048 || command.IndexOfAny([';', '|', '&', '\n', '\r']) >= 0 ||
                     Regex.IsMatch(command, @"(?:^|\s)(?:--(?:help|version|collect-only|list-tests|listTests|dry-run)|-h)(?:\s|$)", RegexOptions.IgnoreCase) ||
@@ -154,6 +161,7 @@ public sealed class VerificationCycle(long since, string directory = "")
                 var match = Failures.Match(output.Length > 8192 ? output[^8192..] : output);
                 int? failed = match.Success && int.TryParse(match.Groups["n"].Value, out var n) && n > 0 ? n : code == 0 ? 0 : null;
                 if (code == 0 && failed > 0) code = 1;
+                if (code != 0) needsReview = true;
                 var workdir = Str(input, "workdir");
                 if (Path.IsPathFullyQualified(directory))
                 {
@@ -232,6 +240,20 @@ public sealed class VerificationCycle(long since, string directory = "")
                 return null;
             }
             checking = false;
+            // Si ya revisó el pedido después de probar, evitar otro turno solo en casos inequívocos.
+            var summary = final.Replace('\\', '/');
+            if (!needsReview && pending == null && baseline != null && edited && evidence.Changed.Length > 0
+                && final.EndsWith("[Requisitos revisados]", StringComparison.OrdinalIgnoreCase)
+                && !final.Contains("[Pendiente]", StringComparison.OrdinalIgnoreCase)
+                && Regex.IsMatch(final, @"\b(?:pruebas?|tests?|passed|pasaron|aprobadas?)\b", RegexOptions.IgnoreCase)
+                && evidence.Changed.All(file => Regex.IsMatch(summary,
+                    @"(?<![\w./-])" + Regex.Escape(file.Replace('\\', '/')) + @"(?![\w/-]|\.\w)",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100))))
+            {
+                Passed = true;
+                Status = "Pruebas sin errores · requisitos revisados por la IA.";
+                return null;
+            }
             reviewing = testsPassed = true;
             Status = "Pruebas sin errores · revisando el pedido…";
             return "[Forja · Revisión del pedido] Sin editar ni ejecutar comandos, contrastá cada requisito del último pedido original con los archivos, cambios y pruebas. " +

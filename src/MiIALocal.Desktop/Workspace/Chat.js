@@ -936,7 +936,7 @@ async function refresh(){
       renderRequests(perms,forms);renderQueue(items);
     }
     if(!running&&end?.type==="idle"&&lastIdle!==end.id){
-      lastIdle=end.id;host("refresh");updateBranch();
+      lastIdle=end.id;if(wasRunning)host("turnIdle");host("refresh");updateBranch();
       measure().catch(()=>{});
     }
     if(running)lastIdle=null;

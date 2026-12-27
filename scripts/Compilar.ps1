@@ -18,6 +18,8 @@ if ($LASTEXITCODE -ne 0) { throw 'La compilación falló.' }
 & $dotnetExe run --project (Join-Path $projectRoot 'tests\MiIALocal.Tests') -c Release --no-build
 if ($LASTEXITCODE -ne 0) { throw 'Las pruebas fallaron.' }
 if ($env:FORJA_TEST_PYTHON) {
+    & $env:FORJA_TEST_PYTHON (Join-Path $projectRoot 'tests/basalt_chat_test.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba del adaptador de chat.' }
     & $env:FORJA_TEST_PYTHON (Join-Path $projectRoot 'tests/visual_bridge_test.py')
     if ($LASTEXITCODE -ne 0) { throw 'Falló la prueba del puente visual.' }
     & $env:FORJA_TEST_PYTHON (Join-Path $projectRoot 'tests/wan_stage_test.py')

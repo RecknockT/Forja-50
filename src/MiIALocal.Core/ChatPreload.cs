@@ -21,8 +21,7 @@ public sealed partial class RuntimeSupervisor
     {
         CancelPreload();
         if (!ProcessesHealthy || History is not { } history || !ReleaseProfile.AgentV2
-            || !AgentConfiguration.ValidSessionId(id) || activeModel != QwenPlannerProfile.ModelId
-            || !File.Exists(Path.Combine(paths.Root, "chat-prefix", id + ".bin"))) return;
+            || !AgentConfiguration.ValidSessionId(id) || activeModel != QwenPlannerProfile.ModelId) return;
         preload = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         CurrentPreload = PrepareAsync(history, id, context, ModelPort, modelKey, preload.Token);
     }
@@ -33,12 +32,28 @@ public sealed partial class RuntimeSupervisor
         {
             await Task.Delay(PreloadDelayMs, ct).ConfigureAwait(false);
             if (HardwareDetector.RamSample().Free < 2048) return false;
-            var rows = await history.PreloadRowsAsync(id, ct).ConfigureAwait(false);
-            var messages = Prefix(rows, context);
-            if (messages == null) return false;
+            bool HasTemplate(string session) => File.Exists(Path.Combine(paths.Root, "chat-prefix", session + ".bin"));
+            var own = HasTemplate(id);
+            var rows = await history.PreloadRowsAsync(id, ct, own ? 100 : 1).ConfigureAwait(false);
+            string? template = null;
+            List<Dictionary<string, string>>? messages;
+            if (own) messages = Prefix(rows, context);
+            else
+            {
+                // Un chat vacío puede preparar las instrucciones y herramientas del mismo proyecto.
+                // La solicitud real siempre aporta sus propias instrucciones y permisos.
+                if (rows.GetArrayLength() != 0 || await history.GetAsync(id, ct).ConfigureAwait(false) is not { } session
+                    || string.IsNullOrWhiteSpace(session.Directory)) return false;
+                var chats = await history.ListAsync(session.Directory, ct).ConfigureAwait(false);
+                template = chats.FirstOrDefault(chat => chat.Id != id && HasTemplate(chat.Id))?.Id;
+                if (template == null) return false;
+                messages = [new() { ["role"] = "user", ["content"] = "." }];
+            }
+            if (messages == null || ct.IsCancellationRequested) return false;
             using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/v1/chat/completions");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             request.Headers.Add("X-Forja-Preload", "1");
+            if (template != null) request.Headers.Add("X-Forja-Template", template);
             request.Headers.Add("x-opencode-session-id", id);
             request.Headers.Add("x-session-id", id);
             request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new

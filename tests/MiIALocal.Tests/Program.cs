@@ -888,6 +888,13 @@ await Test("Pruebas y requisitos usan evidencia de disco y un límite compartido
     Assert(c.Next(Page("fail", command:"node pruebas.js", output:"2 fallos", edit:true), before)!.Contains("Corrección"), "Ignoró fallos con código cero.");
     Assert(c.Next(Page("blocked", "[Sin verificación]", edit:true), before) == null && !c.Passed, "Ignoró el bloqueo explícito.");
     Assert(c.Next(Page("i", command:"node --test", edit:true), two)!.Contains("Requisitos"), "Ignoró un archivo omitido.");
+    const string inline = "a.txt actualizado a dos. Pasaron las 3 pruebas. [Requisitos revisados]";
+    Assert(c.Next(Page("inline", inline, "node --test", edit:true), before) == null && c.Passed, "Repitió una revisión ya comprobada.");
+    Assert(c.Next(Page("unproven", "Pruebas aprobadas. [Requisitos revisados]", "node --test", edit:true), before)!.Contains("Revisión del pedido") && !c.Passed, "Aceptó un resumen sin archivo.");
+    Assert(c.Next(Page("different", "Pruebas para otra.txt. [Requisitos revisados]", "node --test", edit:true), before)!.Contains("Revisión del pedido") && !c.Passed, "Confundió nombres de archivo.");
+    Assert(c.Next(Page("omitted", inline, "node --test", edit:true), two)!.Contains("Requisitos 1/2") && !c.Passed, "Omitió un archivo en la revisión integrada.");
+    Assert(c.Next(Page("bad", inline, "node --test", exit:1, edit:true), before)!.Contains("Corrección") && !c.Passed, "La marca ocultó pruebas fallidas.");
+    Assert(c.Next(Page("unchecked", inline, "dotnet build", edit:true), before)!.Contains("funcional") && !c.Passed, "Aceptó solo compilación.");
     Assert(c.Next(Page("j", command:"node --test", edit:true), before)!.Contains("Revisión del pedido"), "Faltó auditar requisitos.");
     c.PendingUser = "k";
     Assert(c.Next(Page("k", "Falta el caso límite. [Pendiente]"))!.Contains("Requisitos 1/2"), "Ignoró requisito pendiente.");

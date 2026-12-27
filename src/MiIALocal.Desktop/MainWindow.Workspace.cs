@@ -138,6 +138,9 @@ public partial class MainWindow
                     var ram = HardwareDetector.RamSample();
                     Send(new { sid, type = "stats", value = $"Equipo · RAM en uso {ram.Used / 1024d:N1} GiB · Libre {ram.Free / 1024d:N1} GiB\nVRAM · {VramUsage.Text}" });
                     return;
+                case "turnIdle":
+                    await VerifyCurrentTurnAsync();
+                    return;
                 case "refresh":
                     await RefreshChatsAsync(true);
                     return;

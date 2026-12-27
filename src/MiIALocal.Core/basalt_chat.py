@@ -1,4 +1,4 @@
-"""Adaptador local para el servidor de Basalt 0.10.0. No modifica el motor instalado."""
+"""Adaptador local para el servidor de Basalt. No modifica el motor instalado."""
 import ctypes as c
 import json
 import os
@@ -51,6 +51,23 @@ def remember(path, req):
         old.unlink(missing_ok=True)
 
 
+def brief_greeting(req):
+    # Solo saludos iniciales de texto. Mantener sistema, preferencias y razonamiento.
+    messages = req.get("messages")
+    if not req.get("tools") or req.get("tool_choice", "auto") != "auto" or not isinstance(messages, list):
+        return False
+    if not messages or any(not isinstance(m, dict) for m in messages):
+        return False
+    if messages[-1].get("role") != "user" or any(m.get("role") != "system" for m in messages[:-1]):
+        return False
+    text = messages[-1].get("content")
+    if isinstance(text, list) and len(text) == 1 and isinstance(text[0], dict) and text[0].get("type") == "text":
+        text = text[0].get("text")
+    return isinstance(text, str) and len(text) < 80 and bool(re.fullmatch(
+        r"[¡¿ ]*(?:hola|buen[ao]s? (?:días|tardes|noches)|(?:entiendes|entendés|entendes|hablas|hablás)(?: bien)? (?:el )?español)[ !?.]*",
+        text.strip(), re.IGNORECASE))
+
+
 def chat(handler, req):
     global last
     sid = handler.headers.get("x-opencode-session-id", "")
@@ -59,7 +76,10 @@ def chat(handler, req):
         if warm:
             return handler._json(400, {"status": "invalid"})
         return original(handler, req)
-    path = root / (sid + ".bin")
+    source = handler.headers.get("X-Forja-Template", sid) if warm else sid
+    if not re.fullmatch(r"ses_[A-Za-z0-9_-]{1,96}", source):
+        return handler._json(400, {"status": "invalid"})
+    path = root / (source + ".bin")
     if warm:
         if last == sid or not path.is_file():
             return handler._json(409, {"status": "skip"})
@@ -79,6 +99,8 @@ def chat(handler, req):
             remember(path, req)
         except Exception:
             pass
+        if brief_greeting(req):
+            req = {k: v for k, v in req.items() if k not in ("tools", "tool_choice", "parallel_tool_calls")}
     result = original(handler, req)
     last = sid
     return result

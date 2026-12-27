@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.20 · Qwen4 con Basalt optimizado y verificación de cambios
+            0.5.21 · Menos espera al conversar y revisar cambios
 
-            - En RTX 50, Forja prepara Basalt 0.11.0 optimizado al iniciar la IA y reutiliza Qwen4. El primer inicio requiere conexión.
-            - En Modelo y contexto podés elegir Basalt 0.10.0 de recuperación con la IA detenida. RTX 3090 mantiene su motor sm86.
-            - El chat comprueba los archivos modificados, revisa los resultados de las pruebas y pide a la IA revisar los requisitos. Permite hasta dos solicitudes automáticas de corrección y respeta los permisos del proyecto.
+            - Al abrir un chat nuevo del mismo proyecto, Forja puede precargar las instrucciones y herramientas sin copiar los mensajes anteriores.
+            - Los saludos iniciales sencillos requieren menos procesamiento en Basalt. Se mantiene el presupuesto de razonamiento de Qwen4.
+            - El chat prioriza las pruebas relacionadas con los cambios. Si la respuesta ya incluye la revisión y Forja comprueba los archivos y las pruebas, evita pedir otra revisión. Si falta evidencia, mantiene los controles adicionales.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
