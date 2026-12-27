@@ -356,6 +356,11 @@ public partial class MainWindow : Window
             var gpu = hardware?.SelectedGpu ?? throw new InvalidOperationException("Falta GPU compatible.");
             if (gpu.FreeMiB < 13000) throw new InvalidOperationException("Falta liberar la GPU antes de la prueba de interfaz.");
             var url = await runtime.StartAsync(settings, gpu, settings.LastProject, CancellationToken.None);
+            if (App.Argument("--smoke-preload") is { } count)
+            {
+                await SmokePreloadAsync(folder, url, int.Parse(count));
+                return;
+            }
             await OpenChatAsync(url);
             var deadline = DateTime.UtcNow.AddSeconds(60);
             string body = "";
@@ -1780,6 +1785,7 @@ public partial class MainWindow : Window
                 };
                 Chat.CoreWebView2.SourceChanged += (_, _) =>
                 {
+                    runtime.CancelPreload();
                     VerificationStatus.Visibility = Visibility.Collapsed;
                     if (ChatHost.Visibility == Visibility.Visible) ShowChatPage(Chat.Source);
                     _ = SyncNativeChatAsync();

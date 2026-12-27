@@ -8,9 +8,8 @@ public sealed class VisualProvisioner(AppPaths paths, VerifiedDownloader downloa
 {
     static VisualProvisioner()
     {
-        // The SHA-256-pinned ComfyUI 0.49.0 archive declares LZMA2 property 0x23
-        // (3 << 28 bytes). SharpCompress defaults to 64 MiB. Configure once
-        // before the first extraction, retaining a finite bound on history.
+        // Allow the pinned ComfyUI archive to exceed the 64 MiB default
+        // while keeping a finite LZMA2 history limit.
         SharpCompress.Common.DictionarySizeLimits.Lzma2 = 768L * 1024 * 1024;
     }
 

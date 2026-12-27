@@ -136,6 +136,38 @@ async Task Test(string name, Func<Task> action)
     try { await action(); Console.WriteLine("PASS " + name); }
     catch (Exception ex) { failures++; Console.WriteLine("FAIL " + name + ": " + ex); }
 }
+void TestChatPrefix()
+{
+    static System.Text.Json.JsonElement Rows(params object[] rows) => System.Text.Json.JsonSerializer.SerializeToElement(rows);
+    var idle = new { type = "idle", outcome = "succeeded" };
+    var answer = new { type = "assistant", finish = "stop", content = new[] { new { type = "text", text = "respuesta" } } };
+    var first = new { type = "user", text = "inicio" };
+    var next = new { type = "user", text = "fin" };
+    static List<Dictionary<string,string>>? Build(System.Text.Json.JsonElement rows) => RuntimeSupervisor.Prefix(rows, 98304);
+    var nearLimit = new { type = "assistant", answer.finish, answer.content, tokens = new { input = 4000, cache = new { read = 82000 } } };
+    Assert(Build(Rows(idle, nearLimit, first)) == null, "Evitar precarga cerca de la compactación.");
+    foreach (var context in new[] { 96 * 1024, 128 * 1024 })
+    {
+        bool CanPreload(int freeTokens)
+        {
+            var tokens = new { input = 2048, output = 128, reasoning = 896, cache = new { read = context - freeTokens - 3072 } };
+            var last = new { answer.type, answer.finish, answer.content, tokens };
+            return RuntimeSupervisor.Prefix(Rows(idle, last, first), context) != null;
+        }
+        Assert(CanPreload(16385), $"Precargar con margen suficiente aunque se supere el 80 % de {context}.");
+        Assert(!CanPreload(16384) && !CanPreload(16383), $"Reservar 16K completos en {context}.");
+    }
+    var prefix = Build(Rows(idle, answer, next, idle, answer, first));
+    Assert(prefix is { Count: 3 } && prefix[0]["content"] == "inicio" && prefix[1]["role"] == "assistant"
+        && prefix[2]["content"] == "fin", "El prefijo debe terminar en el último usuario.");
+    Assert(Build(Rows(idle, answer, new { type = "user", text = "foto", files = new[] { "foto" } })) == null,
+        "No precargar adjuntos.");
+    Assert(Build(Rows(next, answer, first)) == null, "No precargar un chat activo.");
+    Assert(Build(Rows(idle, answer, new { type = "tool" })) == null, "No precargar herramientas.");
+    Assert(Build(Rows(idle, answer, new { type = "user", text = new string('x', 600001) })) == null,
+        "No precargar fuera del límite.");
+}
+TestChatPrefix();
 void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
 async Task Throws<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Se esperaba " + typeof(T).Name); }
 DownloadAsset Asset(byte[] bytes) => new("test", "Prueba", "https://example.invalid/model", Convert.ToHexStringLower(SHA256.HashData(bytes)), "model.bin", bytes.Length);

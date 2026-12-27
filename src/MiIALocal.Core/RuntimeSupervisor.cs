@@ -6,7 +6,7 @@ namespace MiIALocal.Core;
 
 public enum RuntimeState { Stopped, Loading, Ready, Stopping, Error }
 public sealed record ModelLoadProgress(int Step, string Title, string Detail, double? Percent = null);
-public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyncDisposable
+public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private OwnedProcess? model, agent;
@@ -259,12 +259,19 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     }
 
     internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log)
-        => OwnedProcess.Start(BasaltProfile.Python(paths), BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key),
+    {
+        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key);
+        var adapter = Path.Combine(AppContext.BaseDirectory, "basalt_chat.py");
+        if (ReleaseProfile.AgentV2 && File.Exists(adapter))
+            args = ["-B", adapter, .. args.Skip(3)];
+        return OwnedProcess.Start(BasaltProfile.Python(paths), args,
             BasaltProfile.Root(paths), log, new Dictionary<string, string>
             {
+                ["FORJA_PREFIX_DIR"] = Path.Combine(paths.Root, "chat-prefix"),
                 ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
                 ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
             });
+    }
 
     public async Task StopAsync()
     {
@@ -274,6 +281,7 @@ public sealed class RuntimeSupervisor(AppPaths paths, HttpClient client) : IAsyn
     }
     private async Task StopOwnedAsync()
     {
+        CancelPreload();
         await CloseBridgeAsync();
         History = null;
         BeforeLoad = null;

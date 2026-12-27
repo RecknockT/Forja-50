@@ -2,6 +2,25 @@
 
 El perfil automático usa [Basalt 0.10.0](https://github.com/jesdga95/basalt/releases/tag/v0.10.0) y un [archivo NVFP4 de 34,4 GB](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/e986e975935d96b01f491dd9f9bf4ca9dce112d5). El motor lee la tabla de embeddings directamente del SSD, usa KV INT8 y DFlash 2 con hasta ocho borradores. El límite de 8 GiB se aplica a la memoria residente de expertos. El proceso también necesita memoria para trabajar.
 
+Ver la [comparación de Basalt 0.10.0 y 0.11.0 en el chat de Forja](BASALT-CHAT-5080.md) para consultar tiempos de edición, precarga y memoria en una RTX 5080.
+
+## Precarga al volver a una conversación
+
+En la compilación de desarrollo, Forja espera 120 ms al seleccionar un chat. Cuando el agente informa los tokens usados, la precarga se omite si quedan 16.384 tokens o menos. La versión anterior esperaba 450 ms y omitía la precarga desde el 80 % de uso. Cambiar de chat cancela la preparación pendiente. Se mantienen los filtros para historial activo, herramientas, adjuntos y poca RAM.
+
+Se compararon dos compilaciones en el chat de WebView2 con Qwen4 y Basalt 0.10.0 en una RTX 5080. Se cargó un registro sintético, se abrió otro chat y se volvió al primero para recuperar una clave. La prueba esperó a que la precarga terminara o se omitiera antes de enviar la pregunta. El regreso total suma esa espera y la respuesta. La preparación puede solaparse con la lectura del usuario.
+
+| Contexto | Versión | Preparación | Repregunta | Regreso total | Pico RAM motor | Pico VRAM motor |
+|---|---|---:|---:|---:|---:|---:|
+| 96K | Anterior | 0,484 s | 7,612 s | 8,096 s | 18.138 MiB | 13.269 MiB |
+| 96K | Nueva | 5,521 s | 1,400 s | 6,921 s | 18.171 MiB | 13.317 MiB |
+| 128K | Anterior | 0,512 s | 10,371 s | 10,883 s | 18.211 MiB | 13.080 MiB |
+| 128K | Nueva | 7,371 s | 1,390 s | 8,761 s | 18.252 MiB | 13.430 MiB |
+
+Las cuatro corridas recuperaron la clave. Las anteriores fallaron la comprobación de precarga porque el historial superaba el umbral del 80 %. Las nuevas reutilizaron 80.555 y 105.647 tokens. Se midió una sesión por combinación y los picos corresponden al proceso del motor durante toda la sesión. Pueden variar con la memoria disponible.
+
+**Límite de la comparación.** Los intentos con 8 y 7 GiB de presupuesto de expertos no completaron el arranque por falta de margen de memoria comprometida en Windows. Las cuatro mediciones usaron 5 GiB solo en las copias de prueba. El perfil de Forja conserva 8 GiB. Los tiempos y picos con ese perfil quedan pendientes de validación.
+
 ## Modelos de programación en RTX 50
 
 Qwen4 original sigue como predeterminado. Con la IA detenida, en **Modo del motor** podés elegir [Qwen4 Uncensored](https://huggingface.co/hoidhxd/Qwen4-35B-A3B-Uncensored-Basalt), una variante comunitaria. Revisá las condiciones del modelo antes de prepararlo. La descarga es independiente (34,4 GB). También podés seleccionar el archivo local con **Usar modelo ya descargado**. Cada variante conserva su propia ruta y se comprueba con SHA-256. Cambiar de variante conserva el contexto y los permisos de herramientas.

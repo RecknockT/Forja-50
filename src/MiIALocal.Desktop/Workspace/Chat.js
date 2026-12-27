@@ -577,6 +577,7 @@ function editMessage(msg,article){
       await checkHistoryHead(head);
       staging=true;
       await api("/revert/stage",{messageID:msg.id,files:false});
+      host("cancelPreload");
       await api("/prompt",payload);
       editing=null;lastBody="";lastIdle=null;rows=[];running=true;
       feed.replaceChildren();
@@ -650,6 +651,7 @@ async function submit(delivery="queue"){
       $(target[local[1].toLowerCase()]).click();promptBox.value="";resize();return;
     }
     await addContext(payload,rows.findLast(m=>m.type==="user"));
+    host("cancelPreload");
     await api("/prompt",payload);
     if(promptBox.value===text)promptBox.value="";
     attached=attached.filter(x=>!files.includes(x));renderFiles();resize();

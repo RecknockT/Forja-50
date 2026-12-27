@@ -437,7 +437,7 @@ static class VisualTests
             // The pinned portable archive uses LZMA2 property 0x23. A small fixture
             // alone cannot detect a regression to the library's 64 MiB limit.
             assert(SharpCompress.Common.DictionarySizeLimits.Lzma2 == (3L << 28),
-                "El límite de historial LZMA2 no coincide con el diccionario de ComfyUI 0.49.0.");
+                "El límite de historial LZMA2 para ComfyUI debe ser de 768 MiB.");
             assert(File.Exists(Path.Combine(destination, "000")) && Directory.Exists(Path.Combine(destination, "NewFolder")), "No se extrajo el archivo 7z.");
             var archive = Path.Combine(root, "visual-malicious.7z");
             using (var zip = System.IO.Compression.ZipFile.Open(archive, System.IO.Compression.ZipArchiveMode.Create)) { zip.CreateEntry("valid.txt"); zip.CreateEntry("../outside.txt"); }
@@ -468,7 +468,7 @@ static class VisualTests
                 assert(model.Asset.Bytes > 0 && model.Asset.Sha256.Length == 64 && !model.Asset.Url.Contains("/main/"), "Modelo sin integridad o revisión fija.");
                 assert(!model.Asset.FileName.EndsWith(".ninfer"), "Se requiere el Qwen de programación.");
             }
-            assert(VisualCatalog.Runtime.Url.Contains("v0.49.0") && VisualCatalog.DownloadBytes(false) < VisualCatalog.DownloadBytes(true), "Se descarga todo obligatoriamente.");
+            assert(VisualCatalog.Runtime.Url.Contains("v0.50.0") && VisualCatalog.DownloadBytes(false) < VisualCatalog.DownloadBytes(true), "Se descarga todo obligatoriamente.");
             var paths = new AppPaths(Path.Combine(root, "visual-config"));
             new VisualProvisioner(paths, null!).WriteConfiguration();
             assert(!File.Exists(paths.AgentExe) && !File.Exists(paths.ActiveModelPath(new())), "La preparación visual exige programación.");

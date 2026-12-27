@@ -44,8 +44,8 @@ public sealed class VisualSettings
 public sealed record VisualModel(DownloadAsset Asset, string Folder);
 public static class VisualCatalog
 {
-    public const string ComfyVersion = "0.49.0";
-    public static readonly DownloadAsset Runtime = new("comfy", "Motor visual ComfyUI · NVIDIA", "https://github.com/Comfy-Org/ComfyUI/releases/download/v0.49.0/ComfyUI_windows_portable_nvidia.7z", "e9b0c0ca2cb171082f814489e106e377aaa20034aa3a9acb3ffd32667e95405d", "ComfyUI-0.49.0-nvidia.7z", 2061674932);
+    public const string ComfyVersion = "0.50.0";
+    public static readonly DownloadAsset Runtime = new("comfy", "Motor visual ComfyUI · NVIDIA", $"https://github.com/Comfy-Org/ComfyUI/releases/download/v{ComfyVersion}/ComfyUI_windows_portable_nvidia.7z", "ee186ed7678eba4ce4afde6c1d4c0ff8eff708043fa7bf926c2bdb28e7b59f1d", $"ComfyUI-{ComfyVersion}-nvidia.7z", 1970315900);
     private static VisualModel Model(string id, string title, string repo, string revision, string file, long bytes, string sha)
         => new(new(id, title, $"https://huggingface.co/{repo}/resolve/{revision}/split_files/{file}", sha, Path.GetFileName(file), bytes), file.Split('/')[0]);
     public const string HiDreamRevision = "377ec7124bc46a15736c68cd9e4ad6d7da7a7614";

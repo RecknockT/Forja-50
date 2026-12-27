@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.18 · Verificación inteligente del modelo
+            0.5.19 · Precarga inteligente al volver al chat
 
-            - El primer inicio de la IA tras actualizar incluye una verificación completa. Los siguientes arranques reutilizan el resultado si coinciden los datos del archivo, las muestras y la huella esperada.
-            - Si Forja detecta cambios o no puede confirmar la identidad del archivo, vuelve a verificar todo el contenido.
-            - La comprobación rápida puede pasar por alto daños fuera de las muestras. Para revisar el archivo completo con SHA-256, elegí Configuración → Archivos del modelo → Verificar integridad del modelo.
+            - Al volver a una conversación de texto, Forja empieza a preparar el historial en segundo plano después de 120 ms. Si cambiás de chat, cancela la preparación pendiente.
+            - Cuando conoce el uso del contexto, Forja permite precargar mientras queden más de 16.384 tokens. Los chats con archivos o herramientas conservan sus restricciones.
+            - Se mantiene Basalt 0.10.0 con Qwen4. Se actualizan el SDK de WebView2 a 1.0.4443.33 y el paquete de ComfyUI a 0.50.0 para el modo visual.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

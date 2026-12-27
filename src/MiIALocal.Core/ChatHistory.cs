@@ -135,6 +135,9 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
         }
     }
 
+    internal Task<JsonElement> PreloadRowsAsync(string id, CancellationToken ct) =>
+        RequestAsync($"session/{id}/message?order=desc&limit=100", ct);
+
     private async Task<JsonElement> RequestAsync(string route, CancellationToken ct, HttpMethod? method = null, object? body = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -253,6 +256,12 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
             foreach (var file in Directory.EnumerateFiles(VersionFolder(chat.Id), "*.json"))
                 if (Path.GetFileNameWithoutExtension(file) is { Length: 64 } key && key.All(char.IsAsciiHexDigit))
                     File.Delete(file);
+        }
+        if (AgentConfiguration.ValidSessionId(chat.Id))
+        {
+            var template = Path.Combine(paths.Root, "chat-prefix", chat.Id + ".bin");
+            try { if (File.Exists(template)) File.Delete(template); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         if (Flags.ContainsKey(chat.Id)) SetFlag(chat.Id, null);
         var index = ReadIndex();

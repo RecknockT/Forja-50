@@ -3,4 +3,5 @@
   <ItemGroup><PackageReference Include="SharpCompress" Version="0.50.12" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="VisualAssets\*" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="MiIALocal.Tests" /></ItemGroup>
+  <ItemGroup><Content Include="basalt_chat.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

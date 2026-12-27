@@ -12,7 +12,7 @@ El modo visual no utiliza OpenCode ni el Qwen 27B de programación. Descarga com
 - Perfil RTX 3090: GGUF Q4_K_S de QuantStack (https://huggingface.co/QuantStack/Wan2.2-I2V-A14B-GGUF), LoRA LightX2V de Comfy-Org/Wan-2.2 y cargador ComfyUI-GGUF de City96 (Apache 2.0, revisión 6ea2651e7df66d7585f6ffee804b20e92fb38b8a). La biblioteca Python gguf 0.19.0 conserva sus avisos en la dependencia aislada del cargador.
 - Wan 2.2 TI2V-5B y VAE anteriores (retirados del perfil activo): Wan AI, Apache 2.0. https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B
 - Codificador UMT5 XXL: Google, Apache 2.0; conversión FP8 para ComfyUI. https://huggingface.co/google/umt5-xxl y https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged
-- ComfyUI 0.49.0: GPL-3.0. El motor se descarga como paquete oficial separado, no se incorpora al ejecutable de Forja. Código fuente correspondiente: https://github.com/Comfy-Org/ComfyUI/tree/v0.49.0 y https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.49.0
+- ComfyUI 0.50.0: GPL-3.0. El motor se descarga como paquete oficial separado, no se incorpora al ejecutable de Forja. Código fuente correspondiente: https://github.com/Comfy-Org/ComfyUI/tree/v0.50.0 y https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.50.0
 - SharpCompress 0.50.12: copyright Adam Hathcock, MIT. Fuente exacta: https://github.com/adamhathcock/sharpcompress/tree/6dc071ecdd5ad2ae9a5c562e64260a3d590ce66f
 
 Python, PyTorch/CUDA, NumPy, Pillow, PyAV/FFmpeg y demás dependencias del portable conservan sus licencias y avisos en el paquete oficial. No se descargan ni usan componentes de Comfy Cloud para este modo. Exportación GIF con Pillow y MP4 con PyAV del motor; no se instala un FFmpeg externo.

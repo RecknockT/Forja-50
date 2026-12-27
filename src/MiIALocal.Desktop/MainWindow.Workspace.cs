@@ -100,6 +100,7 @@ public partial class MainWindow
             var ct = memoryLifetime.Token;
             switch (action)
             {
+                case "cancelPreload": runtime.CancelPreload(); return;
                 case "font" when value.TryGetInt32(out var size) && size is >= 13 and <= 21:
                     settings.ChatFontSize = size;
                     paths.SaveSettings(settings);
@@ -182,6 +183,7 @@ public partial class MainWindow
                     }
                     return;
                 case "ready":
+                    if (settings.EngineMode == EngineMode.Basalt) runtime.PrepareChat(sid, settings.ContextTokens);
                     lastVoiceState = "";
                     var rules = File.Exists(ruleFile) ? await File.ReadAllTextAsync(ruleFile, ct) : "";
                     Send(new { sid, type = "ready", rules });
