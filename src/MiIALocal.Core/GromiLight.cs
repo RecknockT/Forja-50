@@ -133,13 +133,14 @@ public sealed partial class GromiLight : IAsyncDisposable
     }
 
     private async Task LaunchAsync(string exe, string file, CancellationToken ct,
-        string? projector = null)
+        string? projector = null, bool detailed = false)
     {
         ct.ThrowIfCancellationRequested();
         var port = RuntimeSupervisor.FreePort();
         var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var threads = game == 0 ? "2" : "1";
-        string[] extra = projector == null ? [] : ["--mmproj", projector, "--no-mmproj-offload", "--image-max-tokens", "384"];
+        string[] extra = projector == null ? [] : ["--mmproj", projector, "--no-mmproj-offload",
+            "--no-warmup", "--image-max-tokens", detailed ? "1344" : "384"];
         server = OwnedProcess.Start(exe,
             ["--model", file, "--alias", Alias, "--host", "127.0.0.1", "--port", port.ToString(),
              "--api-key", key, "--no-ui", "--ctx-size", "8192", "--parallel", "1",

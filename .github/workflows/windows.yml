@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.25 · Cuota fija para Gromi al jugar
+            0.5.26 · Lectura de marcadores en Gromi
 
-            - Forja deja de descargar y ejecutar PresentMon. El chat adaptativo ya no mide los FPS.
-            - Al detectar un juego se limita cada motor de Gromi, de texto o de visión, al 1,8 % de la CPU total. Fuera del juego no se aplica esa cuota.
-            - Se mantiene el cambio automático entre Qwen3 1,7B y 4B. Desde Gromi, junto a Ayuda, podés iniciar o detener el chat, configurar la GPU y activar la visión con un cliente compatible.
+            - Forja distingue bajas de eliminaciones y contrasta el daño y las bajas individuales con los totales visibles.
+            - Si las cifras no coinciden, vuelve a leer la imagen una vez. Si persiste la duda, lo indica sin pedir otra captura.
+            - El análisis detallado puede tardar más. Para recibir imágenes de mayor resolución hace falta un cliente Gromi compatible y, en canales, también actualizar el servidor.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

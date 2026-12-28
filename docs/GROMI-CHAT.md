@@ -17,7 +17,13 @@ Con ambas aplicaciones actualizadas, abrí **Gromi ▾**, activá **Leer imágen
 | Canal | Adjuntá la imagen al mensaje que menciona al agente o responde a uno de sus mensajes. Incluí la pregunta en el mismo mensaje. |
 | Mensaje privado | Un remitente permitido puede enviar una imagen cifrada al agente. Se solicita una descripción. Se excluyen archivos e imágenes de una sola vista. |
 
-El proveedor de escritorio para Windows usa la vista previa disponible y envía un JPEG de hasta 640 píxeles por lado al canal local. En una animación se toma una imagen estática. El texto pequeño puede perder legibilidad. No se revisan imágenes de mensajes anteriores, direcciones externas escritas en el chat ni la pantalla del juego. Los mensajes siguientes solo conservan el contexto textual. La opción de compartir el modelo principal es independiente.
+El cliente de Gromi envía al canal local una copia JPEG de hasta 2560 píxeles por lado, 1.350.000 píxeles en total y 800.000 caracteres incluida la codificación. En una animación se toma una imagen estática. Para conservar el detalle en canales también hay que actualizar el servidor de Gromi. Una vista previa antigua de 640 píxeles puede perder texto pequeño. Actualizá Forja antes que el cliente de Gromi, ya que las versiones anteriores de Forja rechazan imágenes de más de 640 píxeles por lado.
+
+Para consultas de marcador, puntaje, bajas o daño, Forja permite hasta 1344 tokens visuales y pide una tabla por jugador. Si hay columnas KILLS y ELIMINATIONS, interpreta «bajas» como KILLS. El análisis detallado puede tardar más y aun así confundir nombres y números. Para otras consultas se mantienen los 384 tokens visuales.
+
+Forja exige nombres distintos y contrasta la suma de bajas y daño con la fila de totales. También comprueba el puntaje si está presente. Cuando aparecen asistencias y eliminaciones, comprueba que las bajas más las asistencias coincidan con las eliminaciones. Si falla, reintenta una vez con la misma imagen. Si sigue sin cerrar, informa que no pudo verificar el marcador. Estos controles no detectan todos los errores, por ejemplo dos jugadores con los valores intercambiados o un nombre mal escrito.
+
+No se revisan imágenes de mensajes anteriores, direcciones externas escritas en el chat ni la pantalla del juego. Los mensajes siguientes solo conservan el contexto textual. La opción de compartir el modelo principal es independiente.
 
 La inferencia visual usa CPU, hasta 160 tokens de salida y la cuota del juego cuando está activo. Requiere al menos 6.144 MiB de RAM libre y 3.072 MiB de margen de compromiso adicionales al uso actual. El chat espera a que termine la solicitud en curso. Las mediciones de FPS del perfil de texto no se aplican a la visión.
 

@@ -34,9 +34,19 @@ internal static class GromiTests
             await pipe.WriteAsync(new byte[] { 1 }, ct);
             return Encoding.UTF8.GetString(bytes);
         }
+        string WithDimensions(ushort width, ushort height)
+        {
+            var bytes = Convert.FromBase64String(jpeg.Split(',')[1]);
+            var frame = bytes.AsSpan().IndexOf(new byte[] { 255, 192 });
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(frame + 5), height);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(frame + 7), width);
+            return "data:image/jpeg;base64," + Convert.ToBase64String(bytes);
+        }
         if (await Send("https://example.invalid/photo.jpg") != "" || await Send("file:///test") != ""
+            || await Send(WithDimensions(2561, 100)) != "" || await Send(WithDimensions(100, 2561)) != ""
+            || await Send(WithDimensions(1500, 901)) != "" || await Send(WithDimensions(2354, 560)) != "image"
             || await Send("data:image/jpeg;base64,AA==") != "" || await Send(jpeg, "assistant") != ""
-            || await Send(jpeg) != "image" || await Send(null) != "text" || calls != 2)
+            || await Send(jpeg) != "image" || await Send(null) != "text" || calls != 3)
             throw new Exception("Validación de adjuntos de Gromi incorrecta");
     }
 
@@ -93,6 +103,25 @@ internal static class GromiTests
 
     internal static async Task RunAsync()
     {
+        const string board = """
+            | NAME | SCORE | ELIMINATIONS | KILLS | ASSISTS | DAMAGE |
+            |---|---|---|---|---|---|
+            | Alpha | 800 | 4 | 3 | 1 | 123 |
+            | Bravo | 400 | 2 | 2 | 0 | 200 |
+            | **SQUAD TOTALS** | 1200 | 6 | 5 | 1 | 323 |
+            """;
+        if (!Scoreboard.Requested("¿Cuántas bajas y daño por jugador?") || Scoreboard.Requested("¿Qué ves?") ||
+            Scoreboard.Summary(board) is not string summary ||
+            !summary.Contains("Alpha · 800 puntos · 3 bajas · 123 de daño") ||
+            !summary.Contains("5 bajas · 323 de daño") ||
+            Scoreboard.Summary(board.Replace("Bravo", "Alpha")) != null ||
+            Scoreboard.Summary(board.Replace("Bravo", "?")) != null ||
+            Scoreboard.Summary(board.Replace("323", "324")) != null ||
+            Scoreboard.Summary(board.Replace("6 | 5", "6 | 6")) != null ||
+            Scoreboard.Summary(board.Replace("1200", "1201")) != null ||
+            Scoreboard.Summary(board.Replace("KILLS", "OTRA")) != null ||
+            Scoreboard.Summary(board[..board.IndexOf("| **", StringComparison.Ordinal)]) != null)
+            throw new Exception("Validación de marcador incorrecta");
         if (!GromiLight.UseGpu(0, 7168, 6144) || GromiLight.UseGpu(1, 16384, 16384)
             || GromiLight.UseGpu(0, 7167, 6144) || GromiLight.UseGpu(0, 7168, 6143))
             throw new Exception("La GPU debe tener margen y estar fuera del juego");
