@@ -8,19 +8,110 @@ public partial class MainWindow
     private GromiLight? lightChat;
     private CancellationTokenSource? lightStart;
     private Task lightPending = Task.CompletedTask;
-    private string GromiLightLabel => lightStart != null ? "Cancelar inicio de Gromi" :
-        lightChat != null ? "Detener chat de Gromi" : "Iniciar chat adaptativo de Gromi";
+    private bool changingGromi;
+    private string lightProgress = "";
 
-    private void LightStatus_Click(object sender, RoutedEventArgs e) => ToggleLightChat();
-
-    private void ToggleLightChat() => ToggleLightChat(false);
-
-    private async void ToggleLightChat(bool vision)
+    private void CheckGromiPanel()
     {
+        if (!GromiButton.IsVisible || GromiButton.ActualWidth < 52 ||
+            GromiButton.TranslatePoint(new Point(), DeskBar).X < HelpButton.TranslatePoint(new Point(HelpButton.ActualWidth, 0), DeskBar).X)
+            throw new InvalidDataException("El menú Gromi debe aparecer después de Ayuda.");
+        GromiButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (!GromiMenu.IsOpen || !GromiAction.IsEnabled || GromiShare.IsEnabled || GromiMenu.PlacementTarget != GromiButton)
+            throw new InvalidDataException("El chat adaptativo debe estar disponible sin iniciar la IA principal.");
+        var gpu = settings.GromiAllowGpu;
+        var vision = settings.GromiVisionEnabled;
+        GromiGpu.IsChecked = !gpu;
+        GromiVision.IsChecked = !vision;
+        GromiOption_Click(this, new());
+        var saved = paths.LoadSettings();
+        GromiGpu.IsChecked = gpu;
+        GromiVision.IsChecked = vision;
+        GromiOption_Click(this, new());
+        CloseGromiMenu(this, new());
+        if (GromiMenu.IsOpen || saved.GromiAllowGpu == gpu || saved.GromiVisionEnabled == vision)
+            throw new InvalidDataException("No se conservaron las preferencias de Gromi.");
+    }
+
+    private void GromiMenu_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshGromi();
+        GromiMenu.IsOpen = true;
+        GromiAction.Focus();
+    }
+
+    private void CloseGromiMenu(object sender, RoutedEventArgs e)
+    {
+        GromiMenu.IsOpen = false;
+        GromiButton.Focus();
+    }
+
+    private void GromiMenu_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        e.Handled = true;
+        CloseGromiMenu(sender, e);
+    }
+
+    private void RefreshGromi()
+    {
+        var sharing = runtime.SharingWithGromi;
+        var light = lightChat != null || lightStart != null;
+        var available = !closing && !busy && !changingGromi;
+        GromiButton.Content = sharing || light ? "Gromi ● ▾" : "Gromi ▾";
+        GromiState.Text = changingGromi ? "Actualizando conexión…" : sharing ? "IA principal compartida" :
+            lightStart != null ? lightProgress : lightChat?.Status ?? "Desconectado";
+        GromiGpu.IsChecked = settings.GromiAllowGpu;
+        GromiVision.IsChecked = settings.GromiVisionEnabled;
+        GromiGpu.IsEnabled = GromiVision.IsEnabled = !light && !changingGromi && !closing;
+        GromiAction.Content = lightStart != null ? "Cancelar inicio" : light ? "Detener chat adaptativo" : "Iniciar chat adaptativo";
+        GromiAction.IsEnabled = !sharing && (available || light && !changingGromi && !closing);
+        GromiShare.Content = sharing ? "Dejar de compartir" : "Compartir IA principal";
+        GromiShare.IsEnabled = available && runtime.State == RuntimeState.Ready && !light;
+        GromiShareHint.Text = light ? "Detené el chat adaptativo para cambiar las opciones o compartir la IA principal." :
+            sharing ? "Dejá de compartir para iniciar el chat adaptativo." :
+            runtime.State == RuntimeState.Ready ? "Compartí el modelo activo hasta detener la IA. Solo se permite conversar." :
+            "Para compartir el modelo principal, primero iniciá la IA. El chat adaptativo funciona por separado.";
+    }
+
+    private void GromiOption_Click(object sender, RoutedEventArgs e)
+    {
+        var previous = (settings.GromiAllowGpu, settings.GromiVisionEnabled);
+        settings.GromiAllowGpu = GromiGpu.IsChecked == true;
+        settings.GromiVisionEnabled = GromiVision.IsChecked == true;
+        try { paths.SaveSettings(settings); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (settings.GromiAllowGpu, settings.GromiVisionEnabled) = previous;
+            RefreshGromi();
+            MessageBox.Show(this, "No se pudieron guardar las preferencias de Gromi.", "Gromi");
+        }
+    }
+
+    private async void GromiShare_Click(object sender, RoutedEventArgs e)
+    {
+        if (!GromiShare.IsEnabled || changingGromi) return;
+        changingGromi = true;
+        RefreshGromi();
+        try { await runtime.ShareWithGromiAsync(!runtime.SharingWithGromi); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "No se pudo compartir el modelo. Revisá si otra instancia de Forja ya lo comparte.", "Gromi");
+        }
+        finally { changingGromi = false; RefreshControls(); }
+    }
+
+    private async void GromiAction_Click(object sender, RoutedEventArgs e)
+    {
+        var vision = settings.GromiVisionEnabled;
+        if (changingGromi) return;
         if (closing || runtime.SharingWithGromi) return;
         if (lightChat != null || lightStart != null)
         {
-            await StopLightChatAsync();
+            changingGromi = true;
+            RefreshGromi();
+            try { await StopLightChatAsync(); }
+            finally { changingGromi = false; RefreshGromi(); }
             return;
         }
         if (busy) return;
@@ -39,21 +130,17 @@ public partial class MainWindow
     {
         using var source = new CancellationTokenSource();
         lightStart = source;
-        LightStatus.Visibility = Visibility.Visible;
-        LightStatus.Content = "Preparando Gromi…";
-        LightStatus.ToolTip = "Hacé clic para cancelar";
+        lightProgress = "Preparando Gromi…";
         RefreshControls();
         try
         {
             var progress = new Progress<PreparationProgress>(p =>
             {
                 if (lightStart != source) return;
-                LightStatus.Content = p.Percentage is double value ? $"Gromi · {value:F0} %" : "Preparando Gromi…";
-                LightStatus.ToolTip = p.Stage + " · Hacé clic para cancelar";
+                lightProgress = p.Stage + (p.Percentage is double value ? $" · {value:F0} %" : "");
+                RefreshGromi();
             });
             lightChat = await GromiLight.StartAsync(paths, settings, http, progress, source.Token, vision);
-            LightStatus.Content = $"Gromi · {lightChat.Status} ×";
-            LightStatus.ToolTip = "Chat adaptativo activo. Elegí Forja 50 en Gromi. Hacé clic para detenerlo.";
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         catch (InsufficientMemoryException ex)
@@ -68,7 +155,6 @@ public partial class MainWindow
         finally
         {
             lightStart = null;
-            if (lightChat == null) LightStatus.Visibility = Visibility.Collapsed;
             if (!closing) RefreshControls();
         }
     }
@@ -79,7 +165,6 @@ public partial class MainWindow
         await lightPending;
         if (lightChat is not { } active) return;
         lightChat = null;
-        LightStatus.Visibility = Visibility.Collapsed;
         try { await active.DisposeAsync(); }
         catch (Exception ex) { LogError(ex); }
         if (!closing) RefreshControls();

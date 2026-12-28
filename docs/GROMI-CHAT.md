@@ -1,12 +1,16 @@
 # Chat adaptativo de Gromi
 
-En Forja, elegí **Archivo → Iniciar chat adaptativo de Gromi** y en Gromi seleccioná **Forja 50**. Dejá la IA principal apagada al jugar. Si ya compartís el modelo principal con Gromi, desactivá esa opción primero. El indicador de la ventana permite cancelar el inicio o detener el servicio. Se inicia a pedido en cada sesión y se detiene al cerrar Forja.
+En la barra superior, abrí **Gromi ▾** junto a **Ayuda** y elegí **Iniciar chat adaptativo**. En Gromi seleccioná **Forja 50**. Dejá la IA principal apagada al jugar. El menú muestra el estado y permite cancelar el inicio o detener el chat. Se inicia a pedido en cada sesión y se detiene al cerrar Forja.
+
+- **Permitir GPU fuera del juego** está activado de forma predeterminada. Desmarcalo para usar solo la CPU. Durante el juego el chat adaptativo siempre usa la CPU.
+- **Leer imágenes con Qwen3-VL** está desactivado al principio. Las dos preferencias se guardan. Detené el chat adaptativo antes de cambiarlas.
+- **Compartir IA principal** requiere que el modelo principal esté activo. Para volver al modo adaptativo, elegí **Dejar de compartir**.
 
 Forja descarga los componentes según los necesita, hasta unos 4,31 GB en total. Los archivos verificados se reutilizan. Si hay componentes pendientes, al iniciar se pide autorización para las descargas, incluidas las del próximo cambio automático.
 
 ## Visión bajo demanda
 
-Con las dos aplicaciones actualizadas, elegí **Archivo → Iniciar chat de Gromi con visión** en Forja y **Forja 50** en Gromi. Si ya está activo el chat de texto, detenelo primero. La primera preparación agrega 1,93 GB de descarga de [Qwen3-VL 2B y su proyector](https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/tree/8dcb98e52a1d1d02dce9249e5ab15bae8121c666). Los archivos quedan en disco. El proceso visual se inicia para cada imagen y termina al responder o cancelar. El modelo de texto permanece cargado.
+Con ambas aplicaciones actualizadas, abrí **Gromi ▾**, activá **Leer imágenes con Qwen3-VL** y elegí **Iniciar chat adaptativo**. La primera preparación agrega 1,93 GB de descarga de [Qwen3-VL 2B y su proyector](https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/tree/8dcb98e52a1d1d02dce9249e5ab15bae8121c666). Los archivos quedan en disco. El proceso visual se inicia para cada imagen y termina al responder o cancelar. El modelo de texto permanece cargado.
 
 | Dónde | Cómo se usa |
 |---|---|

@@ -32,6 +32,7 @@ public sealed partial class GromiLight : IAsyncDisposable
     private HttpClient? client;
     private int game;
     private bool gpu;
+    private bool allowGpu;
     private volatile bool failed;
     private volatile string status = "Preparando Gromi";
     public string Status => viewing ? "Leyendo imagen…" : visionReady ? status + " · Visión" : status;
@@ -63,7 +64,8 @@ public sealed partial class GromiLight : IAsyncDisposable
         game == 0 && freeVram >= 7168 && freeCommit >= 6144;
 
     public static bool NeedsDownload(AppPaths paths, AppSettings settings) =>
-        new[] { Engine, InklingProfile.Engine, InklingProfile.Cuda, GromiFrames.Tool }
+        (settings.GromiAllowGpu ? new[] { Engine, InklingProfile.Engine, InklingProfile.Cuda, GromiFrames.Tool }
+            : new[] { Engine, GromiFrames.Tool })
             .Any(a => !File.Exists(Path.Combine(paths.Downloads, a.FileName))) ||
         new[] { Model, Small }.Any(a => !File.Exists(Path.Combine(paths.ModelDirectoryPath(settings), a.FileName)));
 
@@ -74,7 +76,7 @@ public sealed partial class GromiLight : IAsyncDisposable
     internal static async Task<GromiLight> StartAsync(AppPaths paths, AppSettings settings, HttpClient http,
         IProgress<PreparationProgress>? progress, CancellationToken ct, string pipeName, bool vision = false)
     {
-        var light = new GromiLight(paths, paths.ModelDirectoryPath(settings), http);
+        var light = new GromiLight(paths, paths.ModelDirectoryPath(settings), http) { allowGpu = settings.GromiAllowGpu };
         try
         {
             if (vision) await light.PrepareVisionAsync(progress, ct);
@@ -111,7 +113,7 @@ public sealed partial class GromiLight : IAsyncDisposable
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidDataException) { }
         }
-        else
+        else if (allowGpu)
         {
             try
             {

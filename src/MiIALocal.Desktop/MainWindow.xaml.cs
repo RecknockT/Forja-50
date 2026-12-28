@@ -229,11 +229,11 @@ public partial class MainWindow : Window
         };
         healthTimer.Tick += async (_, _) =>
         {
-            if (lightChat is { } chat) LightStatus.Content = $"Gromi · {chat.Status} ×";
+            if (lightChat != null) RefreshGromi();
             if (!closing && lightChat is { HasExited: true })
             {
                 await StopLightChatAsync();
-                MessageBox.Show(this, "El chat ligero se detuvo. Podés volver a iniciarlo desde Archivo.", "Gromi");
+                MessageBox.Show(this, "El chat ligero se detuvo. Podés volver a iniciarlo desde el menú Gromi.", "Gromi");
             }
             if (!busy && !closing && visualPane.IsActive && !visualPane.IsReady)
             { await visualPane.StopAsync(); StatusLabel.Text = "El motor visual se detuvo. Tus creaciones están guardadas; revisá Diagnóstico antes de iniciar otra vez."; RefreshControls(); }
@@ -611,17 +611,6 @@ public partial class MainWindow : Window
         }
         finally { readingMemory = false; }
     }
-    private async void GromiShare_Click(object sender, RoutedEventArgs e)
-    {
-        GromiShare.IsEnabled = false;
-        try { await runtime.ShareWithGromiAsync(GromiShare.IsChecked == true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            MessageBox.Show("No se pudo compartir el modelo. Revisá si otra instancia de Forja ya lo comparte.", "Gromi");
-        }
-        finally { RefreshControls(); }
-    }
-
     private bool? preparationReady;
 
     private void UpdatePreparationSection(bool ready)
@@ -654,9 +643,7 @@ public partial class MainWindow : Window
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
             : null;
         StartButton.ToolTip = prerequisite ?? memoryProblem;
-        GromiShare.Visibility = runtime.State == RuntimeState.Ready ? Visibility.Visible : Visibility.Collapsed;
-        GromiShare.IsChecked = runtime.SharingWithGromi;
-        GromiShare.IsEnabled = available && runtime.State == RuntimeState.Ready && lightChat == null && lightStart == null;
+        RefreshGromi();
         StartButton.Content = runtime.State == RuntimeState.Ready ? "Volver al chat" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
         PrepareButton.IsEnabled = available && compatible && runtime.State != RuntimeState.Ready;
@@ -766,7 +753,11 @@ public partial class MainWindow : Window
                     !ChatVram.Text.Contains(free.ToString("N0")) || ChatMemory.ActualWidth <= 0)
                     throw new InvalidDataException("Indicador del chat incorrecto: " + ChatMemoryDetail.Text);
             }
+            var originalWidth = Width;
+            Width = MinWidth;
             CheckMemory(minimum - 80, requiredRam, "faltan 80 MiB para iniciar", "RAM ·");
+            CheckGromiPanel();
+            Width = originalWidth;
             CheckMemory(minimum, requiredRam - 1003, "VRAM ·", $"faltan {1003:N0} MiB para iniciar");
             CheckMemory(minimum - 50, requiredRam - 1, "faltan 50 MiB para iniciar", "falta 1 MiB para iniciar");
             CheckMemory(minimum, requiredRam, "VRAM ·", "Mínimo para iniciar");

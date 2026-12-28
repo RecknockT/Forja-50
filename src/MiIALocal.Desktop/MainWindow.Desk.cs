@@ -129,10 +129,6 @@ public partial class MainWindow
             menu.Items.Add(item);
         }
         var canChat = OwnChat && CurrentSession() != null;
-        if (button.Tag as string == "file")
-            if (lightChat == null && lightStart == null)
-                Add("Iniciar chat de Gromi con visión", () => ToggleLightChat(true), !closing && !runtime.SharingWithGromi && !busy);
-            Add(GromiLightLabel, ToggleLightChat, !closing && !runtime.SharingWithGromi && (!busy || lightChat != null || lightStart != null));
         void OpenProject() => ChooseProject_Click(this, new());
         void Settings() => ChatSettings_Click(this, new());
         if (!ChatHost.IsVisible && button.Tag as string != "help")
@@ -210,11 +206,6 @@ public partial class MainWindow
                 Add(viewingArchive ? "Volver a proyectos" : "Archivados", () => Archived_Click(this, new()));
                 Add("Instrucciones globales", () => EditInstructions_Click(this, new()));
                 Add("Configuración", Settings);
-                Add("Compartir con Gromi" + (GromiShare.IsChecked == true ? "  ✓" : ""), () =>
-                {
-                    GromiShare.IsChecked = GromiShare.IsChecked != true;
-                    GromiShare_Click(this, new());
-                }, GromiShare.IsEnabled);
                 Add("Detener IA", () => Stop_Click(this, new()), StopButton.IsEnabled);
                 break;
         }
