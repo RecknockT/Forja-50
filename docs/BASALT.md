@@ -83,3 +83,7 @@ En una prueba previa con asignación automática y voz a 128K, la protección de
 El respaldo llama.cpp b13435 con MTP completó una prueba corta a 96K con dos turnos de voz. Recuperó la clave con 8.176 tokens totales y dejó al menos 954 MiB de VRAM y 2.765 MiB de RAM libres. La carga fue menor que en las pruebas largas de Basalt.
 
 La RTX 5070 Ti sigue pendiente de prueba física. La RTX 3090 conserva KVMem sm86.
+
+## Ensayos de arranque y generación en RTX 5080
+
+El [informe de arranque y lectura](BASALT-ARRANQUE-5080.md) reúne las mediciones en 96K y 128K, las decisiones sobre el perfil de Forja y los enlaces a los ensayos de Basalt y DFlash 2.
