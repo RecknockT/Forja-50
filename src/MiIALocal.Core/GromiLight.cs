@@ -28,7 +28,6 @@ public sealed partial class GromiLight : IAsyncDisposable
     private GromiBridge? bridge;
     private Task loop = Task.CompletedTask;
     private OwnedProcess? server;
-    private GromiFrames? frames;
     private HttpClient? client;
     private int game;
     private bool gpu;
@@ -38,8 +37,6 @@ public sealed partial class GromiLight : IAsyncDisposable
     public string Status => viewing ? "Leyendo imagen…" : visionReady ? status + " · Visión" : status;
     public bool HasExited => failed;
     internal int ProcessId => server!.Id;
-    internal uint CpuLimit => frames?.Limit ?? 0;
-    internal bool Measuring => frames?.Measuring == true;
     private GromiLight(AppPaths paths, string directory, HttpClient http)
     {
         this.paths = paths;
@@ -64,8 +61,8 @@ public sealed partial class GromiLight : IAsyncDisposable
         game == 0 && freeVram >= 7168 && freeCommit >= 6144;
 
     public static bool NeedsDownload(AppPaths paths, AppSettings settings) =>
-        (settings.GromiAllowGpu ? new[] { Engine, InklingProfile.Engine, InklingProfile.Cuda, GromiFrames.Tool }
-            : new[] { Engine, GromiFrames.Tool })
+        (settings.GromiAllowGpu ? new[] { Engine, InklingProfile.Engine, InklingProfile.Cuda }
+            : new[] { Engine })
             .Any(a => !File.Exists(Path.Combine(paths.Downloads, a.FileName))) ||
         new[] { Model, Small }.Any(a => !File.Exists(Path.Combine(paths.ModelDirectoryPath(settings), a.FileName)));
 
@@ -80,7 +77,7 @@ public sealed partial class GromiLight : IAsyncDisposable
         try
         {
             if (vision) await light.PrepareVisionAsync(progress, ct);
-            await light.LoadAsync(GromiFrames.Game(), progress, ct);
+            await light.LoadAsync(GromiGame.Game(), progress, ct);
             light.bridge = new GromiBridge(pipeName, light.SendAsync);
             light.loop = Task.Run(light.WatchAsync);
             return light;
@@ -101,19 +98,8 @@ public sealed partial class GromiLight : IAsyncDisposable
         progress?.Report(new("Verificando " + asset.Name));
         if (!await ModelIntegrity.VerifyAsync(paths, file, asset, ct))
             await downloader.DownloadAsync(asset, file, progress, ct);
-        string? tool = null;
         gpu = false;
-        if (game != 0)
-        {
-            var monitor = Path.Combine(paths.Downloads, GromiFrames.Tool.FileName);
-            try
-            {
-                await downloader.DownloadAsync(GromiFrames.Tool, monitor, progress, ct);
-                tool = monitor;
-            }
-            catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidDataException) { }
-        }
-        else if (allowGpu)
+        if (game == 0 && allowGpu)
         {
             try
             {
@@ -127,10 +113,10 @@ public sealed partial class GromiLight : IAsyncDisposable
             try
             {
                 await provisioner.PrepareComponentsAsync([InklingProfile.Engine, InklingProfile.Cuda], progress, ct);
-                if (GromiFrames.Game() == 0)
+                if (GromiGame.Game() == 0)
                 {
                     CheckMemory();
-                    await LaunchAsync(paths.InklingEngineExe, file, null, ct);
+                    await LaunchAsync(paths.InklingEngineExe, file, ct);
                     status = "4B · GPU";
                     return;
                 }
@@ -142,12 +128,12 @@ public sealed partial class GromiLight : IAsyncDisposable
         }
         await provisioner.PrepareComponentsAsync([Engine], progress, ct);
         CheckMemory();
-        await LaunchAsync(Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe"), file, tool, ct);
+        await LaunchAsync(Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe"), file, ct);
         status = game == 0 ? "4B · CPU" : "1,7B · Juego";
     }
 
-    private async Task LaunchAsync(string exe, string file, string? tool, CancellationToken ct,
-        string? projector = null, GromiFrames? controller = null)
+    private async Task LaunchAsync(string exe, string file, CancellationToken ct,
+        string? projector = null)
     {
         ct.ThrowIfCancellationRequested();
         var port = RuntimeSupervisor.FreePort();
@@ -165,11 +151,8 @@ public sealed partial class GromiLight : IAsyncDisposable
             gpu ? new Dictionary<string,string> { ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") } : null);
         using var process = Process.GetProcessById(server.Id);
         process.PriorityClass = ProcessPriorityClass.BelowNormal;
-        if (projector != null && game != 0)
-        {
-            if (controller != null) controller.Attach(server);
-            else server.SetCpuLimit(FrameBudget.ForProcessors(180, Environment.ProcessorCount));
-        }
+        var limit = GromiGame.CpuLimit(game);
+        if (limit != 0) server.SetCpuLimit(limit);
         client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
@@ -182,7 +165,6 @@ public sealed partial class GromiLight : IAsyncDisposable
         {
             if (OperatingSystem.IsWindows() && Environment.ProcessorCount == 16 && (process.ProcessorAffinity & (1 << 14)) != 0)
                 process.ProcessorAffinity = 1 << 14;
-            if (controller == null) frames = new GromiFrames(server, tool, game);
         }
     }
 
@@ -195,7 +177,6 @@ public sealed partial class GromiLight : IAsyncDisposable
             if (messages[^1]!["content"] is JsonArray picture)
                 return await ViewAsync(messages, picture, ct);
             PrepareMessages(messages, game != 0);
-            if (frames != null) frames.Responding = true;
             using var response = await client.PostAsJsonAsync("v1/chat/completions",
                 new { model = Alias, messages, max_tokens = game == 0 ? 512 : 256, stream = false }, ct);
             response.EnsureSuccessStatusCode();
@@ -203,7 +184,6 @@ public sealed partial class GromiLight : IAsyncDisposable
         }
         finally
         {
-            if (frames != null) frames.Responding = false;
             gate.Release();
         }
     }
@@ -217,9 +197,7 @@ public sealed partial class GromiLight : IAsyncDisposable
             while (await timer.WaitForNextTickAsync(stop.Token))
             {
                 if (server!.HasExited) throw new IOException("El motor de Gromi se detuvo.");
-                frames?.CheckSignal();
-                if (frames != null) status = frames.Measuring ? "1,7B · FPS" : "1,7B · Juego";
-                var id = GromiFrames.Game();
+                var id = GromiGame.Game();
                 inactive = id == 0 ? inactive + 1 : 0;
                 if (id == game || (id == 0 && inactive < 15) || !gate.Wait(0)) continue;
                 try { await LoadAsync(id, null, stop.Token); }
@@ -232,16 +210,11 @@ public sealed partial class GromiLight : IAsyncDisposable
 
     private async Task UnloadAsync()
     {
-        try { if (frames != null) await frames.DisposeAsync(); }
-        finally
-        {
-            frames = null;
-            client?.Dispose();
-            client = null;
-            var previous = server;
-            server = null;
-            if (previous != null) await previous.DisposeAsync();
-        }
+        client?.Dispose();
+        client = null;
+        var previous = server;
+        server = null;
+        if (previous != null) await previous.DisposeAsync();
     }
 
     public async ValueTask DisposeAsync()

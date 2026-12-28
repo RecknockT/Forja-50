@@ -97,32 +97,8 @@ internal static class GromiTests
             || GromiLight.UseGpu(0, 7167, 6144) || GromiLight.UseGpu(0, 7168, 6143))
             throw new Exception("La GPU debe tener margen y estar fuera del juego");
         await VisionPipeAsync();
-        var budget = new FrameBudget();
-        budget.Sample(150, true);
-        if (budget.Limit != 180 || budget.Reference != 0) throw new Exception("Faltan FPS en reposo");
-        budget.Sample(60, false);
-        budget.Sample(60, false);
-        if (budget.Reference != 0) throw new Exception("Se usaron cuadros residuales para calibrar");
-        budget.Sample(120, false);
-        budget.Sample(120, false);
-        if (budget.Reference != 120 || budget.Limit != 210) throw new Exception("Cuota inicial incorrecta");
-        for (int i = 0; i < 3; i++) budget.Sample(120, true);
-        if (budget.Limit != 210) throw new Exception("La cuota subió antes de confirmar estabilidad");
-        budget.Sample(114, true);
-        if (budget.Limit != 135) throw new Exception("No se reaccionó de inmediato al perder el 5 %");
-        budget.Reset();
-        for (int i = 0; i < 5; i++) budget.Sample(120, false);
-        for (int i = 0; i < 16; i++) budget.Sample(120, true);
-        if (budget.Limit != 350 || budget.Reference != 120) throw new Exception("La recuperación no respetó el límite");
-        budget.Sample(116, true);
-        if (budget.Limit != 350) throw new Exception("Un cuadro aislado alteró la cuota");
-        budget.Sample(116, true);
-        if (budget.Limit >= 350) throw new Exception("Faltó el ajuste preventivo");
-        for (int i = 0; i < 6; i++) budget.Sample(90, true);
-        if (budget.Limit != 135 || budget.Reference != 120) throw new Exception("La carga alteró la referencia");
-        budget.Sample(double.NaN, false);
-        if (budget.Reference != 0 || budget.Limit != 180 || FrameBudget.ForProcessors(350, 32) != 175)
-            throw new Exception("La falta de medición debe restablecer la cuota conservadora");
+        if (GromiGame.CpuLimit(0) != 0 || GromiGame.CpuLimit(1) != 180 || GromiGame.CpuLimit(5555) != 180)
+            throw new Exception("La cuota fija del 1,8 % debe aplicarse solo al detectar un juego.");
         if (GromiLight.MemoryProblem(6144, 3072) != null ||
             GromiLight.MemoryProblem(6143, 4096) == null || GromiLight.MemoryProblem(8192, 3071) == null)
             throw new Exception("No se respetaron las reservas de memoria del juego");

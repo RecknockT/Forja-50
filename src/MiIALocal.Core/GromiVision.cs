@@ -78,18 +78,13 @@ public sealed partial class GromiLight
             parts[0]!["text"] = messages[^1]!["content"]!.ToString();
             messages[^1]!["content"] = parts;
             var exe = Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe");
-            await using var visual = new GromiLight(paths, directory, downloads) { game = GromiFrames.Game() };
-            if (frames != null) frames.Responding = true;
-            try
-            {
-                await visual.LaunchAsync(exe, Path.Combine(directory, Vision.FileName), null, ct,
-                    Path.Combine(directory, Projector.FileName), frames);
-                using var response = await visual.client!.PostAsJsonAsync("v1/chat/completions",
-                    new { model = Alias, messages, max_tokens = 160, stream = false }, ct);
-                response.EnsureSuccessStatusCode();
-                return await response.Content.ReadAsByteArrayAsync(ct);
-            }
-            finally { frames?.Attach(null); }
+            await using var visual = new GromiLight(paths, directory, downloads) { game = game != 0 ? game : GromiGame.Game() };
+            await visual.LaunchAsync(exe, Path.Combine(directory, Vision.FileName), ct,
+                Path.Combine(directory, Projector.FileName));
+            using var response = await visual.client!.PostAsJsonAsync("v1/chat/completions",
+                new { model = Alias, messages, max_tokens = 160, stream = false }, ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsByteArrayAsync(ct);
         }
         catch (InsufficientMemoryException) { return Notice("Falta memoria libre para analizar la imagen. El chat de texto sigue disponible."); }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or HttpRequestException or TimeoutException

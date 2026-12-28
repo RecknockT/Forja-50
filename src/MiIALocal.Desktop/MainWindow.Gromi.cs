@@ -118,7 +118,7 @@ public partial class MainWindow
         if ((vision || GromiLight.NeedsDownload(paths, settings)) && MessageBox.Show(this,
             (vision ? "La visión agrega una descarga inicial de 1,93 GB. Las imágenes adjuntas al mensaje dirigido al agente se procesan localmente en CPU. " : "") +
             "Forja usa Qwen3 1,7B en CPU al jugar y Qwen3 4B fuera del juego. Descarga los componentes al necesitarlos (hasta 4,31 GB para texto). " +
-            "PresentMon mide los FPS del juego localmente para ajustar la CPU. El objetivo del 5 % depende de la escena. " +
+            "Al detectar un juego se limita cada motor de Gromi al 1,8 % de la CPU total. " +
             "En Gromi elegí Forja 50. El canal local está disponible para aplicaciones de tu usuario de Windows. " +
             "Para jugar, dejá la IA principal apagada. ¿Querés continuar?",
             "Chat adaptativo de Gromi", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;

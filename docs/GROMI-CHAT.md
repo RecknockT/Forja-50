@@ -23,13 +23,13 @@ La inferencia visual usa CPU, hasta 160 tokens de salida y la cuota del juego cu
 
 ## Alcance
 
-- **1,7B · FPS** usa Qwen3 1,7B Q4_K_M con un hilo en CPU y ajusta la cuota del motor según las presentaciones del juego medidas localmente por PresentMon. **1,7B · Juego** aplica una cuota conservadora cuando falta la referencia o se pierde el foco. Se detecta Call of Duty por su proceso y otros juegos si Windows indica pantalla completa exclusiva Direct3D. Otros juegos en ventana o sin bordes pueden pasar inadvertidos. El objetivo del 5 % depende de la escena.
+- **1,7B · Juego** usa Qwen3 1,7B Q4_K_M con un hilo. Al detectar el juego, Windows limita cada motor local de Gromi (texto o visión) al 1,8 % de la CPU total. Es un máximo por proceso, sin reserva de CPU ni garantía de FPS. Forja ya no descarga ni ejecuta PresentMon. Se detecta Call of Duty por su proceso y otros juegos cuando Windows indica pantalla completa exclusiva Direct3D. Algunos juegos en ventana o sin bordes pueden pasar inadvertidos.
 - **4B · GPU** usa Qwen3 4B Instruct 2507 Q4_K_M fuera del juego si la placa seleccionada es la primera y hay al menos 7.168 MiB libres de VRAM y 6.144 MiB de margen de compromiso. **4B · CPU** usa dos hilos si falta ese margen o falla la preparación de GPU. El cambio espera a que termine la respuesta en curso y, para volver a 4B, requiere 15 comprobaciones consecutivas sin juego. La primera descarga puede demorar el cambio.
 - El chat admite una solicitud a la vez y no accede a herramientas ni al juego. Durante el juego limita cada respuesta a 256 tokens y fuera del juego a 512. El motor usa un contexto de 8.192 tokens. El puente limita la entrada a 7.200 bytes UTF-8, con margen por turno y hasta 2.048 bytes de instrucciones de Gromi. Prioriza los mensajes recientes. Un mensaje muy largo puede perder su inicio.
 - Usa el mismo canal local de Windows que la opción de compartir el modelo. Otras aplicaciones del mismo usuario pueden consultar ese canal mientras está habilitado.
 - Para iniciar se requieren 6.144 MiB de RAM física libre y 3.072 MiB de margen de compromiso. Son márgenes preventivos. El juego puede aumentar su consumo después del inicio.
 
-Consultá la [comparación del perfil adaptativo](GROMI-ADAPTATIVO.md) y las [pruebas de cuotas fijas](GROMI-RENDIMIENTO.md).
+Las mediciones anteriores son históricas. Consultá la [comparación del perfil adaptativo](GROMI-ADAPTATIVO.md) y las [pruebas de cuotas fijas](GROMI-RENDIMIENTO.md).
 
 ## Prueba histórica con 4B fijo y el juego abierto
 
