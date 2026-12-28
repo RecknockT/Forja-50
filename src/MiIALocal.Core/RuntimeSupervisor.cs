@@ -107,7 +107,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             var poly = PolyStrataProfile.Active(settings);
             var engineExe = settings.EngineMode switch
             {
-                EngineMode.Basalt => BasaltProfile.Python(paths, settings.BasaltRecovery),
+                EngineMode.Basalt => BasaltProfile.Python(paths),
                 EngineMode.Qwen4 when poly => PolyStrataProfile.Python(paths),
                 EngineMode.Qwen4 => QwenPlannerProfile.EnginePath(paths),
                 EngineMode.Inkling => paths.InklingEngineExe,
@@ -139,12 +139,6 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             if (model is not null && loadedProfile != profileKey) { await model.DisposeAsync(); model = null; }
             if (!ModelReady)
             {
-                if (basalt && !BasaltProfile.IsPrepared(paths, settings.BasaltRecovery))
-                {
-                    loadProgress = new(1, "Preparando Basalt 0.11.0", "Descargando y verificando el motor. Se mantienen los modelos locales.");
-                    SetState(RuntimeState.Loading, loadProgress.Title);
-                    await new Provisioner(paths, new VerifiedDownloader(client)).EnsureBasaltAsync(settings, ct);
-                }
                 if (basalt && BasaltProfile.Expanded(context))
                     BasaltProfile.CheckMemory(context, await HardwareDetector.DetectAsync(ct));
                 ModelPort = FreePort();
@@ -175,7 +169,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 SetState(RuntimeState.Loading, loadProgress.Title);
                 model = settings.EngineMode switch
                 {
-                    EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog, settings.BasaltRecovery),
+                    EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog),
                     EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
                         PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
                         PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
@@ -264,26 +258,19 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
         History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
     }
 
-    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, bool recovery)
+    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log)
     {
-        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, recovery);
+        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key);
         var adapter = Path.Combine(AppContext.BaseDirectory, "basalt_chat.py");
         if (ReleaseProfile.AgentV2 && File.Exists(adapter))
             args = ["-B", adapter, .. args.Skip(3)];
-        var environment = new Dictionary<string, string>
-        {
-            ["FORJA_PREFIX_DIR"] = Path.Combine(paths.Root, "chat-prefix"),
-            ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
-            ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-        };
-        if (!recovery && !BasaltProfile.Expanded(context))
-        {
-            environment["FORJA_RAM_TEST"] = "1";
-            environment["FORJA_PREFETCH"] = "1";
-            environment["FORJA_PAGEABLE"] = "1";
-            environment["FORJA_HYBRID"] = "1";
-        }
-        return OwnedProcess.Start(BasaltProfile.Python(paths, recovery), args, BasaltProfile.Root(paths, recovery), log, environment);
+        return OwnedProcess.Start(BasaltProfile.Python(paths), args,
+            BasaltProfile.Root(paths), log, new Dictionary<string, string>
+            {
+                ["FORJA_PREFIX_DIR"] = Path.Combine(paths.Root, "chat-prefix"),
+                ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+                ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+            });
     }
 
     public async Task StopAsync()

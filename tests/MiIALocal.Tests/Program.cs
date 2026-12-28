@@ -661,23 +661,12 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     using var config = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 1, settings.ContextTokens));
     var engine = config.RootElement.GetProperty("engine");
     var model = config.RootElement.GetProperty("models")[0];
-    Assert(engine.GetProperty("mmap-experts").GetBoolean() && engine.GetProperty("adapt-swaps").GetInt32() == 1
-        && engine.GetProperty("expert-profile").GetString()!.EndsWith("forja.prof")
-        && engine.GetProperty("vram-reserve-mib").GetInt32() == 1050
+    Assert(engine.GetProperty("resident-budget-gib").GetInt32() == 8 && engine.GetProperty("vram-reserve-mib").GetInt32() == 1050
         && engine.GetProperty("drafter").GetString() == "dflash2" && engine.GetProperty("spec").GetInt32() == 8
         && model.GetProperty("max-context").GetInt32() == 131072 && model.GetProperty("gpu").GetString() == "1"
         && model.GetProperty("vision").GetString() == "dynamic"
         && model.GetProperty("alias").GetString() == QwenPlannerProfile.ModelId, "Configuración de Basalt inválida.");
     settings.ContextTokens = 98304;
-    Assert(ReleaseProfile.ComponentsFor(settings).Contains(BasaltProfile.Recovery), "Falta el motor de recuperación.");
-    settings.BasaltRecovery = true;
-    Assert(!ReleaseProfile.ComponentsFor(settings).Contains(BasaltProfile.Engine)
-        && ReleaseProfile.ComponentsFor(settings).Contains(BasaltProfile.Recovery)
-        && BasaltProfile.Root(paths, true) != BasaltProfile.Root(paths), "El motor de recuperación debe ser independiente.");
-    using var legacy = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 0, 98304, true));
-    Assert(legacy.RootElement.GetProperty("engine").GetProperty("resident-budget-gib").GetInt32() == 8
-        && !legacy.RootElement.GetProperty("engine").TryGetProperty("mmap-experts", out _), "La recuperación requiere el perfil anterior.");
-    settings.BasaltRecovery = false;
     settings.ImportedBasaltModel = "test.basalt";
     paths.SaveSettings(settings);
     settings = paths.LoadSettings();
@@ -736,33 +725,6 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     settings = paths.LoadSettings();
     GpuProfiles.Apply(settings, rtx5080);
     Assert(settings.EngineMode == EngineMode.Basalt && settings.ImportedNinferModel == "custom.ninfer", "La migración debe conservar la ruta antigua para proteger el archivo importado.");
-    return Task.CompletedTask;
-});
-await Test("El chat comprueba los archivos del turno sin confiar en el texto de la respuesta", () =>
-{
-    var folder = Directory.CreateDirectory(Path.Combine(root, "evidence")).FullName;
-    var file = Path.Combine(folder, "uno.txt");
-    File.WriteAllText(file, "previo\n");
-    var stamp = File.GetLastWriteTimeUtc(file);
-    var audit = EditEvidence.Capture(folder, ["uno.txt", "nuevo.txt", "../otro.txt"]);
-    var initial = audit.Check([]);
-    Assert(initial.Changed.Length == 0 && initial.Unchanged.Length == 2 && initial.Unknown.Single() == "../otro.txt",
-        "Se confirmó una edición sin cambios o se inspeccionó una ruta externa.");
-    const string patch = "@@ -1 +1 @@\n-previo\n+nuevo!\n";
-    EditEvidence.Change edit = new("uno.txt", patch);
-    Assert(audit.Check([edit]).Changed.Length == 0, "El registro de una herramienta no prueba el cambio.");
-    File.WriteAllText(file, "nuevo!\n");
-    File.SetLastWriteTimeUtc(file, stamp);
-    Assert(audit.Check([]).Unknown.Contains("uno.txt"), "Se atribuyó un cambio ajeno a la IA.");
-    Assert(audit.Check([edit]).Changed.Single() == "uno.txt", "Se ignoró una edición con igual fecha y tamaño.");
-    File.WriteAllText(Path.Combine(folder, "nuevo.txt"), "creado");
-    Assert(audit.Check([edit, new("nuevo.txt", null)]).Changed.Length == 2, "No se comprobó el archivo nuevo.");
-    var late = EditEvidence.Capture(folder, []);
-    Assert(late.Check([edit]).Changed.Single() == "uno.txt" && File.ReadAllText(file) == "nuevo!\n",
-        "La comprobación del parche debe ser de solo lectura.");
-    File.WriteAllText(file, "previo\n");
-    Assert(audit.Check([edit]).Unchanged.Contains("uno.txt") && late.Check([edit]).Unknown.Length == 1,
-        "Se confirmó una edición revertida.");
     return Task.CompletedTask;
 });
 await Test("Revisión por edición conserva texto ajeno, finales de línea y copia previa", () =>
@@ -848,66 +810,6 @@ await Test("Verificación de turnos, permisos y recuperación", () =>
     Assert(cycle.Next(Page("h", 2))!.Contains("2/2"), "Falta segundo intento.");
     cycle.PendingUser = "i";
     Assert(cycle.Next(Page("i", 1)) == null, "Se excedió el límite.");
-    return Task.CompletedTask;
-});
-await Test("Pruebas y requisitos usan evidencia de disco y un límite compartido", () =>
-{
-    var dir = Directory.CreateDirectory(Path.Combine(root, "pedido")).FullName;
-    var path = Path.Combine(dir, "a.txt");
-    File.WriteAllText(path, "uno\n");
-    var before = EditEvidence.Capture(dir, ["a.txt"]);
-    var two = EditEvidence.Capture(dir, ["a.txt", "otro.txt"]);
-    File.WriteAllText(path, "dos\n");
-    System.Text.Json.JsonElement Page(string id, string text = "", string? command = null, string output = "3 passed",
-        int exit = 0, bool edit = false, string prompt = "Editá a.txt")
-    {
-        var parts = new List<object>();
-        if (edit) parts.Add(new { type = "tool", name = "edit", state = new { status = "completed",
-            metadata = new { files = new[] { new { file = "a.txt", patch = "@@ -1 +1 @@\n-uno\n+dos\n" } } } } });
-        if (command != null) parts.Add(new { type = "tool", name = "shell", state = new { status = "completed",
-            input = new { command }, metadata = new { exit }, content = new[] { new { text = output } } } });
-        parts.Add(new { type = "text", text });
-        return System.Text.Json.JsonSerializer.SerializeToElement(new object[] {
-            new { type = "idle", id = "i" + id, outcome = "succeeded" },
-            new { type = "assistant", finish = "stop", content = parts },
-            new { type = "user", id, text = prompt, time = new { created = 10 } } });
-    }
-    var c = new VerificationCycle(0, dir);
-    Assert(c.Next(Page("a", "Implementé los cambios.", prompt: "No edites a.txt"), before) == null, "Se ignoró solo lectura.");
-    Assert(c.Next(Page("b", "Implementé los cambios."), before)!.Contains("Requisitos 1/2"), "Aceptó una edición ficticia.");
-    c.PendingUser = "c";
-    Assert(c.Next(Page("c", command:"node pruebas.js", exit:1, edit:true))!.Contains("2/2"), "No compartió el límite.");
-    c.PendingUser = "d";
-    Assert(c.Next(Page("d", command:"node pruebas.js", exit:1)) == null && !c.Passed, "Intentos ilimitados.");
-    Assert(c.Next(Page("e", command:"dotnet build", edit:true), before)!.Contains("funcional"), "Solo compiló.");
-    c.PendingUser = "f";
-    Assert(c.Next(Page("f", command:"dotnet test")) == null && !c.Passed, "Faltó repetir la compilación.");
-    Assert(c.Next(Page("g", command:"dotnet build", exit:1, edit:true), before)!.Contains("Corrección"), "No detectó fallo de compilación.");
-    Assert(c.Next(Page("h", command:"node --test", output:"0 tests", edit:true), before)!.Contains("funcional"), "Aceptó una suite vacía.");
-    Assert(c.Next(Page("help", command:"dotnet test --help", edit:true), before)!.Contains("Verificación"), "La ayuda no ejecuta pruebas.");
-    Assert(c.Next(Page("fail", command:"node pruebas.js", output:"2 fallos", edit:true), before)!.Contains("Corrección"), "Ignoró fallos con código cero.");
-    Assert(c.Next(Page("blocked", "[Sin verificación]", edit:true), before) == null && !c.Passed, "Ignoró el bloqueo explícito.");
-    Assert(c.Next(Page("i", command:"node --test", edit:true), two)!.Contains("Requisitos"), "Ignoró un archivo omitido.");
-    const string inline = "a.txt actualizado a dos. Pasaron las 3 pruebas. [Requisitos revisados]";
-    Assert(c.Next(Page("inline", inline, "node --test", edit:true), before) == null && c.Passed, "Repitió una revisión ya comprobada.");
-    Assert(c.Next(Page("unproven", "Pruebas aprobadas. [Requisitos revisados]", "node --test", edit:true), before)!.Contains("Revisión del pedido") && !c.Passed, "Aceptó un resumen sin archivo.");
-    Assert(c.Next(Page("different", "Pruebas para otra.txt. [Requisitos revisados]", "node --test", edit:true), before)!.Contains("Revisión del pedido") && !c.Passed, "Confundió nombres de archivo.");
-    Assert(c.Next(Page("omitted", inline, "node --test", edit:true), two)!.Contains("Requisitos 1/2") && !c.Passed, "Omitió un archivo en la revisión integrada.");
-    Assert(c.Next(Page("bad", inline, "node --test", exit:1, edit:true), before)!.Contains("Corrección") && !c.Passed, "La marca ocultó pruebas fallidas.");
-    Assert(c.Next(Page("unchecked", inline, "dotnet build", edit:true), before)!.Contains("funcional") && !c.Passed, "Aceptó solo compilación.");
-    Assert(c.Next(Page("j", command:"node --test", edit:true), before)!.Contains("Revisión del pedido"), "Faltó auditar requisitos.");
-    c.PendingUser = "k";
-    Assert(c.Next(Page("k", "Falta el caso límite. [Pendiente]"))!.Contains("Requisitos 1/2"), "Ignoró requisito pendiente.");
-    c.Next(Page("read", command:"node --test", edit:true), before);
-    c.PendingUser = "unexpected";
-    Assert(c.Next(Page("unexpected", "[Requisitos revisados]", edit:true)) == null && !c.Passed, "Aceptó cambios durante la revisión.");
-    Assert(c.Next(Page("l", command:"node --test", edit:true), before) != null, "Faltó revisión final.");
-    c.PendingUser = "m";
-    Assert(c.Next(Page("m", "Cambio probado. [Requisitos revisados]")) == null && c.Passed, "No cerró la revisión.");
-    c.Next(Page("n", command:"node --test", edit:true), before);
-    File.WriteAllText(path, "uno\n");
-    c.PendingUser = "o";
-    Assert(c.Next(Page("o", "[Requisitos revisados]")) == null && !c.Passed, "Validó un cambio revertido.");
     return Task.CompletedTask;
 });
 await Test("RAM y VRAM por motor, perfiles de 64 GB y límites de la prueba", () =>

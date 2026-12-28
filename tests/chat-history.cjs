@@ -66,17 +66,10 @@ async function main(){
     w.HTMLElement.prototype.scrollIntoView=()=>{};
     w.AbortSignal=AbortSignal;
     let listener,opened,reject=false;
-    const versions=new Map(),measurements=[],snapshots=new Map();
+    const versions=new Map(),measurements=[];
     w.chrome={webview:{addEventListener:(_,cb)=>listener=cb,postMessage:msg=>{
       if(msg.action==="ready")listener({data:{type:"ready",sid:id,rules:""}});
       if(msg.action==="open")opened=msg.value;
-      if(msg.action==="captureEdits"||msg.action==="checkEdits"){
-        const {turn,requestId,files}=msg.value;
-        if(files)snapshots.set(turn,files);
-        listener({data:{sid:id,type:"audit",requestId,result:files?true:{
-          Changed:[],Unchanged:snapshots.get(turn),Unknown:[]
-        }}});
-      }
       if(["diagnostics","memory"].includes(msg.action)){
         measurements.push(msg.action);
         listener({data:{sid:id,type:"memory",requestId:msg.value,reading:"Lectura local"}});
@@ -94,16 +87,7 @@ async function main(){
       if(!r.ok)console.error(path,r.status,(await r.clone().text()).slice(0,180));
       return r;
     };
-    w.eval('const cfg={engine:"Qwen4",limit:131072,fontSize:14,permission:0,vision:true};\n'+source("js")+'\nObject.assign(window,{elapsed:responseTime,timingDetails,addContext,userText,showEvidence});');
-    const task={text:"En ajedrez/js/engine.js implementá la función y agregá pruebas en ajedrez/pruebas.js."};
-    await w.addContext(task);
-    const build={text:"Editá config.json y perfil.json. Ejecutá node --test control.cjs"};
-    await w.addContext(build);
-    assert.deepEqual([...snapshots.get(build.metadata.forjaAudit)],["config.json","perfil.json"]);
-    const article=doc.createElement("article");
-    w.showEvidence(article,task,[],{id:"missing"},"Implementé los cambios en los dos archivos permitidos.");
-    await wait(()=>article.querySelector(".editEvidence.bad"));
-    assert.match(article.textContent,/Sin cambios en disco · ajedrez\/js\/engine.js, ajedrez\/pruebas.js/);
+    w.eval('const cfg={engine:"Qwen4",limit:131072,fontSize:14,permission:0,vision:true};\n'+source("js")+'\nObject.assign(window,{elapsed:responseTime,timingDetails,addContext,userText});');
     const pc={text:"procesos o servicios que podriamos cerrar o optimizar de la pc"};
     const original=pc.text;
     await w.addContext(pc);

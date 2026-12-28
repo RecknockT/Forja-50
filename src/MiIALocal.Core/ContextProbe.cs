@@ -103,8 +103,6 @@ public sealed class ContextProbe
         if (gpu is null || gpu.IsRtx3090 || hardware.Problem != null || gpu.FreeMiB < minimum)
             throw new InvalidOperationException($"Se necesita una RTX 50 compatible con {minimum:N0} MiB de VRAM libres.");
         BasaltProfile.CheckMemory(context, hardware);
-        using var downloadClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-        await new Provisioner(paths, new VerifiedDownloader(downloadClient)).EnsureBasaltAsync(settings, ct);
         var path = paths.ActiveModelPath(settings);
         progress.Report("Verificando Qwen4…");
         if (!await VerifiedDownloader.MatchesAsync(path, ReleaseProfile.ModelFor(settings), ct))
@@ -122,7 +120,7 @@ public sealed class ContextProbe
                 { BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = Timeout.InfiniteTimeSpan };
             progress.Report("Midiendo el arranque de Basalt…");
             await using var model = RuntimeSupervisor.LaunchBasalt(paths, path, gpu.Index, context, port, key,
-                Path.Combine(paths.Logs, $"prueba-{DateTime.Now:yyyyMMdd-HHmmss}"), settings.BasaltRecovery);
+                Path.Combine(paths.Logs, $"prueba-{DateTime.Now:yyyyMMdd-HHmmss}"));
             await BasaltProfile.WaitForModelAsync(model, client, port, key, token);
             client.DefaultRequestHeaders.Authorization = new("Bearer", key);
             progress.Report($"Probando {context / 1024}K con una imagen y un registro sintético…");

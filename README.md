@@ -4,8 +4,6 @@
 
 [Permisos, proyectos, historial e instrucciones para todos los chats](docs/PRIMEROS-PASOS.md#permisos-proyectos-e-instrucciones)
 
-**Cambio de motor en RTX 50.** Al iniciar la IA por primera vez tras actualizar, Forja prepara Basalt 0.11.0 optimizado y reutiliza Qwen4. Se necesita conexión para descargar el motor. Si falla, detené la IA y activá **Modelo y contexto → Usar Basalt 0.10.0 de recuperación**. Desmarcá la opción para volver al principal. La selección se conserva entre sesiones.
-
 Aplicación de Windows 11 para trabajar con archivos, terminal y Git usando IA local. RTX 5070 Ti y RTX 5080 de escritorio (16 GB), o RTX 3090 (24 GB), con 32 GB de RAM.
 
 La versión en desarrollo ofrece Programación con Inkling o Qwen, [OpenCode 2.6.7 con migración del historial](docs/PRIMEROS-PASOS.md#actualización-a-opencode-2) y Git. En RTX 50 el perfil principal es Qwen4 NVFP4 con Basalt y DFlash 2. En RTX 3090 se usa Qwen4 GSQ-RCO IQ3_XXS con KVMem PolyStrata sm86. Como alternativa podés elegir Inkling 2 Mini en RTX 50 o Swift en la RTX 3090. **Iniciar IA** carga el modelo seleccionado antes de abrir OpenCode. El modelo elegido planifica y ejecuta desde un único chat. En 128K la voz queda desactivada para reservar RAM. Con un contexto menor admite dictado local con Whisper en CPU por turnos y lectura de respuestas con Estilo JARVIS por defecto o dos voces opcionales de Qwen3-TTS en CPU. [Configuración de voz](docs/PRIMEROS-PASOS.md#un-solo-chat-en-opencode). El modo independiente de Imágenes y animación incluye ComfyUI administrado, HiDream-O1 Full FP8 como generador principal, Fibo 2.0 Dev INT8 como alternativa con VGL automático y Real-ESRGAN ×2 en las RTX 50 (solo uso no comercial, [CC BY-NC 4.0](licenses/visual/CC-BY-NC-4.0.txt)), Gemma 4 12B INT8 como asistente opcional, [LTX-2.5 Distilled NVFP4](licenses/visual/LTX-2.x-LICENSE.md) como animador principal en RTX 50 y Wan 2.2 A14B como alternativa (NVFP4 normal/Sol en RTX 50, GGUF Q4_K_S + LightX2V en RTX 3090). Incluye edición con la imagen seleccionada, historial, exportación PNG/MP4/GIF y descargas verificadas. Wan A14B se probó físicamente en RTX 5080. Las pruebas físicas de 5070 Ti y 3090 siguen pendientes. Setup y portable no contienen pesos de IA.
@@ -18,7 +16,7 @@ En RTX 50, Qwen4 con Basalt a 96K y 128K requiere **19 GiB de RAM libre (19.456 
 
 | Ajuste inicial | RTX 5080 | RTX 5070 Ti | RTX 3090 |
 | --- | --- | --- | --- |
-| Motor | Basalt 0.11.0 optimizado | Basalt 0.11.0 optimizado | KVMem 0.20.poly2 sm86 |
+| Motor | Basalt 0.10.0 | Basalt 0.10.0 | KVMem 0.20.poly2 sm86 |
 | Modelo | Qwen4 NVFP4 | Qwen4 NVFP4 | Qwen4 GSQ-RCO IQ3_XXS |
 | Contexto automático | 96K o 128K | 96K o 128K | 96K o 128K |
 | Historial / KV en GPU | KV completo | KV completo | 65.536 seleccionados + 8.192 de reserva |

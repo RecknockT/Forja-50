@@ -135,8 +135,8 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
         }
     }
 
-    internal Task<JsonElement> PreloadRowsAsync(string id, CancellationToken ct, int limit = 100) =>
-        RequestAsync($"session/{id}/message?order=desc&limit={limit}", ct);
+    internal Task<JsonElement> PreloadRowsAsync(string id, CancellationToken ct) =>
+        RequestAsync($"session/{id}/message?order=desc&limit=100", ct);
 
     private async Task<JsonElement> RequestAsync(string route, CancellationToken ct, HttpMethod? method = null, object? body = null)
     {
@@ -197,17 +197,6 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
 
     private readonly long opened = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private readonly Dictionary<string, VerificationCycle> cycles = new(StringComparer.Ordinal);
-    private readonly Dictionary<(string Session, Guid Turn), EditEvidence> snapshots = new();
-
-    public void RememberSnapshot(string session, Guid turn, EditEvidence snapshot)
-    {
-        if (snapshots.Count >= 32) snapshots.Remove(snapshots.Keys.First());
-        snapshots[(session, turn)] = snapshot;
-    }
-
-    public EditEvidence? Snapshot(string session, Guid turn) => snapshots.GetValueOrDefault((session, turn));
-
-    public bool VerificationPassed(string session) => cycles.TryGetValue(session, out var cycle) && cycle.Passed;
 
     public async Task<(bool Sent, string Status)> VerifyTurnAsync(string id, Func<bool> active, CancellationToken ct)
     {
@@ -223,12 +212,7 @@ public sealed class ChatHistory(AppPaths paths, HttpClient client, int port, str
         if (!active() || !cycle.IsNewIdle(head)) return (false, cycle.Status);
         var page = await RequestAsync(route + "64", ct);
         if (!active()) return (false, "");
-        var user = page.EnumerateArray().FirstOrDefault(r => r.TryGetProperty("type", out var t) && t.GetString() == "user");
-        var snapshot = user.ValueKind == JsonValueKind.Object &&
-            user.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object &&
-            metadata.TryGetProperty("forjaAudit", out var key) && key.ValueKind == JsonValueKind.String &&
-            key.TryGetGuid(out var token) ? Snapshot(id, token) : null;
-        var next = await Task.Run(() => cycle.Next(page, snapshot), ct);
+        var next = cycle.Next(page);
         if (next == null) return (false, cycle.Status);
         var latest = await RequestAsync(route + "1", ct);
         if (!active() || latest.GetArrayLength() != 1 || latest[0].GetProperty("id").GetString() != cycle.Handled)
