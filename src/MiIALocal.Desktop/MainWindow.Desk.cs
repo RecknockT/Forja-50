@@ -129,6 +129,10 @@ public partial class MainWindow
             menu.Items.Add(item);
         }
         var canChat = OwnChat && CurrentSession() != null;
+        if (button.Tag as string == "file")
+            if (lightChat == null && lightStart == null)
+                Add("Iniciar chat de Gromi con visión", () => ToggleLightChat(true), !closing && !runtime.SharingWithGromi && !busy);
+            Add(GromiLightLabel, ToggleLightChat, !closing && !runtime.SharingWithGromi && (!busy || lightChat != null || lightStart != null));
         void OpenProject() => ChooseProject_Click(this, new());
         void Settings() => ChatSettings_Click(this, new());
         if (!ChatHost.IsVisible && button.Tag as string != "help")

@@ -4,12 +4,12 @@ public sealed class PocketVoice(AppPaths paths)
 {
     public const string PreviewText = "Bienvenido a casa, señor. Todos los sistemas están en línea.";
     public const string SpeakerFile = "giovanni.safetensors";
-    private const string Package = "pocket-tts-3.3.0-x86_64-pc-windows-msvc";
+    private const string Package = "pocket-tts-4.0.1-x86_64-pc-windows-msvc";
     private const string ModelRevision = "4e1e0a3e611c51c0b4ed8174fc10f32a54644303";
     private const string VoiceRevision = "a3055dcb533cf2ec90458008a01e7cef550bae2a";
-    internal static readonly DownloadAsset Engine = new("pocket-tts-4.0.1", "Pocket TTS para Windows",
-        $"https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/{Package}.zip",
-        "98753041f2e65744b989776f87bccb93f1f574a08afe1890c5427ec94cd6309c", Package + ".zip", 7914990);
+    internal static readonly DownloadAsset Engine = new("pocket-tts-4.0.2", "Pocket TTS para Windows",
+        $"https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.2/{Package}.zip",
+        "db301fa2fc146f9e7c05a2e14338ff7080cd0a6fd0611a7e80d3915f33726623", Package + ".zip", 7915949);
 
     private const string Language = "spanish";
     public string Folder => Path.Combine(paths.Runtime, "pocket-voices", Language);
@@ -26,7 +26,7 @@ public sealed class PocketVoice(AppPaths paths)
     internal DownloadAsset[] Files =>
     [
         new($"pocket-{Language}-config", "Configuración de voz",
-            $"https://raw.githubusercontent.com/kyutai-labs/pocket-tts/v4.0.1/pocket_tts/config/{Language}.yaml",
+            $"https://raw.githubusercontent.com/kyutai-labs/pocket-tts/v4.0.2/pocket_tts/config/{Language}.yaml",
             "d1eac81523df1178c9c99dd311e49126cb7e55c02f198162bb90600b48efbf26",
             "original.yaml", 1565),
         Asset(ModelRevision, "tokenizer.json", "9ade09bbdc64ab2b59952b90773fa0890b780ece4fd5aef0d36a00c6ad5f0531", 246610),

@@ -11,12 +11,23 @@ internal sealed class GromiBridge : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly Task worker;
     private readonly NamedPipeServerStream pipe;
-    private readonly HttpClient http;
+    private readonly HttpClient? http;
+    private readonly bool localChat;
 
-    internal GromiBridge(int port, string key, string model, string name = "Forja50.Gromi.v1", HttpMessageHandler? handler = null)
+    internal const string PipeName = "Forja50.Gromi.v1";
+    private static NamedPipeServerStream CreatePipe(string name) =>
+        new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+
+    internal GromiBridge(string name, Func<JsonArray, CancellationToken, Task<byte[]>> chat)
     {
-        pipe = new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        pipe = CreatePipe(name);
+        localChat = true;
+        worker = Task.Run(() => ServeAsync(chat, stop.Token));
+    }
+
+    internal GromiBridge(int port, string key, string model, string name = PipeName, HttpMessageHandler? handler = null)
+    {
+        pipe = CreatePipe(name);
         http = new(handler ?? new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{port}/v1/"),
@@ -24,10 +35,16 @@ internal sealed class GromiBridge : IAsyncDisposable
             MaxResponseContentBufferSize = 1024 * 1024
         };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        worker = Task.Run(() => ServeAsync(model, stop.Token));
+        worker = Task.Run(() => ServeAsync(async (messages, ct) =>
+        {
+            using var response = await http.PostAsJsonAsync("chat/completions",
+                new { model, messages, max_tokens = 4096, stream = false }, ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsByteArrayAsync(ct);
+        }, stop.Token));
     }
 
-    private async Task ServeAsync(string model, CancellationToken ct)
+    private async Task ServeAsync(Func<JsonArray, CancellationToken, Task<byte[]>> chat, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -47,13 +64,12 @@ internal sealed class GromiBridge : IAsyncDisposable
                 if (JsonNode.Parse(body) is not JsonObject request || request["messages"] is not JsonArray messages) continue;
                 if (messages.Count == 0 || messages.Any(m => m is not JsonObject item || item.Count != 2
                     || item["role"]?.ToString() is not ("system" or "user" or "assistant")
-                    || item["content"]?.GetValueKind() != JsonValueKind.String)) continue;
+                    || (item["content"]?.GetValueKind() != JsonValueKind.String &&
+                        !(localChat && ReferenceEquals(item, messages[^1]) && item["role"]!.ToString() == "user"
+                          && item["content"] is JsonArray picture && GromiLight.ValidPicture(picture))))) continue;
                 deadline.CancelAfter(TimeSpan.FromSeconds(185));
                 // Only the model receives chat messages. OpenCode and its project tools are outside this interface.
-                using var response = await http.PostAsJsonAsync("chat/completions",
-                    new { model, messages, max_tokens = 4096, stream = false }, deadline.Token);
-                response.EnsureSuccessStatusCode();
-                var reply = await response.Content.ReadAsByteArrayAsync(deadline.Token);
+                var reply = await chat(messages, deadline.Token);
                 System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header, reply.Length);
                 await pipe.WriteAsync(header, deadline.Token);
                 await pipe.WriteAsync(reply, deadline.Token);
@@ -70,6 +86,6 @@ internal sealed class GromiBridge : IAsyncDisposable
     {
         stop.Cancel();
         try { await worker; }
-        finally { pipe.Dispose(); http.Dispose(); stop.Dispose(); }
+        finally { pipe.Dispose(); http?.Dispose(); stop.Dispose(); }
     }
 }

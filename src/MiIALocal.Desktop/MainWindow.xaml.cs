@@ -229,6 +229,12 @@ public partial class MainWindow : Window
         };
         healthTimer.Tick += async (_, _) =>
         {
+            if (lightChat is { } chat) LightStatus.Content = $"Gromi · {chat.Status} ×";
+            if (!closing && lightChat is { HasExited: true })
+            {
+                await StopLightChatAsync();
+                MessageBox.Show(this, "El chat ligero se detuvo. Podés volver a iniciarlo desde Archivo.", "Gromi");
+            }
             if (!busy && !closing && visualPane.IsActive && !visualPane.IsReady)
             { await visualPane.StopAsync(); StatusLabel.Text = "El motor visual se detuvo. Tus creaciones están guardadas; revisá Diagnóstico antes de iniciar otra vez."; RefreshControls(); }
             if (!busy && !closing && runtime.State == RuntimeState.Ready && !runtime.ProcessesHealthy)
@@ -650,7 +656,7 @@ public partial class MainWindow : Window
         StartButton.ToolTip = prerequisite ?? memoryProblem;
         GromiShare.Visibility = runtime.State == RuntimeState.Ready ? Visibility.Visible : Visibility.Collapsed;
         GromiShare.IsChecked = runtime.SharingWithGromi;
-        GromiShare.IsEnabled = available;
+        GromiShare.IsEnabled = available && runtime.State == RuntimeState.Ready && lightChat == null && lightStart == null;
         StartButton.Content = runtime.State == RuntimeState.Ready ? "Volver al chat" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
         PrepareButton.IsEnabled = available && compatible && runtime.State != RuntimeState.Ready;
@@ -709,7 +715,7 @@ public partial class MainWindow : Window
         BrowseChats.IsEnabled = available;
         StartButton.Visibility = (ChatHeading.Visibility == Visibility.Visible && !runtime.Browsing) || (visual && visualPane.IsReady)
             ? Visibility.Collapsed : Visibility.Visible;
-        StorageButton.IsEnabled = available && bothStopped;
+        StorageButton.IsEnabled = available && bothStopped && lightChat == null && lightStart == null;
         UpdateChatMemory(prerequisite, memoryProblem);
     }
     private async Task SmokeVisualModesAsync(string report)
@@ -1054,7 +1060,7 @@ public partial class MainWindow : Window
                     + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
                 return;
             }
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13581 · MTP 2 · CUDA 13.5\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13753 · MTP 2 · CUDA 13.5\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens · 1 sesión\nFlash Attention · KV Q8/Q8\n"
                 + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
@@ -1118,7 +1124,7 @@ public partial class MainWindow : Window
     }
     private void Storage_Click(object sender, RoutedEventArgs e)
     {
-        if (busy || closing || visualPane.IsActive || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)) return;
+        if (busy || closing || lightChat != null || lightStart != null || visualPane.IsActive || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)) return;
         var window = new StorageWindow(paths, settings, releaseBrowser: ReleaseBrowserForCleanupAsync) { Owner = this };
         window.ShowDialog();
         if (window.DataDeleted) RefreshAfterStorageCleanup(window.SettingsDeleted);
@@ -2048,6 +2054,7 @@ public partial class MainWindow : Window
         dictation?.Cancel(); operation?.Cancel(); healthTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel();
         try
         {
+            await StopLightChatAsync();
             if (operationFinished is { } pending) await pending.Task;
             await runtime.DisposeAsync();
             await visualPane.DisposeAsync();

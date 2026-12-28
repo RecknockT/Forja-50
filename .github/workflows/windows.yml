@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.22 · Vuelta a Basalt 0.10.0
+            0.5.23 · Chat adaptativo para Gromi y actualización de componentes
 
-            - Se recupera la base de Forja 0.5.19-dev con Qwen4, DFlash 2 y la precarga de conversaciones de esa versión.
-            - Se retiran Basalt 0.11.0 y los ajustes posteriores de verificación de cambios y precarga.
-            - Si falta Basalt 0.10.0, usá Preparar IA para completar los componentes locales.
+            - Se mantienen Qwen4, Basalt 0.10.0 y DFlash 2 como perfil principal.
+            - Desde Archivo se puede iniciar el chat ligero de Gromi con la IA principal apagada. La visión bajo demanda requiere una versión compatible de Gromi.
+            - Se actualizan llama.cpp a b13753, Pocket TTS a la publicación 4.0.2, Tokenizers a 1.0.1 y Regex a 2026.12.31.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

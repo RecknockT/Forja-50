@@ -100,6 +100,12 @@ public static class HardwareDetector
         }
         catch (System.ComponentModel.Win32Exception ex) { throw new IOException("No se encontró nvidia-smi. Instalá el controlador oficial de NVIDIA antes de preparar la IA.", ex); }
     }
+    internal static (long FreeRam, long FreeCommit) AvailableMemoryMiB()
+    {
+        var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        if (!GlobalMemoryStatusEx(ref memory)) throw new IOException("Windows no informó la memoria disponible.");
+        return ((long)(memory.AvailablePhysical >> 20), (long)(memory.AvailablePageFile >> 20));
+    }
     public static (long Used, long Free) RamSample()
     {
         var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };

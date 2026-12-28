@@ -12,6 +12,16 @@ public sealed class OwnedProcess : IAsyncDisposable
     private readonly Task stdout, stderr;
     public int Id => process.Id;
     public bool HasExited => process.HasExited;
+    internal void SetCpuLimit(uint hundredths)
+    {
+        // JobObjectCpuRateControlInformation, hard cap in hundredths of total CPU.
+        if (hundredths is 0 or > 10000) throw new ArgumentOutOfRangeException(nameof(hundredths));
+        ulong control = ((ulong)hundredths << 32) | 5;
+        if (!SetInformationJobObject(job, 15, ref control, sizeof(ulong)))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(SafeFileHandle job, int infoClass, ref ulong info, uint size);
     private OwnedProcess(Process process, SafeFileHandle job, Task stdout, Task stderr)
     { this.process = process; this.job = job; this.stdout = stdout; this.stderr = stderr; }
 

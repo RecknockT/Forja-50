@@ -388,7 +388,7 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         profile.Configure();
         if (!profile.Ready) throw new InvalidDataException("La instalación de Pocket TTS está incompleta.");
     }
-    private async Task PrepareComponentsAsync(IEnumerable<DownloadAsset> assets, IProgress<PreparationProgress>? progress, CancellationToken ct)
+    internal async Task PrepareComponentsAsync(IEnumerable<DownloadAsset> assets, IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
         foreach (var asset in assets)
         {

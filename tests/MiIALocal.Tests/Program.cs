@@ -12,6 +12,7 @@ if (args.Contains("--early-exit-fixture"))
     return 0;
 }
 if (args.Contains("--gromi")) { await GromiTests.RunAsync(); return 0; }
+if (args is ["--gromi-light", var labRoot]) { await GromiTests.LightAsync(labRoot); return 0; }
 if (args.Contains("--pc-sample"))
 {
     var hardware = await HardwareDetector.DetectAsync(default);
@@ -326,9 +327,9 @@ await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
             && ReleaseProfile.Agent.FileName == "opencode-2.6.7.zip"
             && ReleaseProfile.Agent.Sha256.Length == 64, "Se reutiliza un agente anterior");
     var preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
-    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13581")
-        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling")
-        && QwenPlannerProfile.Engine.FileName.Contains("b13581"), "Se mezclaron los motores");
+    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13753")
+        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13753")
+        && QwenPlannerProfile.Engine.FileName.Contains("b13753"), "Se mezclaron los motores");
     return Task.CompletedTask;
 });
 

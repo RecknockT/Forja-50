@@ -5,8 +5,139 @@ using MiIALocal.Core;
 
 internal static class GromiTests
 {
+    private static async Task VisionPipeAsync()
+    {
+        const string jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD8qqKKKAP/2Q==";
+        var name = $"Forja50.Test.{Guid.NewGuid():N}";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        var calls = 0;
+        await using var bridge = new GromiBridge(name, (messages, _) =>
+        {
+            calls++;
+            return Task.FromResult(Encoding.UTF8.GetBytes(messages[^1]!["content"] is System.Text.Json.Nodes.JsonArray ? "image" : "text"));
+        });
+        async Task<string> Send(string? url, string role = "user")
+        {
+            using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(ct);
+            object content = url == null ? "Hola" : new object[] {
+                new { type = "text", text = "¿Qué ves?" }, new { type = "image_url", image_url = new { url } } };
+            var request = JsonSerializer.SerializeToUtf8Bytes(new { messages = new[] { new { role, content } } });
+            await pipe.WriteAsync(BitConverter.GetBytes(request.Length), ct);
+            await pipe.WriteAsync(request, ct);
+            var header = new byte[4];
+            try { await pipe.ReadExactlyAsync(header, ct); }
+            catch (IOException) { return ""; }
+            var bytes = new byte[BitConverter.ToInt32(header)];
+            await pipe.ReadExactlyAsync(bytes, ct);
+            await pipe.WriteAsync(new byte[] { 1 }, ct);
+            return Encoding.UTF8.GetString(bytes);
+        }
+        if (await Send("https://example.invalid/photo.jpg") != "" || await Send("file:///test") != ""
+            || await Send("data:image/jpeg;base64,AA==") != "" || await Send(jpeg, "assistant") != ""
+            || await Send(jpeg) != "image" || await Send(null) != "text" || calls != 2)
+            throw new Exception("Validación de adjuntos de Gromi incorrecta");
+    }
+
+    internal static async Task LightAsync(string root)
+    {
+        var paths = new AppPaths(root);
+        var name = $"Forja50.Test.{Guid.NewGuid():N}";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var ct = timeout.Token;
+        using var http = new HttpClient();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var light = await GromiLight.StartAsync(paths, new(), http, null, ct, name);
+        using var proc = System.Diagnostics.Process.GetProcessById(light.ProcessId);
+        try { await ChatAsync(light, proc, name, timer, ct); }
+        finally { await light.DisposeAsync(); }
+        if (!proc.HasExited) throw new Exception("El servidor de Gromi quedó activo");
+        Console.WriteLine("Servidor detenido");
+    }
+
+    private static async Task ChatAsync(GromiLight light, System.Diagnostics.Process proc, string name,
+        System.Diagnostics.Stopwatch timer, CancellationToken ct)
+    {
+        Console.WriteLine($"Inicio {timer.ElapsedMilliseconds} ms, PID {proc.Id}, prioridad {proc.PriorityClass}");
+        var messages = new List<object> { new { role = "system", content = "Sos un asistente de chat de Gromi." } };
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var cpu = proc.TotalProcessorTime;
+        foreach (var prompt in new[] { "Estoy jugando con amigos. Nuestro equipo se llama Luna Azul. ¿Cómo los saludo con humor?",
+            "¿Cómo se llama mi equipo? Respondé solo con el nombre.",
+            "Me frustré al perder varias partidas. ¿Qué me recomendarías? Dame dos consejos cortos." })
+        {
+            messages.Add(new { role = "user", content = prompt });
+            using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(ct);
+            var body = JsonSerializer.SerializeToUtf8Bytes(new { messages });
+            timer.Restart();
+            await pipe.WriteAsync(BitConverter.GetBytes(body.Length), ct);
+            await pipe.WriteAsync(body, ct);
+            var header = new byte[4];
+            await pipe.ReadExactlyAsync(header, ct);
+            var reply = new byte[BitConverter.ToInt32(header)];
+            await pipe.ReadExactlyAsync(reply, ct);
+            await pipe.WriteAsync(new byte[] { 1 }, ct);
+            using var doc = JsonDocument.Parse(reply);
+            var answer = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+            if (string.IsNullOrWhiteSpace(answer) || answer.Contains("<think>")) throw new Exception("Respuesta de chat inválida");
+            if (prompt.StartsWith("¿Cómo se llama") && !answer.Contains("Luna Azul", StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Se perdió el nombre del equipo");
+            messages.Add(new { role = "assistant", content = answer });
+            proc.Refresh();
+            Console.WriteLine($"{timer.ElapsedMilliseconds} ms, pico {proc.PeakWorkingSet64 / 1048576} MiB, {doc.RootElement.GetProperty("usage")}, {answer}");
+        }
+        Console.WriteLine($"CPU media en la prueba {(proc.TotalProcessorTime - cpu).TotalSeconds / elapsed.Elapsed.TotalSeconds:F2} núcleos lógicos");
+    }
+
     internal static async Task RunAsync()
     {
+        if (!GromiLight.UseGpu(0, 7168, 6144) || GromiLight.UseGpu(1, 16384, 16384)
+            || GromiLight.UseGpu(0, 7167, 6144) || GromiLight.UseGpu(0, 7168, 6143))
+            throw new Exception("La GPU debe tener margen y estar fuera del juego");
+        await VisionPipeAsync();
+        var budget = new FrameBudget();
+        budget.Sample(150, true);
+        if (budget.Limit != 180 || budget.Reference != 0) throw new Exception("Faltan FPS en reposo");
+        budget.Sample(60, false);
+        budget.Sample(60, false);
+        if (budget.Reference != 0) throw new Exception("Se usaron cuadros residuales para calibrar");
+        budget.Sample(120, false);
+        budget.Sample(120, false);
+        if (budget.Reference != 120 || budget.Limit != 210) throw new Exception("Cuota inicial incorrecta");
+        for (int i = 0; i < 3; i++) budget.Sample(120, true);
+        if (budget.Limit != 210) throw new Exception("La cuota subió antes de confirmar estabilidad");
+        budget.Sample(114, true);
+        if (budget.Limit != 135) throw new Exception("No se reaccionó de inmediato al perder el 5 %");
+        budget.Reset();
+        for (int i = 0; i < 5; i++) budget.Sample(120, false);
+        for (int i = 0; i < 16; i++) budget.Sample(120, true);
+        if (budget.Limit != 350 || budget.Reference != 120) throw new Exception("La recuperación no respetó el límite");
+        budget.Sample(116, true);
+        if (budget.Limit != 350) throw new Exception("Un cuadro aislado alteró la cuota");
+        budget.Sample(116, true);
+        if (budget.Limit >= 350) throw new Exception("Faltó el ajuste preventivo");
+        for (int i = 0; i < 6; i++) budget.Sample(90, true);
+        if (budget.Limit != 135 || budget.Reference != 120) throw new Exception("La carga alteró la referencia");
+        budget.Sample(double.NaN, false);
+        if (budget.Reference != 0 || budget.Limit != 180 || FrameBudget.ForProcessors(350, 32) != 175)
+            throw new Exception("La falta de medición debe restablecer la cuota conservadora");
+        if (GromiLight.MemoryProblem(6144, 3072) != null ||
+            GromiLight.MemoryProblem(6143, 4096) == null || GromiLight.MemoryProblem(8192, 3071) == null)
+            throw new Exception("No se respetaron las reservas de memoria del juego");
+        var turns = new System.Text.Json.Nodes.JsonArray();
+        foreach (var text in new[] { new string('a', 8000), "último turno" })
+            turns.Add(new System.Text.Json.Nodes.JsonObject { ["role"] = "user", ["content"] = text });
+        GromiLight.PrepareMessages(turns);
+        if (turns.Count != 2 || turns[0]!["role"]!.ToString() != "system" || turns[1]!["content"]!.ToString() != "último turno")
+            throw new Exception("Se perdió el turno reciente de Gromi");
+        turns[0]!["content"] = "equipo azul";
+        turns[1]!["content"] = string.Concat(Enumerable.Repeat("🎮", 5000)) + " fin";
+        GromiLight.PrepareMessages(turns);
+        if (!turns[0]!["content"]!.ToString().Contains("equipo azul") ||
+            !turns[1]!["content"]!.ToString().EndsWith(" fin") || turns[1]!["content"]!.ToString().Contains('\uFFFD'))
+            throw new Exception("La ventana de Gromi perdió instrucciones o cortó un carácter");
         var name = $"Forja50.Test.{Guid.NewGuid():N}";
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var ct = timeout.Token;

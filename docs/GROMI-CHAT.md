@@ -1,0 +1,67 @@
+# Chat adaptativo de Gromi
+
+En Forja, elegí **Archivo → Iniciar chat adaptativo de Gromi** y en Gromi seleccioná **Forja 50**. Dejá la IA principal apagada al jugar. Si ya compartís el modelo principal con Gromi, desactivá esa opción primero. El indicador de la ventana permite cancelar el inicio o detener el servicio. Se inicia a pedido en cada sesión y se detiene al cerrar Forja.
+
+Forja descarga los componentes según los necesita, hasta unos 4,31 GB en total. Los archivos verificados se reutilizan. Si hay componentes pendientes, al iniciar se pide autorización para las descargas, incluidas las del próximo cambio automático.
+
+## Visión bajo demanda
+
+Con las dos aplicaciones actualizadas, elegí **Archivo → Iniciar chat de Gromi con visión** en Forja y **Forja 50** en Gromi. Si ya está activo el chat de texto, detenelo primero. La primera preparación agrega 1,93 GB de descarga de [Qwen3-VL 2B y su proyector](https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/tree/8dcb98e52a1d1d02dce9249e5ab15bae8121c666). Los archivos quedan en disco. El proceso visual se inicia para cada imagen y termina al responder o cancelar. El modelo de texto permanece cargado.
+
+| Dónde | Cómo se usa |
+|---|---|
+| Canal | Adjuntá la imagen al mensaje que menciona al agente o responde a uno de sus mensajes. Incluí la pregunta en el mismo mensaje. |
+| Mensaje privado | Un remitente permitido puede enviar una imagen cifrada al agente. Se solicita una descripción. Se excluyen archivos e imágenes de una sola vista. |
+
+El proveedor de escritorio para Windows usa la vista previa disponible y envía un JPEG de hasta 640 píxeles por lado al canal local. En una animación se toma una imagen estática. El texto pequeño puede perder legibilidad. No se revisan imágenes de mensajes anteriores, direcciones externas escritas en el chat ni la pantalla del juego. Los mensajes siguientes solo conservan el contexto textual. La opción de compartir el modelo principal es independiente.
+
+La inferencia visual usa CPU, hasta 160 tokens de salida y la cuota del juego cuando está activo. Requiere al menos 6.144 MiB de RAM libre y 3.072 MiB de margen de compromiso adicionales al uso actual. El chat espera a que termine la solicitud en curso. Las mediciones de FPS del perfil de texto no se aplican a la visión.
+
+## Alcance
+
+- **1,7B · FPS** usa Qwen3 1,7B Q4_K_M con un hilo en CPU y ajusta la cuota del motor según las presentaciones del juego medidas localmente por PresentMon. **1,7B · Juego** aplica una cuota conservadora cuando falta la referencia o se pierde el foco. Se detecta Call of Duty por su proceso y otros juegos si Windows indica pantalla completa exclusiva Direct3D. Otros juegos en ventana o sin bordes pueden pasar inadvertidos. El objetivo del 5 % depende de la escena.
+- **4B · GPU** usa Qwen3 4B Instruct 2507 Q4_K_M fuera del juego si la placa seleccionada es la primera y hay al menos 7.168 MiB libres de VRAM y 6.144 MiB de margen de compromiso. **4B · CPU** usa dos hilos si falta ese margen o falla la preparación de GPU. El cambio espera a que termine la respuesta en curso y, para volver a 4B, requiere 15 comprobaciones consecutivas sin juego. La primera descarga puede demorar el cambio.
+- El chat admite una solicitud a la vez y no accede a herramientas ni al juego. Durante el juego limita cada respuesta a 256 tokens y fuera del juego a 512. El motor usa un contexto de 8.192 tokens. El puente limita la entrada a 7.200 bytes UTF-8, con margen por turno y hasta 2.048 bytes de instrucciones de Gromi. Prioriza los mensajes recientes. Un mensaje muy largo puede perder su inicio.
+- Usa el mismo canal local de Windows que la opción de compartir el modelo. Otras aplicaciones del mismo usuario pueden consultar ese canal mientras está habilitado.
+- Para iniciar se requieren 6.144 MiB de RAM física libre y 3.072 MiB de margen de compromiso. Son márgenes preventivos. El juego puede aumentar su consumo después del inicio.
+
+Consultá la [comparación del perfil adaptativo](GROMI-ADAPTATIVO.md) y las [pruebas de cuotas fijas](GROMI-RENDIMIENTO.md).
+
+## Prueba histórica con 4B fijo y el juego abierto
+
+Equipo con RTX 5080 y 32 GB. Se usó el puente de Forja con un nombre de canal aislado y un cliente de prueba que envía el formato de Gromi. Tres turnos en español cubrieron un saludo, recuerdo del nombre del equipo y consejos tras perder partidas. La prueba confirmó el cierre del servidor. Quedan pendientes una sesión desde la interfaz de Gromi y la comparación de FPS y tiempos de cuadro en una partida repetible.
+
+| Medición | Resultado |
+|---|---:|
+| Muestras con el motor activo | 21 |
+| Pico de memoria residente del servidor | 3.633 MiB |
+| Máximo de memoria privada del servidor | 1.325 MiB |
+| Mínimo de RAM libre en Windows | 7.073 MiB |
+| Mínimo de margen de compromiso | 2.870 MiB |
+| VRAM libre del equipo | 3.771–3.942 MiB |
+| CPU media del proceso durante los turnos | 1,87 núcleos lógicos |
+| Tiempo por turno, 126, 5 y 38 tokens generados | 11,11 s · 0,79 s · 3,86 s |
+
+La memoria privada y la residente se superponen. El motor no apareció en el listado de cómputo de NVIDIA. El tiempo de cada turno incluye lectura y generación, con el modelo cargado. Son resultados de una sesión, sensibles a la carga del juego y la longitud de la salida.
+
+En un ensayo previo, Qwen3 1.7B con el ajuste de memoria alcanzó 2.046 MiB residentes, pero repitió frases y añadió texto al pedirle solo el nombre del equipo. Se eligió 4B por la calidad del diálogo observada en estas pruebas breves.
+
+## FPS en Call of Duty con el cliente de Gromi
+
+Una segunda prueba usó el módulo original `client/src/agents/provider.rs` de Gromi, con `Chat::new` y `Preset::Forja`, las bibliotecas del agente y el canal local normal de Forja. Un ejecutable de prueba invocó ese código en segundo plano. La interfaz de Gromi instalada queda pendiente de validación. No hubo envío a contactos. El chat solicitó tres veces un relato de 300 palabras para sostener la generación durante toda la captura.
+
+PresentMon 2.6.1 registró el proceso del juego en nueve intervalos de 12 s. El juego mantuvo el foco en todos los muestreos. El orden fue apagada, reposo y respuesta en las rondas 1 y 3, e inverso en la segunda. Se excluyó la carga del modelo. La escena de la partida varió entre intervalos.
+
+| Estado | FPS 1 | FPS 2 | FPS 3 | FPS conjuntos | 1 % bajo | P99 por cuadro | Cuadros |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Motor apagado | 135,6 | 121,9 | 128,6 | 128,7 | 77,3 | 10,68 ms | 4.627 |
+| Cargado en reposo | 133,7 | 130,9 | 128,4 | 131,0 | 83,7 | 10,32 ms | 4.709 |
+| Generando en CPU | 99,1 | 98,7 | 102,4 | 100,1 | 55,8 | 15,35 ms | 3.598 |
+
+Se usó la cadena de presentación principal. FPS conjuntos = 1.000 dividido por la media de `MsBetweenPresents` de los tres intervalos. El 1 % bajo usa la media del 1 % de intervalos más largos en esa misma fórmula. Se miden presentaciones del juego. El muestreo de foco y memoria se hizo cada 250 ms aproximadamente.
+
+La diferencia en reposo entra en la variación observada entre escenas. Durante las respuestas se registró una caída del 22,2 % en FPS y del 27,8 % en el 1 % bajo frente al motor apagado. En los tres intervalos de generación quedaron al menos 8.275 MiB de RAM física disponibles. El tiempo ocupado de CPU por cuadro subió en las tres rondas y la GPU no mostró un aumento consistente de trabajo por cuadro. Estos datos son compatibles con competencia por CPU o ancho de banda de memoria, sin aislar la causa. Las respuestas cortas pueden acortar la duración del impacto.
+
+## Repetición
+
+Con el SDK de desarrollo del proyecto y los archivos ya descargados en una carpeta de datos aislada, ejecutar `dotnet run --project tests/MiIALocal.Tests -c Release -- --gromi-light RUTA_DE_PRUEBA`. La prueba puede descargar componentes faltantes. Usar una carpeta exclusiva, con el ZIP del motor en `downloads` y el GGUF en `models`. Medir por separado recursos globales y del proceso. La opción `--gromi` ejecuta las pruebas del protocolo y de límites sin descargar modelos.
