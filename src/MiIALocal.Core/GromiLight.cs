@@ -61,7 +61,7 @@ public sealed partial class GromiLight : IAsyncDisposable
         game == 0 && freeVram >= 7168 && freeCommit >= 6144;
 
     public static bool NeedsDownload(AppPaths paths, AppSettings settings) =>
-        (settings.GromiAllowGpu ? new[] { Engine, InklingProfile.Engine, InklingProfile.Cuda }
+        (settings.GromiAllowGpu || settings.GromiGameVisionGpu && settings.GromiVisionEnabled ? new[] { Engine, InklingProfile.Engine, InklingProfile.Cuda }
             : new[] { Engine })
             .Any(a => !File.Exists(Path.Combine(paths.Downloads, a.FileName))) ||
         new[] { Model, Small }.Any(a => !File.Exists(Path.Combine(paths.ModelDirectoryPath(settings), a.FileName)));
@@ -73,7 +73,8 @@ public sealed partial class GromiLight : IAsyncDisposable
     internal static async Task<GromiLight> StartAsync(AppPaths paths, AppSettings settings, HttpClient http,
         IProgress<PreparationProgress>? progress, CancellationToken ct, string pipeName, bool vision = false)
     {
-        var light = new GromiLight(paths, paths.ModelDirectoryPath(settings), http) { allowGpu = settings.GromiAllowGpu };
+        var light = new GromiLight(paths, paths.ModelDirectoryPath(settings), http)
+            { allowGpu = settings.GromiAllowGpu, gameVisionGpu = settings.GromiGameVisionGpu };
         try
         {
             if (vision) await light.PrepareVisionAsync(progress, ct);
@@ -139,15 +140,15 @@ public sealed partial class GromiLight : IAsyncDisposable
         var port = RuntimeSupervisor.FreePort();
         var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var threads = game == 0 ? "2" : "1";
-        string[] extra = projector == null ? [] : ["--mmproj", projector, "--no-mmproj-offload",
+        string[] extra = projector == null ? [] : ["--mmproj", projector, .. gpu ? Array.Empty<string>() : new[] { "--no-mmproj-offload" },
             "--no-warmup", "--image-max-tokens", detailed ? "1344" : "384"];
         server = OwnedProcess.Start(exe,
             ["--model", file, "--alias", Alias, "--host", "127.0.0.1", "--port", port.ToString(),
              "--api-key", key, "--no-ui", "--ctx-size", "8192", "--parallel", "1",
-             "--no-repack", "--batch-size", "256", "--ubatch-size", "128", "--cache-ram", "0",
+             "--no-repack", "--batch-size", "256", "--ubatch-size", gpu && game != 0 ? "32" : "128", "--cache-ram", "0",
              "--temp", "0.7", "--top-p", "0.8", "--top-k", "20",
              "--threads", threads, "--threads-batch", threads, "--poll", "0", "--poll-batch", "0",
-             "--n-gpu-layers", gpu ? "99" : "0", "--reasoning", "off", .. extra],
+             "--n-gpu-layers", !gpu ? "0" : partialVision ? "8" : "99", "--reasoning", "off", .. extra],
             Path.GetDirectoryName(exe)!, Path.Combine(paths.Logs, projector == null ? "gromi-light" : "gromi-vision"),
             gpu ? new Dictionary<string,string> { ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") } : null);
         using var process = Process.GetProcessById(server.Id);
@@ -200,8 +201,12 @@ public sealed partial class GromiLight : IAsyncDisposable
                 if (server!.HasExited) throw new IOException("El motor de Gromi se detuvo.");
                 var id = GromiGame.Game();
                 inactive = id == 0 ? inactive + 1 : 0;
-                if (id == game || (id == 0 && inactive < 15) || !gate.Wait(0)) continue;
-                try { await LoadAsync(id, null, stop.Token); }
+                if (!gate.Wait(0)) continue;
+                try
+                {
+                    if (id != game && (id != 0 || inactive >= 15)) await LoadAsync(id, null, stop.Token);
+                    else if (cachedVision != null && await ShouldReleaseVisionAsync(stop.Token)) await ReleaseVisionAsync();
+                }
                 finally { gate.Release(); }
             }
         }
@@ -211,6 +216,7 @@ public sealed partial class GromiLight : IAsyncDisposable
 
     private async Task UnloadAsync()
     {
+        await ReleaseVisionAsync();
         client?.Dispose();
         client = null;
         var previous = server;

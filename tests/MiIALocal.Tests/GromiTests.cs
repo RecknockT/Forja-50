@@ -126,6 +126,10 @@ internal static class GromiTests
             || GromiLight.UseGpu(0, 7167, 6144) || GromiLight.UseGpu(0, 7168, 6143))
             throw new Exception("La GPU debe tener margen y estar fuera del juego");
         await VisionPipeAsync();
+        if (!GromiLight.VisionFits(true, 3328, 4608) || GromiLight.VisionFits(true, 3327, 6000) ||
+            GromiLight.VisionFits(true, 5000, 4607) || !GromiLight.VisionFits(false, 4608, 5120) ||
+            GromiLight.VisionFits(false, 4607, 8000) || GromiLight.VisionFits(false, 7000, 5119))
+            throw new Exception("Reserva de memoria incorrecta para la visión de Gromi");
         if (GromiGame.CpuLimit(0) != 0 || GromiGame.CpuLimit(1) != 180 || GromiGame.CpuLimit(5555) != 180)
             throw new Exception("La cuota fija del 1,8 % debe aplicarse solo al detectar un juego.");
         if (GromiLight.MemoryProblem(6144, 3072) != null ||

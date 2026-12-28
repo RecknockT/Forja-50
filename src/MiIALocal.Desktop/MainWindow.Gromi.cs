@@ -20,16 +20,20 @@ public partial class MainWindow
         if (!GromiMenu.IsOpen || !GromiAction.IsEnabled || GromiShare.IsEnabled || GromiMenu.PlacementTarget != GromiButton)
             throw new InvalidDataException("El chat adaptativo debe estar disponible sin iniciar la IA principal.");
         var gpu = settings.GromiAllowGpu;
+        var gameGpu = settings.GromiGameVisionGpu;
         var vision = settings.GromiVisionEnabled;
         GromiGpu.IsChecked = !gpu;
+        GromiGameGpu.IsChecked = !gameGpu;
         GromiVision.IsChecked = !vision;
         GromiOption_Click(this, new());
         var saved = paths.LoadSettings();
         GromiGpu.IsChecked = gpu;
+        GromiGameGpu.IsChecked = gameGpu;
         GromiVision.IsChecked = vision;
         GromiOption_Click(this, new());
         CloseGromiMenu(this, new());
-        if (GromiMenu.IsOpen || saved.GromiAllowGpu == gpu || saved.GromiVisionEnabled == vision)
+        if (GromiMenu.IsOpen || saved.GromiAllowGpu == gpu || saved.GromiVisionEnabled == vision ||
+            saved.GromiGameVisionGpu == gameGpu)
             throw new InvalidDataException("No se conservaron las preferencias de Gromi.");
     }
 
@@ -63,6 +67,8 @@ public partial class MainWindow
             lightStart != null ? lightProgress : lightChat?.Status ?? "Desconectado";
         GromiGpu.IsChecked = settings.GromiAllowGpu;
         GromiVision.IsChecked = settings.GromiVisionEnabled;
+        GromiGameGpu.IsChecked = settings.GromiGameVisionGpu;
+        GromiGameGpu.IsEnabled = settings.GromiVisionEnabled && !light && !changingGromi && !closing;
         GromiGpu.IsEnabled = GromiVision.IsEnabled = !light && !changingGromi && !closing;
         GromiAction.Content = lightStart != null ? "Cancelar inicio" : light ? "Detener chat adaptativo" : "Iniciar chat adaptativo";
         GromiAction.IsEnabled = !sharing && (available || light && !changingGromi && !closing);
@@ -76,13 +82,15 @@ public partial class MainWindow
 
     private void GromiOption_Click(object sender, RoutedEventArgs e)
     {
-        var previous = (settings.GromiAllowGpu, settings.GromiVisionEnabled);
+        var previous = (settings.GromiAllowGpu, settings.GromiVisionEnabled, settings.GromiGameVisionGpu);
         settings.GromiAllowGpu = GromiGpu.IsChecked == true;
         settings.GromiVisionEnabled = GromiVision.IsChecked == true;
+        settings.GromiGameVisionGpu = GromiGameGpu.IsChecked == true;
+        GromiGameGpu.IsEnabled = settings.GromiVisionEnabled;
         try { paths.SaveSettings(settings); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            (settings.GromiAllowGpu, settings.GromiVisionEnabled) = previous;
+            (settings.GromiAllowGpu, settings.GromiVisionEnabled, settings.GromiGameVisionGpu) = previous;
             RefreshGromi();
             MessageBox.Show(this, "No se pudieron guardar las preferencias de Gromi.", "Gromi");
         }

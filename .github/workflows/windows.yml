@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.26 · Lectura de marcadores en Gromi
+            0.5.27 · Aceleración de imágenes en Gromi
 
-            - Forja distingue bajas de eliminaciones y contrasta el daño y las bajas individuales con los totales visibles.
-            - Si las cifras no coinciden, vuelve a leer la imagen una vez. Si persiste la duda, lo indica sin pedir otra captura.
-            - El análisis detallado puede tardar más. Para recibir imágenes de mayor resolución hace falta un cliente Gromi compatible y, en canales, también actualizar el servidor.
+            - Fuera del juego, Qwen3-VL aprovecha la GPU si está habilitada y hay memoria suficiente. El modelo se reutiliza hasta dos minutos después de la última lectura.
+            - Para usar la GPU al jugar, detené el chat adaptativo y activá «Leer imágenes con Qwen3-VL» y «Permitir GPU para imágenes al jugar» en el menú Gromi. Puede afectar los FPS.
+            - Durante el juego, Forja ajusta el uso de la GPU según la memoria libre y conserva el modelo visual hasta 30 segundos. Si falta margen, intenta usar la CPU.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

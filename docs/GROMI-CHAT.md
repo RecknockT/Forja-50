@@ -2,15 +2,16 @@
 
 En la barra superior, abrí **Gromi ▾** junto a **Ayuda** y elegí **Iniciar chat adaptativo**. En Gromi seleccioná **Forja 50**. Dejá la IA principal apagada al jugar. El menú muestra el estado y permite cancelar el inicio o detener el chat. Se inicia a pedido en cada sesión y se detiene al cerrar Forja.
 
-- **Permitir GPU fuera del juego** está activado de forma predeterminada. Desmarcalo para usar solo la CPU. Durante el juego el chat adaptativo siempre usa la CPU.
-- **Leer imágenes con Qwen3-VL** está desactivado al principio. Las dos preferencias se guardan. Detené el chat adaptativo antes de cambiarlas.
+- **Permitir GPU fuera del juego** está activado de forma predeterminada para texto y visión.
+- **Leer imágenes con Qwen3-VL** está desactivado al principio. Detené el chat adaptativo antes de cambiar estas preferencias.
+- **Permitir GPU para imágenes al jugar** se activa por separado. El texto sigue en CPU. Si notás tirones, desmarcá esta opción.
 - **Compartir IA principal** requiere que el modelo principal esté activo. Para volver al modo adaptativo, elegí **Dejar de compartir**.
 
 Forja descarga los componentes según los necesita, hasta unos 4,31 GB en total. Los archivos verificados se reutilizan. Si hay componentes pendientes, al iniciar se pide autorización para las descargas, incluidas las del próximo cambio automático.
 
 ## Visión bajo demanda
 
-Con ambas aplicaciones actualizadas, abrí **Gromi ▾**, activá **Leer imágenes con Qwen3-VL** y elegí **Iniciar chat adaptativo**. La primera preparación agrega 1,93 GB de descarga de [Qwen3-VL 2B y su proyector](https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/tree/8dcb98e52a1d1d02dce9249e5ab15bae8121c666). Los archivos quedan en disco. El proceso visual se inicia para cada imagen y termina al responder o cancelar. El modelo de texto permanece cargado.
+Con ambas aplicaciones actualizadas, abrí **Gromi ▾**, activá **Leer imágenes con Qwen3-VL** y elegí **Iniciar chat adaptativo**. La primera preparación agrega 1,93 GB de descarga de [Qwen3-VL 2B y su proyector](https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/tree/8dcb98e52a1d1d02dce9249e5ab15bae8121c666). Los archivos quedan en disco. El modelo de texto permanece cargado.
 
 | Dónde | Cómo se usa |
 |---|---|
@@ -25,7 +26,30 @@ Forja exige nombres distintos y contrasta la suma de bajas y daño con la fila d
 
 No se revisan imágenes de mensajes anteriores, direcciones externas escritas en el chat ni la pantalla del juego. Los mensajes siguientes solo conservan el contexto textual. La opción de compartir el modelo principal es independiente.
 
-La inferencia visual usa CPU, hasta 160 tokens de salida y la cuota del juego cuando está activo. Requiere al menos 6.144 MiB de RAM libre y 3.072 MiB de margen de compromiso adicionales al uso actual. El chat espera a que termine la solicitud en curso. Las mediciones de FPS del perfil de texto no se aplican a la visión.
+Para iniciar la visión se requieren 6.144 MiB de RAM libre y 3.072 MiB de margen de compromiso. Fuera del juego se intenta usar CUDA desde 4.608 MiB de VRAM libre y 5.120 MiB de margen de compromiso. Al jugar, con permiso y 4.608 MiB de margen de compromiso, se usan ocho capas en GPU desde 3.328 MiB de VRAM libre y el modelo completo desde 5.120 MiB. Si falta margen para CUDA o falla el motor acelerado se intenta usar CPU. Se mantiene la cuota de CPU durante el juego y se admiten hasta 512 tokens de salida para marcadores y 160 para otras imágenes.
+
+El motor visual en GPU se reutiliza hasta 120 segundos sin uso fuera del juego y 30 segundos al jugar. Se descarga al cambiar de perfil o nivel de detalle, cancelar, detener el chat o detectar poca memoria entre solicitudes. En CPU se descarga al responder.
+
+### Prueba de lectura de marcador en RTX 5080 con 32 GB
+
+Se usó una captura de 2362 × 560 con cuatro jugadores, con las conversiones de canal y privado en un entorno local. Todas las lecturas completas coincidieron con la imagen, incluidas las 26 bajas y los 16.179 puntos de daño. El ensayo mide desde la solicitud local hasta la respuesta, sin transporte de red. La RAM es el pico residente combinado de ambos motores. La VRAM es la variación observada del adaptador y puede incluir cambios de otras aplicaciones.
+
+| Perfil | Primera lectura | Reutilización | RAM MiB | VRAM adicional MiB |
+|---|---:|---:|---:|---:|
+| Sin juego, texto GPU y visión CPU | 42,59 s | — | 5.986 | 4.088 |
+| Sin juego, ambos en GPU | 4,98 s | 0,85–0,86 s | 4.624 | 7.210 |
+| Warzone, ocho capas en GPU | 84,76 s | — | 4.415 | 1.777 |
+| Warzone, visión completa en GPU | 19,59–27,86 s | 7,73 s | 3.770 | 3.445 |
+
+En la galería de tiro se mantuvo el texto de Forja abierto y se aisló la visión para evitar cargar dos veces el chat. PresentMon midió el proceso del juego durante la prueba. Los tres intervalos en reposo sumaron 94 s. Se combinaron los intervalos completos por perfil, incluyendo carga y generación. El 1 % bajo se calcula a partir de la media del 1 % de intervalos más largos.
+
+| Perfil | FPS medios | 1 % bajo |
+|---|---:|---:|
+| Texto en reposo | 120,81 | 87,74 |
+| Ocho capas | 116,52 | 67,38 |
+| Visión completa en GPU | 119,41 | 81,79 |
+
+La pérdida media fue del 3,6 % y 1,2 % respectivamente. El 1 % bajo cayó un 23,2 % y un 6,8 %. Son muestras de una sola escena con memoria disponible variable. El límite del 5 % no está garantizado en otras partidas ni en los cuadros más lentos. La prueba anterior de CPU con cuota de juego simulada agotó el plazo de 184 s. No se obtuvo una lectura completa de referencia con CPU en la galería.
 
 ## Alcance
 

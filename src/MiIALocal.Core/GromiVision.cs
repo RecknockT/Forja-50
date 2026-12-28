@@ -16,6 +16,83 @@ public sealed partial class GromiLight
         "gromi-qwen3-vl-2b-mmproj-f16.gguf", 819395232);
     private bool visionReady;
     private volatile bool viewing;
+    private bool gameVisionGpu, cachedDetail, partialVision;
+    private GromiLight? cachedVision;
+    private long lastVision, nextVisionCheck, retryGpuAfter;
+
+    internal static bool VisionFits(bool playing, long freeVram, long freeCommit) =>
+        freeVram >= (playing ? 3328 : 4608) && freeCommit >= (playing ? 4608 : 5120);
+
+    private async Task ReleaseVisionAsync()
+    {
+        var previous = cachedVision;
+        cachedVision = null;
+        if (previous != null) await previous.DisposeAsync();
+    }
+
+    private async Task<bool> ShouldReleaseVisionAsync(CancellationToken ct)
+    {
+        var visual = cachedVision!;
+        var now = Environment.TickCount64;
+        if (visual.server!.HasExited || now - lastVision >= (visual.game == 0 ? 120000 : 30000)) return true;
+        var (ram, commit) = HardwareDetector.AvailableMemoryMiB();
+        // The launch reserve includes the model already allocated by a warm worker.
+        if (ram < 4096 || commit < 1536) return true;
+        if (!visual.gpu || now < nextVisionCheck) return false;
+        nextVisionCheck = now + 5000;
+        try { return (await HardwareDetector.ReadMemoryAsync(0, ct)).FreeMiB < 1536; }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or InvalidDataException or OperationCanceledException)
+        { return true; }
+    }
+
+    private async Task<GromiLight> GetVisionAsync(bool detailed, CancellationToken ct)
+    {
+        var id = game != 0 ? game : GromiGame.Game();
+        if (cachedVision != null)
+        {
+            nextVisionCheck = 0;
+            if (cachedDetail == detailed && cachedVision.game == id && !await ShouldReleaseVisionAsync(ct))
+                return cachedVision;
+            await ReleaseVisionAsync();
+        }
+        CheckMemory();
+        if ((id == 0 ? allowGpu : gameVisionGpu) && Environment.TickCount64 >= retryGpuAfter)
+        {
+            try
+            {
+                var card = (await HardwareDetector.DetectAsync(ct)).SelectedGpu;
+                if (card?.Index == 0 && VisionFits(id != 0, card.FreeMiB, HardwareDetector.AvailableMemoryMiB().FreeCommit))
+                {
+                    var provisioner = new Provisioner(paths, new VerifiedDownloader(downloads, new DownloadOptions(Connections: 2)));
+                    await provisioner.PrepareComponentsAsync([InklingProfile.Engine, InklingProfile.Cuda], null, ct);
+                    var free = (await HardwareDetector.ReadMemoryAsync(0, ct)).FreeMiB;
+                    if ((id != 0 || GromiGame.Game() == 0) && VisionFits(id != 0, free, HardwareDetector.AvailableMemoryMiB().FreeCommit))
+                        return await LaunchVisionAsync(id, detailed, true, ct, id != 0 && free < 5120);
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && RecoverableVisionError(ex))
+            { retryGpuAfter = Environment.TickCount64 + 60000; }
+        }
+        return await LaunchVisionAsync(id != 0 ? id : GromiGame.Game(), detailed, false, ct);
+    }
+
+    private static bool RecoverableVisionError(Exception ex) => ex is IOException or InvalidDataException
+        or HttpRequestException or TimeoutException or OperationCanceledException or InvalidOperationException
+        or System.ComponentModel.Win32Exception;
+
+    private async Task<GromiLight> LaunchVisionAsync(int id, bool detailed, bool cuda, CancellationToken ct, bool partial = false)
+    {
+        CheckMemory();
+        var visual = new GromiLight(paths, directory, downloads) { game = id, gpu = cuda, partialVision = partial };
+        try
+        {
+            await visual.LaunchAsync(cuda ? paths.InklingEngineExe : Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe"),
+                Path.Combine(directory, Vision.FileName), ct, Path.Combine(directory, Projector.FileName), detailed);
+            cachedDetail = detailed;
+            return cachedVision = visual;
+        }
+        catch { await visual.DisposeAsync(); throw; }
+    }
 
     private async Task PrepareVisionAsync(IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
@@ -74,7 +151,6 @@ public sealed partial class GromiLight
         viewing = true;
         try
         {
-            CheckMemory();
             messages[^1]!["content"] = parts[0]!["text"]!.GetValue<string>();
             PrepareMessages(messages, game != 0);
             messages[0]!["content"] = messages[0]!["content"]!.ToString() +
@@ -85,31 +161,45 @@ public sealed partial class GromiLight
                 ? "\nLeé el marcador fila por fila. Devolvé una tabla con el nombre exacto de cada jugador y las columnas pedidas. Bajas = KILLS, no ELIMINATIONS. Daño = DAMAGE. Si un dato es ilegible escribí ?. No inventes nombres ni cifras."
                 : "");
             messages[^1]!["content"] = parts;
-            var exe = Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe");
-            await using var visual = new GromiLight(paths, directory, downloads) { game = game != 0 ? game : GromiGame.Game() };
-            await visual.LaunchAsync(exe, Path.Combine(directory, Vision.FileName), ct,
-                Path.Combine(directory, Projector.FileName), detailed: stats);
-            for (int attempt = 0; attempt < 2; attempt++)
+            var serverForImage = await GetVisionAsync(stats, ct);
+            try { return await InterpretAsync(serverForImage, messages, parts, question, stats, ct); }
+            catch (Exception ex) when (serverForImage.gpu && !ct.IsCancellationRequested && RecoverableVisionError(ex))
             {
-                if (attempt == 1)
-                    parts[0]!["text"] = question + "\nTranscribí el marcador completo como tabla Markdown. Copiá los encabezados originales, cada nombre exacto y todas las cifras de su fila. Incluí SQUAD TOTALS tal como aparece, sin calcularlo. KILLS y ELIMINATIONS son columnas distintas. Si algo es ilegible escribí ?. Solo la tabla.";
-                using var response = await visual.client!.PostAsJsonAsync("v1/chat/completions",
-                    new { model = Alias, messages, max_tokens = stats ? 512 : 160, temperature = stats ? 0.0 : 0.7, stream = false }, ct);
-                response.EnsureSuccessStatusCode();
-                var body = await response.Content.ReadAsByteArrayAsync(ct);
-                if (!stats) return body;
-                using var result = JsonDocument.Parse(body);
-                var choice = result.RootElement.GetProperty("choices")[0];
-                if (choice.GetProperty("finish_reason").GetString() == "stop" &&
-                    Scoreboard.Summary(choice.GetProperty("message").GetProperty("content").GetString()) is string summary)
-                    return Notice(summary);
+                await ReleaseVisionAsync();
+                retryGpuAfter = Environment.TickCount64 + 60000;
+                var fallback = await GetVisionAsync(stats, ct);
+                return await InterpretAsync(fallback, messages, parts, question, stats, ct);
             }
-            return Notice("No pude verificar los jugadores y los totales del marcador.");
         }
         catch (InsufficientMemoryException) { return Notice("Falta memoria libre para analizar la imagen. El chat de texto sigue disponible."); }
-        catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or HttpRequestException or TimeoutException
-            or OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (!ct.IsCancellationRequested && RecoverableVisionError(ex))
         { return Notice("No pude completar el análisis de la imagen."); }
-        finally { viewing = false; }
+        finally
+        {
+            lastVision = Environment.TickCount64;
+            if (ct.IsCancellationRequested || cachedVision is { gpu: false }) await ReleaseVisionAsync();
+            viewing = false;
+        }
+    }
+
+    private static async Task<byte[]> InterpretAsync(GromiLight visual, JsonArray messages, JsonArray parts,
+        string question, bool stats, CancellationToken ct)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (attempt == 1)
+                parts[0]!["text"] = question + "\nTranscribí el marcador completo como tabla Markdown. Copiá los encabezados originales, cada nombre exacto y todas las cifras de su fila. Incluí SQUAD TOTALS tal como aparece, sin calcularlo. KILLS y ELIMINATIONS son columnas distintas. Si algo es ilegible escribí ?. Solo la tabla.";
+            using var response = await visual.client!.PostAsJsonAsync("v1/chat/completions",
+                new { model = Alias, messages, max_tokens = stats ? 512 : 160, temperature = stats ? 0.0 : 0.7, stream = false }, ct);
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadAsByteArrayAsync(ct);
+            if (!stats) return body;
+            using var result = JsonDocument.Parse(body);
+            var choice = result.RootElement.GetProperty("choices")[0];
+            if (choice.GetProperty("finish_reason").GetString() == "stop" &&
+                Scoreboard.Summary(choice.GetProperty("message").GetProperty("content").GetString()) is string summary)
+                return Notice(summary);
+        }
+        return Notice("No pude verificar los jugadores y los totales del marcador.");
     }
 }

@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.26-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.27-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -223,6 +223,8 @@
           <TextBlock Margin="0,5,0,12" Foreground="#CBC6CE" TextWrapping="Wrap" Text="Al jugar usa Qwen3 1,7B con un límite del 1,8 % de CPU por motor. Fuera del juego pasa a Qwen3 4B."/>
           <CheckBox x:Name="GromiGpu" Foreground="White" Content="Permitir GPU fuera del juego" Click="GromiOption_Click"/>
           <CheckBox x:Name="GromiVision" Foreground="White" Margin="0,12,0,0" Content="Leer imágenes con Qwen3-VL" Click="GromiOption_Click"/>
+          <CheckBox x:Name="GromiGameGpu" Foreground="White" Margin="0,12,0,0" Content="Permitir GPU para imágenes al jugar" Click="GromiOption_Click"
+                    ToolTip="Usa la GPU solo si hay memoria disponible. Puede afectar los FPS."/>
           <TextBlock Foreground="#BDB8C1" Margin="21,4,0,0" TextWrapping="Wrap" FontSize="12" Text="Requiere una versión compatible de Gromi y una descarga inicial de 1,93 GB."/>
           <Button x:Name="GromiAction" Background="#A2E6D3" Foreground="#14261F" FontWeight="SemiBold" Padding="10,9" Margin="0,15,0,0" Click="GromiAction_Click"/>
           <Border BorderBrush="#47444A" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0">
