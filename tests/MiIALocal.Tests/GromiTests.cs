@@ -110,7 +110,46 @@ internal static class GromiTests
             | Bravo | 400 | 2 | 2 | 0 | 200 |
             | **SQUAD TOTALS** | 1200 | 6 | 5 | 1 | 323 |
             """;
-        if (!Scoreboard.Requested("¿Cuántas bajas y daño por jugador?") || Scoreboard.Requested("¿Qué ves?") ||
+        const string damage = """
+            | NAME | DAMAGE |
+            | --- | --- |
+            | Alpha | 6000 |
+            | [ABC]Uno Dos | 1962 |
+            | Bravo | 2000 |
+            | Charlie | 1539 |
+            | SQUAD TOTALS | 11501 |
+            """;
+        var below = Scoreboard.Classify("@Forjita quien hizo menos de 2000 de daño ?");
+        const string matches = "[ABC]Uno Dos · 1962 de daño\nCharlie · 1539 de daño";
+        if (Scoreboard.Summary(damage, below) != matches ||
+            Scoreboard.Summary(damage, Scoreboard.Classify("¿Quiénes hicieron menos de 2.000 de daño?")) != matches ||
+            Scoreboard.Summary(damage, Scoreboard.Classify("más de 2000 de daño")) != "Alpha · 6000 de daño" ||
+            Scoreboard.Summary(damage, Scoreboard.Classify("menos de 100 de daño")) != "Ningún jugador cumple esa condición." ||
+            Scoreboard.Summary(damage.Replace("11501", "11500"), below) != null ||
+            Scoreboard.Summary(damage.Replace("6000", "?"), below) != null ||
+            Scoreboard.Summary(board, below) != "Alpha · 123 de daño\nBravo · 200 de daño")
+            throw new Exception("Filtro de daño por jugador incorrecto");
+        const string scores = """
+            | NAME | SCORE |
+            |---|---|
+            | [ABC]Uno Dos | 6115 |
+            | [ABC]Bravo | 5855 |
+            | [ABC]Charlie | 4395 |
+            | SQUAD TOTALS | 16365 |
+            """;
+        var points = Scoreboard.Classify("@Forjita decime el score de todo los usuarios.");
+        if (points != Scoreboard.Request.Points || Scoreboard.Classify("score de los usarios") != points ||
+            Scoreboard.Classify("**SCORE**") != points ||
+            Scoreboard.Classify("puntaje, bajas y daño") != Scoreboard.Request.Full ||
+            Scoreboard.Summary(scores, points) != "[ABC]Uno Dos · 6115 puntos\n[ABC]Bravo · 5855 puntos\n[ABC]Charlie · 4395 puntos\n**Total del equipo** · 16365 puntos" ||
+            Scoreboard.Summary(scores.Replace("16365", "16366"), points) != null ||
+            Scoreboard.Summary(scores.Replace("[ABC]Bravo", "TOTAL"), points) != null ||
+            Scoreboard.Summary(scores + "\n| SQUAD TOTALS | 16365 |", points) != null ||
+            Scoreboard.Summary(scores, Scoreboard.Request.Full) != null ||
+            Scoreboard.Summary(board, points) != "Alpha · 800 puntos\nBravo · 400 puntos\n**Total del equipo** · 1200 puntos")
+            throw new Exception("Puntajes por jugador incorrectos");
+        if (Scoreboard.Classify("¿Cuántas bajas y daño por jugador?") != Scoreboard.Request.Full ||
+            Scoreboard.Classify("¿Qué ves?") != Scoreboard.Request.None ||
             Scoreboard.Summary(board) is not string summary ||
             !summary.Contains("Alpha · 800 puntos · 3 bajas · 123 de daño") ||
             !summary.Contains("5 bajas · 323 de daño") ||
