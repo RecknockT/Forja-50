@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.30-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.31-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -227,6 +227,13 @@
                     ToolTip="Usa la GPU solo si hay memoria disponible. Puede afectar los FPS."/>
           <TextBlock Foreground="#BDB8C1" Margin="21,4,0,0" TextWrapping="Wrap" FontSize="12" Text="Requiere una versión compatible de Gromi y una descarga inicial de 1,93 GB."/>
           <Button x:Name="GromiAction" Background="#A2E6D3" Foreground="#14261F" FontWeight="SemiBold" Padding="10,9" Margin="0,15,0,0" Click="GromiAction_Click"/>
+          <Button x:Name="ForjitaAction" HorizontalContentAlignment="Stretch" Padding="12,10" Margin="0,8,0,0" Click="Forjita_Click">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="›" Margin="10,0,0,0"/>
+              <TextBlock DockPanel.Dock="Right" x:Name="ForjitaMode" Foreground="#94E3CC"/>
+              <TextBlock Text="Forjita · Lecheo" FontWeight="SemiBold"/>
+            </DockPanel>
+          </Button>
           <Border BorderBrush="#47444A" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0">
             <StackPanel>
               <TextBlock Text="IA principal" FontWeight="SemiBold" FontSize="14"/>

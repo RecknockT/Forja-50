@@ -1,0 +1,23 @@
+[package]
+name = "forjita"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gromi-bot = {path = "../../artifacts/gromi-sdk/bot-sdk"}
+gromi-protocol = {path = "../../artifacts/gromi-sdk/protocol"}
+tokio = {version="1",features=["full"]}
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+base64 = "0.22"
+sha2 = "0.10"
+image = {version="0.25",default-features=false,features=["jpeg","png","webp"]}
+windows-sys = {version="0.61",features=["Win32_Security_Cryptography","Win32_Foundation"]}
+
+[dev-dependencies]
+gromi-server = {path = "../../artifacts/gromi-sdk/server",default-features=false}
+tempfile = "3"
+
+[profile.dev]
+debug = 0

@@ -1,0 +1,89 @@
+<Window x:Class="MiIALocal.Desktop.ForjitaWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:ClassModifier="internal" Title="Forjita · Gromi" Width="760" Height="670" MinWidth="600" MinHeight="470" Background="#1C1B1E" Foreground="#F4F2F6" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontSize="14">
+  <Window.Resources>
+    <Style x:Key="Label" TargetType="TextBlock"><Setter Property="Margin" Value="0,13,0,6"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="Foreground" Value="#BDBAC4"/><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,6,0,3"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#F4F2F6"/><Setter Property="Margin" Value="0,0,18,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel Margin="24,18">
+    <StackPanel DockPanel.Dock="Top">
+      <TextBlock FontSize="22" FontWeight="SemiBold" Text="Forjita · Lecheo automático"/>
+      <TextBlock Style="{StaticResource Hint}" Text="Con el chat adaptativo y la visión activos, usá @Forjita lecheá con una captura de Warzone."/>
+      <StackPanel Orientation="Horizontal" Margin="0,12,0,8">
+        <RadioButton x:Name="Off" Content="Apagado" Checked="ModeChanged"/>
+        <RadioButton x:Name="Dry" Content="Simulación" Checked="ModeChanged"/>
+        <RadioButton x:Name="Live" Content="Automático" Checked="ModeChanged"/>
+      </StackPanel>
+      <TextBlock x:Name="ModeHelp" Foreground="#94E3CC" TextWrapping="Wrap" FontSize="13"/>
+      <UniformGrid Columns="3" Margin="0,18,0,10">
+        <Button x:Name="ConnectionTab" Click="Tab_Click" Content="Conexión"/>
+        <Button x:Name="PlayersTab" Click="Tab_Click" Content="Jugadores"/>
+        <Button x:Name="CommandTab" Click="Tab_Click" Content="CheleBot" Margin="0"/>
+      </UniformGrid>
+    </StackPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" x:Name="SaveButton" Click="Save_Click" Content="Guardar" FontWeight="SemiBold" Background="#A2E6D3" Foreground="#14261F" Margin="0"/>
+      <Button DockPanel.Dock="Right" IsCancel="True" Content="Cancelar"/>
+      <TextBlock x:Name="Notice" Foreground="#FFD29B" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" Margin="0,0,12,0"/>
+    </DockPanel>
+    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
+      <Grid x:Name="Editor" Margin="0,0,8,4">
+        <StackPanel x:Name="Connection">
+          <TextBlock Style="{StaticResource Label}" Text="Identidad de Forjita"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="Identity" Click="Identity_Click" Margin="8,0,0,0"/>
+            <TextBox x:Name="PublicKey" IsReadOnly="True" AutomationProperties.Name="Clave pública de Forjita" FontSize="12" VerticalContentAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Style="{StaticResource Hint}" Text="Compartí solo la clave pública con el administrador. La clave privada queda protegida por Windows."/>
+          <TextBlock Style="{StaticResource Label}" Text="Servidor de Gromi · quic://"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="Discover" Click="Discover_Click" Content="Consultar servidor" Margin="8,0,0,0"/>
+            <TextBox x:Name="Host" AutomationProperties.Name="Dirección QUIC" TextChanged="HostChanged"/>
+          </DockPanel>
+          <TextBlock Style="{StaticResource Hint}" Text="La consulta registra el manifiesto del agente y busca comunidades, canales y miembros. No ejecuta Lechear."/>
+          <TextBlock Style="{StaticResource Label}" Text="Comunidad · ID"/>
+          <ComboBox x:Name="GuildList" Visibility="Collapsed" SelectionChanged="Picked" Margin="0,0,0,6"/>
+          <TextBox x:Name="Guild" AutomationProperties.Name="ID de comunidad" TextChanged="GuildChanged"/>
+          <TextBlock Style="{StaticResource Label}" Text="Canal de texto · ID"/>
+          <ComboBox x:Name="ChannelList" Visibility="Collapsed" SelectionChanged="Picked" Margin="0,0,0,6"/>
+          <TextBox x:Name="Channel" AutomationProperties.Name="ID de canal"/>
+        </StackPanel>
+        <StackPanel x:Name="Players" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource Label}" Text="Vincular un jugador"/>
+          <TextBlock Style="{StaticResource Hint}" Text="Escribí el alias exacto del marcador, incluido el tag. Elegí al miembro de Gromi o pegá su clave pública hexadecimal."/>
+          <TextBlock Style="{StaticResource Label}" Text="Alias de Warzone"/>
+          <TextBox x:Name="Alias" AutomationProperties.Name="Alias de Warzone" MaxLength="80"/>
+          <TextBlock Style="{StaticResource Label}" Text="Miembro de Gromi"/>
+          <ComboBox x:Name="MemberList" Visibility="Collapsed" SelectionChanged="Picked" Margin="0,0,0,6"/>
+          <TextBox x:Name="MemberKey" AutomationProperties.Name="Clave pública del miembro"/>
+          <WrapPanel Margin="0,10,0,0">
+            <Button Content="Vincular jugador" Click="Link_Click"/>
+            <Button Content="Autorizar solicitante" Click="Allow_Click"/>
+          </WrapPanel>
+          <TextBlock Style="{StaticResource Label}" Text="Jugadores vinculados"/>
+          <StackPanel x:Name="Links"/>
+          <TextBlock Style="{StaticResource Label}" Text="Quién puede pedir el lecheo"/>
+          <TextBlock Style="{StaticResource Hint}" Text="Solo estas personas pueden solicitarlo. Vincular un jugador no lo autoriza a enviar comandos."/>
+          <StackPanel x:Name="Allowed"/>
+        </StackPanel>
+        <StackPanel x:Name="Command" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource Label}" Text="Clave pública de CheleBot"/>
+          <ComboBox x:Name="BotList" Visibility="Collapsed" SelectionChanged="Picked" Margin="0,0,0,6"/>
+          <TextBox x:Name="BotKey" AutomationProperties.Name="Clave pública de CheleBot"/>
+          <TextBlock Style="{StaticResource Hint}" Text="Verificá la clave con el creador. Un administrador debe autorizar a Forjita a llamar a CheleBot desde Integraciones en Gromi."/>
+          <TextBlock Style="{StaticResource Label}" Text="Parámetros del comando"/>
+          <TextBlock Style="{StaticResource Hint}" Text="Pedile al creador los cuatro identificadores internos y que habilite callable_by_apps. En simulación podés dejar estos campos vacíos."/>
+          <UniformGrid Columns="2">
+            <StackPanel Margin="0,0,6,0"><TextBlock Style="{StaticResource Label}" Text="Comando Lechear"/><TextBox x:Name="CommandId" AutomationProperties.Name="Comando Lechear"/></StackPanel>
+            <StackPanel Margin="6,0,0,0"><TextBlock Style="{StaticResource Label}" Text="Opción Juego"/><TextBox x:Name="Game" AutomationProperties.Name="Opción Juego"/></StackPanel>
+            <StackPanel Margin="0,0,6,0"><TextBlock Style="{StaticResource Label}" Text="Valor Call of Duty"/><TextBox x:Name="Cod" AutomationProperties.Name="Valor Call of Duty"/></StackPanel>
+            <StackPanel Margin="6,0,0,0"><TextBlock Style="{StaticResource Label}" Text="Opción A quién lechear"/><TextBox x:Name="Members" AutomationProperties.Name="Opción A quién lechear"/></StackPanel>
+          </UniformGrid>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

@@ -11,6 +11,7 @@ if (args.Contains("--early-exit-fixture"))
     Console.WriteLine("Revisión correcta");
     return 0;
 }
+if (args.Contains("--forjita-fixture")) { Console.WriteLine(await GromiTests.ForjitaFixture(Console.ReadLine() ?? "")); return 0; }
 if (args.Contains("--gromi")) { await GromiTests.RunAsync(); return 0; }
 if (args is ["--gromi-light", var labRoot]) { await GromiTests.LightAsync(labRoot); return 0; }
 if (args.Contains("--pc-sample"))

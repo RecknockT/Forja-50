@@ -1,4 +1,6 @@
 .tools/
+forjita.dpapi
+forjita.json
 .native-cache/
 .dev-data/
 artifacts/

@@ -19,7 +19,7 @@ jobs:
   build:
     name: Probar y generar Setup + portable
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       FORJA_TEST_PYTHON: python
     defaults:
@@ -40,6 +40,8 @@ jobs:
         run: ./scripts/Preparar-Desarrollo.ps1
       - name: Preparar compilador oficial de Setup
         run: ./scripts/Preparar-Instalador.ps1
+      - name: Compilar el conector de Forjita con el SDK fijado
+        run: ./scripts/Compilar-Forjita.ps1 -ObtenerSdk -Pruebas
       - name: Compilar, probar y empaquetar
         run: ./scripts/Compilar.ps1 -Publicar -CompiladorInstalador "$PWD/.tools/inno-7.1.1/ISCC.exe"
       - name: Guardar Setup
@@ -89,11 +91,12 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.30 · Lectura de daño para Lechear en Gromi
+            0.5.31 · Forjita y CheleBot en el menú Gromi
 
-            - Con la visión activa, Forjita reconoce «@Forjita lecheá» junto a una captura del marcador y muestra quiénes hicieron menos de 2.000 de daño.
-            - Forja comprueba la suma del daño contra el total del equipo antes de entregar los datos al cliente local. La lectura de nombres y cifras puede fallar.
-            - El envío automático a CheleBot requiere un cliente de Gromi compatible, vincular los alias y activar la función en el canal elegido. Actualizar solo Forja no modifica el ranking.
+            - Desde Gromi → Forjita · Lecheo podés configurar la conexión, vincular jugadores de Warzone y autorizar solicitantes por separado.
+            - El conector empieza apagado en configuraciones nuevas. Con el chat adaptativo y la visión activos, probá «@Forjita lecheá» con una captura en modo Simulación para contar candidatos sin afectar el ranking.
+            - El modo Automático puede modificar el ranking. Requiere instalar el agente con su propia identidad en la comunidad, permitir llamadas a CheleBot y confirmar los parámetros reales de Lechear con su creador.
+            - Forjita selecciona daños inferiores a 2.000, comprueba el total y bloquea marcadores repetidos. La lectura puede fallar. La integración se probó con un bot simulado.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

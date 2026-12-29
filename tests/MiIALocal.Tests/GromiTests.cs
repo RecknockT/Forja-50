@@ -5,9 +5,29 @@ using MiIALocal.Core;
 
 internal static class GromiTests
 {
+    internal static Task<string> ForjitaFixture(string jpeg) => Forjita.ReportAsync(jpeg, (messages, _) =>
+    {
+        var text = messages[0]!["content"]![0]!["text"]!.GetValue<string>();
+        const string table = """
+            | NAME | DAMAGE |
+            | --- | --- |
+            | [X] Soto | 1962 |
+            | Player | 1636 |
+            | Other | 2000 |
+            | SQUAD TOTALS | 5598 |
+            """;
+        Scoreboard.Summary(table, Scoreboard.Classify(text), out var report);
+        return Task.FromResult(JsonSerializer.SerializeToUtf8Bytes(new { forja_damage_v1 = report }));
+    }, CancellationToken.None);
+
     private static async Task VisionPipeAsync()
     {
         const string jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD8qqKKKAP/2Q==";
+        var actual = await ForjitaFixture(jpeg);
+        if (JsonSerializer.Deserialize<Scoreboard.DamageReport>(actual) is not { total: 5598, players.Length: 3 }
+            || await ForjitaFixture("https://invalid.invalid/image.png") != "null"
+            || await Forjita.ReportAsync(jpeg, (_, _) => Task.FromResult("{}"u8.ToArray()), CancellationToken.None) != "null")
+            throw new InvalidDataException("El conector debe aceptar solo informes de daño estructurados e imágenes locales.");
         var name = $"Forja50.Test.{Guid.NewGuid():N}";
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var ct = timeout.Token;
@@ -101,8 +121,42 @@ internal static class GromiTests
         Console.WriteLine($"CPU media en la prueba {(proc.TotalProcessorTime - cpu).TotalSeconds / elapsed.Elapsed.TotalSeconds:F2} núcleos lógicos");
     }
 
+    private static void CheckForjitaSettings()
+    {
+        var temp = Directory.CreateTempSubdirectory("forjita-settings-");
+        try
+        {
+            var paths = new AppPaths(temp.FullName);
+            var key = new string('a', 64);
+            var dry = new ForjitaSettings("quic://fixture", Guid.NewGuid().ToString(), Guid.NewGuid().ToString(),
+                new string('b', 64), new("", "", "", ""), [key], [new("Uno", key)], false, true);
+            if (ForjitaSettings.Load(paths).Enabled) throw new Exception("La conexión nueva debe estar apagada.");
+            dry.Save(paths);
+            foreach (var invalid in new[] {
+                dry with { Live = true }, dry with { Host = "http://localhost" }, dry with { Callers = [] },
+                dry with { Players = [new("Uno", key), new("uno", key)] },
+                dry with { Guild = "invalid" }, dry with { Chelebot = "invalid" } })
+            {
+                try { invalid.Save(paths); throw new Exception("Se guardó una configuración inválida."); }
+                catch (InvalidDataException) { }
+            }
+            var config = ForjitaSettings.Load(paths);
+            if (config.Live || !config.Enabled || config.Players.Single().Key != key)
+                throw new Exception("La simulación perdió sus vínculos.");
+            var live = config with { Live = true, Lechear = new("fixture", "j", "w", "p") };
+            live.Save(paths);
+            if (!ForjitaSettings.Load(paths).Live) throw new Exception("No se guardó el modo automático.");
+            (live with { Live = false, Enabled = false }).Save(paths);
+            var off = ForjitaSettings.Load(paths);
+            if (off.Enabled || off.Live || off.Players.Single().Alias != "Uno")
+                throw new Exception("No se pudo apagar Forjita conservando los vínculos.");
+        }
+        finally { temp.Delete(true); }
+    }
+
     internal static async Task RunAsync()
     {
+        CheckForjitaSettings();
         const string board = """
             | NAME | SCORE | ELIMINATIONS | KILLS | ASSISTS | DAMAGE |
             |---|---|---|---|---|---|

@@ -26,6 +26,10 @@ public sealed partial class GromiLight : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly SemaphoreSlim gate = new(1, 1);
     private GromiBridge? bridge;
+    private Forjita? forjita;
+    private CancellationTokenSource? forjitaStop;
+    private readonly SemaphoreSlim connectorLock = new(1, 1);
+    private bool supportsForjita;
     private Task loop = Task.CompletedTask;
     private OwnedProcess? server;
     private HttpClient? client;
@@ -34,7 +38,8 @@ public sealed partial class GromiLight : IAsyncDisposable
     private bool allowGpu;
     private volatile bool failed;
     private volatile string status = "Preparando Gromi";
-    public string Status => viewing ? "Leyendo imagen…" : visionReady ? status + " · Visión" : status;
+    public string Status => viewing ? "Leyendo imagen…" : (visionReady ? status + " · Visión" : status)
+        + (forjita == null ? "" : " · Forjita " + forjita.Status);
     public bool HasExited => failed;
     internal int ProcessId => server!.Id;
     private GromiLight(AppPaths paths, string directory, HttpClient http)
@@ -80,6 +85,8 @@ public sealed partial class GromiLight : IAsyncDisposable
             if (vision) await light.PrepareVisionAsync(progress, ct);
             await light.LoadAsync(GromiGame.Game(), progress, ct);
             light.bridge = new GromiBridge(pipeName, light.SendAsync);
+            light.supportsForjita = vision && pipeName == GromiBridge.PipeName;
+            await light.ReloadForjitaAsync();
             light.loop = Task.Run(light.WatchAsync);
             return light;
         }
@@ -224,12 +231,31 @@ public sealed partial class GromiLight : IAsyncDisposable
         if (previous != null) await previous.DisposeAsync();
     }
 
+    public async Task ReloadForjitaAsync()
+    {
+        if (!supportsForjita) return;
+        await connectorLock.WaitAsync();
+        try
+        {
+            forjitaStop?.Cancel();
+            if (forjita != null) await forjita.Completion;
+            forjitaStop?.Dispose();
+            forjita = null;
+            forjitaStop = null;
+            if (stop.IsCancellationRequested) return;
+            forjitaStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            forjita = Forjita.Start(paths, SendAsync, forjitaStop.Token);
+        }
+        finally { connectorLock.Release(); }
+    }
+
     public async ValueTask DisposeAsync()
     {
         stop.Cancel();
         try { if (bridge != null) await bridge.DisposeAsync(); }
         finally
         {
+            await ReloadForjitaAsync();
             await loop;
             await UnloadAsync();
             stop.Dispose();

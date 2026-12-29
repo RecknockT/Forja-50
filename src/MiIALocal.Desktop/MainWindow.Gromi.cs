@@ -19,6 +19,8 @@ public partial class MainWindow
         GromiButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         if (!GromiMenu.IsOpen || !GromiAction.IsEnabled || GromiShare.IsEnabled || GromiMenu.PlacementTarget != GromiButton)
             throw new InvalidDataException("El chat adaptativo debe estar disponible sin iniciar la IA principal.");
+        if (!ForjitaAction.IsEnabled) throw new InvalidDataException("Falta la configuración de Forjita.");
+        ForjitaWindow.CheckEditor(new AppPaths(System.IO.Path.Combine(paths.Root, "fixture-" + Guid.NewGuid().ToString("N"))));
         var gpu = settings.GromiAllowGpu;
         var gameGpu = settings.GromiGameVisionGpu;
         var vision = settings.GromiVisionEnabled;
@@ -39,9 +41,30 @@ public partial class MainWindow
 
     private void GromiMenu_Click(object sender, RoutedEventArgs e)
     {
+        try { ForjitaMode.Text = ForjitaSettings.Load(paths).Mode; }
+        catch (Exception) { ForjitaMode.Text = "Revisar"; }
         RefreshGromi();
         GromiMenu.IsOpen = true;
         GromiAction.Focus();
+    }
+
+    private async void Forjita_Click(object sender, RoutedEventArgs e)
+    {
+        if (changingGromi || lightStart != null || closing) return;
+        GromiMenu.IsOpen = false;
+        changingGromi = true;
+        try
+        {
+            var dialog = new ForjitaWindow(paths, settings.GromiVisionEnabled) { Owner = this };
+            if (dialog.ShowDialog() == true && lightChat is { } active)
+                await active.ReloadForjitaAsync();
+        }
+        catch (Exception ex)
+        {
+            LogError(ex);
+            if (!closing) MessageBox.Show(this, "No se pudo aplicar la configuración de Forjita. Revisá Diagnóstico.", "Gromi");
+        }
+        finally { changingGromi = false; RefreshGromi(); }
     }
 
     private void CloseGromiMenu(object sender, RoutedEventArgs e)
@@ -72,6 +95,7 @@ public partial class MainWindow
         GromiGpu.IsEnabled = GromiVision.IsEnabled = !light && !changingGromi && !closing;
         GromiAction.Content = lightStart != null ? "Cancelar inicio" : light ? "Detener chat adaptativo" : "Iniciar chat adaptativo";
         GromiAction.IsEnabled = !sharing && (available || light && !changingGromi && !closing);
+        ForjitaAction.IsEnabled = lightStart == null && !changingGromi && !closing;
         GromiShare.Content = sharing ? "Dejar de compartir" : "Compartir IA principal";
         GromiShare.IsEnabled = available && runtime.State == RuntimeState.Ready && !light;
         GromiShareHint.Text = light ? "Detené el chat adaptativo para cambiar las opciones o compartir la IA principal." :

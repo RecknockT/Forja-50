@@ -38,6 +38,9 @@ $output = Join-Path $projectRoot ('artifacts\paquete-' + (Get-Date -Format 'yyyy
 $appDirectory = Join-Path $output 'app'
 & $dotnetExe publish (Join-Path $projectRoot 'src\MiIALocal.Desktop') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $appDirectory --nologo
 if ($LASTEXITCODE -ne 0) { throw 'La publicación falló.' }
+if (!(Test-Path -LiteralPath (Join-Path $appDirectory 'forjita.exe') -PathType Leaf)) {
+    throw 'Falta forjita.exe en el paquete. Ejecutá scripts/Compilar-Forjita.ps1 antes de publicar.'
+}
 foreach ($requiredLicense in @('NOTICE.md','Apache-2.0.txt','ComfyUI-GPL-3.0.txt','SharpCompress-MIT.txt','HiDream-MIT.txt','CC-BY-NC-4.0.txt','Real-ESRGAN-LICENSE.txt')) {
     if (!(Test-Path -LiteralPath (Join-Path $appDirectory ('licenses\visual\' + $requiredLicense)))) { throw "Falta una licencia obligatoria en el paquete: $requiredLicense" }
 }
