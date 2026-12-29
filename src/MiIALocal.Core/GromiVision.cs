@@ -207,8 +207,14 @@ public sealed partial class GromiLight
             using var result = JsonDocument.Parse(body);
             var choice = result.RootElement.GetProperty("choices")[0];
             if (choice.GetProperty("finish_reason").GetString() == "stop" &&
-                Scoreboard.Summary(choice.GetProperty("message").GetProperty("content").GetString(), request) is string summary)
-                return Notice(summary);
+                Scoreboard.Summary(choice.GetProperty("message").GetProperty("content").GetString(), request, out var report) is string summary)
+            {
+                if (report == null) return Notice(summary);
+                return JsonSerializer.SerializeToUtf8Bytes(new {
+                    choices = new[] { new { message = new { role = "assistant", content = summary }, finish_reason = "stop" } },
+                    usage = new { total_tokens = 0 }, forja_damage_v1 = report
+                });
+            }
         }
         return Notice("No pude verificar los jugadores y los totales del marcador.");
     }

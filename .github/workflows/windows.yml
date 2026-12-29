@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.29 · Puntajes y filtros de daño para Forjita en Gromi
+            0.5.30 · Lectura de daño para Lechear en Gromi
 
-            - Al pedir el score, Forjita muestra el puntaje de cada jugador y un único total del equipo.
-            - Las consultas como «¿Quién hizo menos de 2000 de daño?» incluyen a todos los jugadores que cumplen el filtro. También se admite «más de».
-            - Forja comprueba la suma de la columna solicitada con el total del marcador. Una captura comprimida aún puede causar errores de lectura en los nombres.
+            - Con la visión activa, Forjita reconoce «@Forjita lecheá» junto a una captura del marcador y muestra quiénes hicieron menos de 2.000 de daño.
+            - Forja comprueba la suma del daño contra el total del equipo antes de entregar los datos al cliente local. La lectura de nombres y cifras puede fallar.
+            - El envío automático a CheleBot requiere un cliente de Gromi compatible, vincular los alias y activar la función en el canal elegido. Actualizar solo Forja no modifica el ranking.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

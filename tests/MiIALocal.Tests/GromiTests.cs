@@ -121,6 +121,12 @@ internal static class GromiTests
             """;
         var below = Scoreboard.Classify("@Forjita quien hizo menos de 2000 de daño ?");
         const string matches = "[ABC]Uno Dos · 1962 de daño\nCharlie · 1539 de daño";
+        var milk = Scoreboard.Classify("@Forjita lecheá");
+        if (Scoreboard.Summary(damage, milk, out var verified) != matches ||
+            verified is not { total: 11501, players.Length: 4 } || verified.players[2].damage != 2000 ||
+            Scoreboard.Summary(damage.Replace("11501", "11500"), milk, out var badTotal) != null || badTotal != null ||
+            Scoreboard.Summary(damage, below, out var ordinary) != matches || ordinary != null)
+            throw new Exception("El informe de daño requiere una tabla verificada");
         if (Scoreboard.Summary(damage, below) != matches ||
             Scoreboard.Summary(damage, Scoreboard.Classify("¿Quiénes hicieron menos de 2.000 de daño?")) != matches ||
             Scoreboard.Summary(damage, Scoreboard.Classify("más de 2000 de daño")) != "Alpha · 6000 de daño" ||

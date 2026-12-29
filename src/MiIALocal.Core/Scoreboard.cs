@@ -5,17 +5,22 @@ namespace MiIALocal.Core;
 
 internal static class Scoreboard
 {
-    internal enum Mode { None, Points, Full, DamageBelow, DamageAbove }
+    internal enum Mode { None, Points, Full, DamageBelow, DamageAbove, Lechear }
+    internal sealed record DamageRow(string name, int damage);
+    internal sealed record DamageReport(DamageRow[] players, int total);
     internal readonly record struct Request(Mode Mode, int Limit = 0)
     {
         internal static Request None => default;
         internal static Request Points => new(Mode.Points);
         internal static Request Full => new(Mode.Full);
-        internal bool DamageOnly => Mode is Mode.DamageBelow or Mode.DamageAbove;
+        internal bool DamageOnly => Mode is Mode.DamageBelow or Mode.DamageAbove or Mode.Lechear;
     }
 
     internal static Request Classify(string question)
     {
+        if (Regex.IsMatch(question, @"(?:^|\s|:)\s*(?:@Forjita\s+)?leche[aá]\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking))
+            return new(Mode.Lechear, 2000);
         var comparison = Regex.Match(question,
             @"\b(menos|más|mas)\s+de\s+([0-9]{1,3}(?:[., ][0-9]{3})+|[0-9]+)\s+(?:de\s+)?(?:daño|damage)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
@@ -37,8 +42,12 @@ internal static class Scoreboard
 
     internal static string? Summary(string? table) => Summary(table, Request.Full);
 
-    internal static string? Summary(string? table, Request request)
+    internal static string? Summary(string? table, Request request) => Summary(table, request, out _);
+
+    internal static string? Summary(string? table, Request request, out DamageReport? report)
     {
+        report = null;
+        var players = new List<DamageRow>();
         if (string.IsNullOrWhiteSpace(table)) return null;
         var rows = table.Trim().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim('|').Split('|').Select(cell => cell.Trim().Trim('*').Trim()).ToArray()).ToArray();
@@ -82,6 +91,11 @@ internal static class Scoreboard
             }
             if (damageOnly)
             {
+                if (request.Mode == Mode.Lechear)
+                {
+                    if (!total) players.Add(new(player, (int)values[damage]));
+                    else if (players.Count <= 8) report = new(players.ToArray(), (int)values[damage]);
+                }
                 if (!total && (request.Mode == Mode.DamageAbove ? values[damage] > request.Limit : values[damage] < request.Limit))
                     output.Add($"{player} · {values[damage]} de daño");
                 continue;
