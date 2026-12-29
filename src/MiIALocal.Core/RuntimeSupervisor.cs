@@ -169,7 +169,8 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 SetState(RuntimeState.Loading, loadProgress.Title);
                 model = settings.EngineMode switch
                 {
-                    EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog),
+                    EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog,
+                        BeforeLoad?.FreeMiB ?? gpu.FreeMiB),
                     EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
                         PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
                         PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
@@ -258,9 +259,9 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
         History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
     }
 
-    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log)
+    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, long freeMiB)
     {
-        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key);
+        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, freeMiB);
         var adapter = Path.Combine(AppContext.BaseDirectory, "basalt_chat.py");
         if (ReleaseProfile.AgentV2 && File.Exists(adapter))
             args = ["-B", adapter, .. args.Skip(3)];

@@ -2,7 +2,7 @@
 
 Versión de desarrollo para Windows 11 x64, RTX 5070 Ti / RTX 5080 de escritorio (16 GB) o RTX 3090 (24 GB), con 32 GB de RAM o más. La prueba de inferencia de los nuevos perfiles en Forja está pendiente.
 
-En RTX 50, Qwen4 con Basalt a 96K y 128K requiere **19 GiB de RAM libre (19.456 MiB) y 13,5 GiB de VRAM libre (13.824 MiB)**. Los demás motores de programación conservan el mínimo de 15.000 MiB de RAM libre. Los contextos experimentales de 192K y 256K requieren 36 GiB libres. Este control se aplica antes de cargar el modelo y no interrumpe una sesión activa.
+En RTX 50, Qwen4 con Basalt a 96K y 128K requiere **19 GiB de RAM libre (19.456 MiB) y un mínimo de 13.000 MiB de VRAM libre para 96K o 13.600 MiB para 128K**. Los demás motores de programación conservan el mínimo de 15.000 MiB de RAM libre. Los contextos experimentales de 192K y 256K requieren 36 GiB libres. Este control se aplica antes de cargar el modelo y no interrumpe una sesión activa.
 
 1. Instalá el Setup, o extraé el ZIP portable y ejecutá `app\Forja 50.exe`. No hace falta instalar CUDA ni compiladores.
 2. Revisá la placa detectada en **Este equipo**. En la barra lateral elegí **Modelo y contexto**. Para cambiar la ubicación o importar un modelo, abrí **Archivos del modelo**. Las opciones de voz están en **Voz y micrófono** y la verificación automática en **Chat y permisos**. En **Contexto de la conversación**, **Disponibles ahora** indica qué opciones cumplen los mínimos de RAM y VRAM del motor. El listado cambia al liberar memoria y conserva tu elección. En RTX 50 con 64 GB de RAM o más, Basalt permite probar 192K y 256K. Detené la IA, elegí 192K y pulsá **Probar memoria**. Si supera la prueba, repetila con 256K. Podés ver los informes en **Diagnóstico y registros**. En el motor principal de Qwen4, **Automático** elige 96K o 128K según la VRAM libre en las tres placas. Para conservar la voz, fijá 96K. [Cómo se elige el contexto](REVISION-0.5.3.md). En RTX 50 usa Basalt 0.10.0 con NVFP4 y DFlash 2. La 3090 usa KVMem PolyStrata para RTX 30 y está pendiente de validación física.
@@ -104,7 +104,7 @@ Activá **Leer respuestas** para escuchar cada respuesta nueva cuando termina de
 
 **La voz está desactivada en 128K** para reservar RAM. Para dictar, charlar o escuchar respuestas, detené la IA, elegí 96K o un contexto menor e iniciá la IA de nuevo.
 
-Basalt admite 128K o 96K, con caché INT8, DFlash 2 de 8 borradores y una reserva configurada de 1.050 MiB de VRAM. Automático elige 128K desde 14.000 MiB de VRAM libre y 96K entre 13.824 y 13.999 MiB. Podés fijar 128K desde 13.824 MiB.
+Basalt admite 128K o 96K, con caché INT8, DFlash 2 de 8 borradores y una reserva habitual de 1.050 MiB de VRAM. Automático elige 128K desde 13.600 MiB libres y 96K entre 13.000 y 13.599 MiB. Entre 13.000 y 13.499 MiB, 96K usa una reserva de 1.536 MiB para reducir la caché de expertos en GPU. Este ajuste experimental también se aplica a 96K manual. Si fijás 128K, necesitás al menos 13.600 MiB libres.
 
 El respaldo llama.cpp con MTP de 2 borradores usa 96K por defecto y ofrece **128K experimental** (131.072 tokens), con Flash Attention y caché KV Q8/Q8. A 128K requiere al menos 13.312 MiB de VRAM libre antes de iniciar. Forja comprueba que después del arranque queden al menos 512 MiB libres para otras aplicaciones.
 

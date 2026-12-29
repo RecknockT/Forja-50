@@ -54,8 +54,10 @@ public static class BasaltProfile
 
     public const string ModelName = "Qwen4-35B-A3B · Basalt NVFP4 + DFlash 2";
     public const int MinimumRamMiB = 19 * 1024;
-    public const int Automatic128VramMiB = 14000;
-    public static int MinimumFreeFor(int context) => Expanded(context) ? 14000 : 13824;
+    public const int Automatic128VramMiB = 13600;
+    public const int NormalCacheMiB = 13500;
+    public static int MinimumFreeFor(int context) => Expanded(context) ? 14000
+        : context == QwenPlannerProfile.ExtendedContext ? Automatic128VramMiB : 13000;
     public const int ReserveMiB = 1050;
     internal const string DirectoryName = "basalt-v0.10.0-windows-x64";
     public static readonly DownloadAsset Engine = new("basalt-0.10.0", "Basalt 0.10.0",
@@ -104,7 +106,10 @@ public static class BasaltProfile
 
     public const int Large = 196608, Maximum = 262144;
     public static bool Expanded(int context) => context is Large or Maximum;
-    public static int ReserveFor(int context) => Expanded(context) ? 1536 : ReserveMiB;
+    // Basalt sizes its automatic expert cache after deducting this reserve.
+    public static int ReserveFor(int context, long? freeMiB) =>
+        Expanded(context) || (context == QwenPlannerProfile.Context && freeMiB is < NormalCacheMiB)
+            ? 1536 : ReserveMiB;
     public static int[] Contexts(HardwareReport? hardware) =>
         hardware is { Has64GB: true, Problem: null, SelectedGpu.IsRtx3090: false }
             ? [.. QwenPlannerProfile.Contexts, Large, Maximum] : QwenPlannerProfile.Contexts;
@@ -125,13 +130,16 @@ public static class BasaltProfile
             throw new InvalidOperationException(problem);
     }
 
-    public static string Configuration(string model, int gpu, int context)
+    public static string Configuration(string model, int gpu, int context, long freeMiB)
     {
         Validate(context);
+        var minimum = MinimumFreeFor(context);
+        if (freeMiB < minimum)
+            throw new InvalidOperationException($"Faltan {minimum - freeMiB:N0} MiB de VRAM para iniciar.");
         var expanded = Expanded(context);
         var engine = new Dictionary<string, object>
         {
-            ["resident-budget-gib"] = expanded ? 16 : 8, ["vram-reserve-mib"] = ReserveFor(context),
+            ["resident-budget-gib"] = expanded ? 16 : 8, ["vram-reserve-mib"] = ReserveFor(context, freeMiB),
             ["ple-io"] = expanded ? "ram" : "direct", ["drafter"] = "dflash2", ["spec"] = 8
         };
         if (expanded) engine["kv-resident"] = QwenPlannerProfile.ExtendedContext;
@@ -147,10 +155,10 @@ public static class BasaltProfile
         });
     }
 
-    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key)
+    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, long freeMiB)
     {
         var config = Path.Combine(paths.Root, "basalt.json");
-        AppPaths.AtomicWrite(config, Configuration(model, gpu, context));
+        AppPaths.AtomicWrite(config, Configuration(model, gpu, context, freeMiB));
         return ["-B", "-m", "serve.server", "--engine-bin", Binary(paths), "--health-loading", "503",
             "--config", config, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key];
     }

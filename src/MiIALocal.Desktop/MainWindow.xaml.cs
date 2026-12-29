@@ -455,7 +455,7 @@ public partial class MainWindow : Window
                 if (ContextChoice.SelectedIndex != ContextOptions.Length) throw new InvalidDataException("Falta Automático.");
                 ContextChoice.SelectedIndex = 1;
                 var full = hardware;
-                hardware = hardware with { Gpus = [hardware.SelectedGpu! with { FreeMiB = name.EndsWith("3090") ? 19500 : 13824 }] };
+                hardware = hardware with { Gpus = [hardware.SelectedGpu! with { FreeMiB = name.EndsWith("3090") ? 19500 : 13599 }] };
                 ApplyHardwareProfile();
                 if (settings.AutomaticContext || settings.ContextTokens != 131072) throw new InvalidDataException("Se perdió 128K manual.");
                 ContextChoice.SelectedIndex = ContextOptions.Length;
@@ -1039,7 +1039,7 @@ public partial class MainWindow : Window
         if (settings.EngineMode == EngineMode.Basalt)
         {
             ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
-                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
+                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens, hardware?.SelectedGpu?.FreeMiB):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
         if (settings.EngineMode == EngineMode.Qwen4)

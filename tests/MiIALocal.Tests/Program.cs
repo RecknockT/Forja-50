@@ -246,7 +246,7 @@ await Test("Contexto automático en las tres placas y selección manual", () =>
     foreach (var name in new[] { "5080", "5070 Ti", "3090" })
     {
         var ampere = name == "3090";
-        var threshold = ampere ? 20000 : 14000;
+        var threshold = ampere ? 20000 : 13600;
         var gpu = new GpuInfo(0, "NVIDIA GeForce RTX " + name, ampere ? 24576 : 16384, threshold, "fixture");
         var ram = ampere ? 15000 : 19456;
         var report = new HardwareReport([gpu], 32) { AvailableRamMiB = ram };
@@ -254,14 +254,24 @@ await Test("Contexto automático en las tres placas y selección manual", () =>
         GpuProfiles.Apply(s, gpu);
         Assert(s.EngineMode == (ampere ? EngineMode.Qwen4 : EngineMode.Basalt), "Motor inesperado");
         Assert(s.AutomaticContext, "Falta contexto automático inicial");
-        var lower = ampere ? 18500 : 13824;
-        foreach (var free in new[] { lower - 1, lower, lower + 1, threshold - 1, threshold, threshold + 1 })
+        var lower = ampere ? 18500 : 13000;
+        foreach (var free in new[] { lower - 1, lower, lower + 1, 13499, 13500, threshold - 1, threshold, threshold + 1 })
         {
             var sample = report with { Gpus = [gpu with { FreeMiB = free }] };
             GpuProfiles.AdjustContext(s, sample);
             Assert(s.ContextTokens == (free >= threshold ? 131072 : 98304), $"Selección incorrecta con {free} MiB");
             Assert((GpuProfiles.MemoryProblem(s.EngineMode, 98304, sample) == null) == (free >= lower), "Mínimo 96K");
-            Assert((GpuProfiles.MemoryProblem(s.EngineMode, 131072, sample) == null) == (free >= (ampere ? 20000 : 13824)), "Mínimo 128K");
+            Assert((GpuProfiles.MemoryProblem(s.EngineMode, 131072, sample) == null) == (free >= threshold), "Mínimo 128K");
+            if (!ampere && free >= lower)
+            {
+                using var config = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test", 0, s.ContextTokens, free));
+                var engine = config.RootElement.GetProperty("engine");
+                var model = config.RootElement.GetProperty("models")[0];
+                Assert(engine.GetProperty("vram-reserve-mib").GetInt32() == (free < 13500 ? 1536 : 1050)
+                    && engine.GetProperty("drafter").GetString() == "dflash2"
+                    && model.GetProperty("max-context").GetInt32() == s.ContextTokens
+                    && model.GetProperty("reasoning-budget-tokens").GetInt32() == 2048, $"Perfil incorrecto con {free} MiB");
+            }
         }
         foreach (var context in QwenPlannerProfile.Contexts)
         {
@@ -659,7 +669,7 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
     Assert(!settings.LicenseAccepted && ReleaseProfile.ModelFor(settings.EngineMode) == BasaltProfile.Model
         && ReleaseProfile.ComponentsFor(settings).Contains(BasaltProfile.Engine), "Basalt debe preparar sus propios archivos.");
     Assert(PreparationStorage.Requirements(paths, settings).Values.Sum() == 5_000_000_000 + BasaltProfile.Model.Bytes, "Falta contabilizar el archivo NVFP4.");
-    using var config = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 1, settings.ContextTokens));
+    using var config = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 1, settings.ContextTokens, 14000));
     var engine = config.RootElement.GetProperty("engine");
     var model = config.RootElement.GetProperty("models")[0];
     Assert(engine.GetProperty("resident-budget-gib").GetInt32() == 8 && engine.GetProperty("vram-reserve-mib").GetInt32() == 1050
@@ -836,7 +846,7 @@ await Test("RAM y VRAM por motor, perfiles de 64 GB y límites de la prueba", ()
         Assert(store.LoadSettings().ContextTokens == context, "No se conservó el contexto.");
         Assert(GpuProfiles.MemoryProblem(EngineMode.Basalt, context, pc) == null
             && (GpuProfiles.MemoryProblem(EngineMode.Basalt, context, pc with { AvailableRamMiB = 25000 }) != null) == large, "Control de RAM libre.");
-        using var json = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("modelo", 0, context));
+        using var json = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("modelo", 0, context, 14000));
         var engine = json.RootElement.GetProperty("engine");
         var model = json.RootElement.GetProperty("models")[0];
         Assert(engine.TryGetProperty("kv-resident", out var resident) == large && (!large || resident.GetInt32() == 131072)
@@ -858,7 +868,7 @@ await Test("Visión dinámica de Basalt a 96K y 128K y adjuntos en OpenCode", ()
 {
     foreach (var context in new[] { 98304, 131072 })
     {
-        using var engine = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 0, context));
+        using var engine = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test.basalt", 0, context, 14000));
         var model = engine.RootElement.GetProperty("models")[0];
         Assert(model.GetProperty("vision").GetString() == "dynamic"
             && model.GetProperty("max-context").GetInt32() == context, "Falta visión dinámica o cambió el contexto.");

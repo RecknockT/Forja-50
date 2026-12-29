@@ -89,11 +89,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.27 · Aceleración de imágenes en Gromi
+            0.5.28 · Inicio de Qwen4 con menos VRAM libre en RTX 50
 
-            - Fuera del juego, Qwen3-VL aprovecha la GPU si está habilitada y hay memoria suficiente. El modelo se reutiliza hasta dos minutos después de la última lectura.
-            - Para usar la GPU al jugar, detené el chat adaptativo y activá «Leer imágenes con Qwen3-VL» y «Permitir GPU para imágenes al jugar» en el menú Gromi. Puede afectar los FPS.
-            - Durante el juego, Forja ajusta el uso de la GPU según la memoria libre y conserva el modelo visual hasta 30 segundos. Si falta margen, intenta usar la CPU.
+            - En Automático, Basalt usa 128K desde 13.600 MiB libres y 96K entre 13.000 y 13.599 MiB.
+            - Por debajo de 13.500 MiB, el perfil experimental de 96K reduce la caché de expertos en GPU. Puede aumentar el uso de RAM y bajar la velocidad. Validación física de los nuevos mínimos pendiente.
+            - Se mantienen los 19.456 MiB de RAM libre para ambos contextos y los requisitos anteriores de la RTX 3090.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

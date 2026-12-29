@@ -23,9 +23,9 @@
           131072
         ],
         "minimumStartRamMiB": 19456,
-        "vramMiBFor96K": 13824,
-        "vramMiBFor128K": 13824,
-        "automatic128KVramMiB": 14000
+        "vramMiBFor96K": 13000,
+        "vramMiBFor128K": 13600,
+        "automatic128KVramMiB": 13600
       },
       "automaticContextValidation": "pending-on-physical-hardware"
     },
@@ -45,9 +45,9 @@
           131072
         ],
         "minimumStartRamMiB": 19456,
-        "vramMiBFor96K": 13824,
-        "vramMiBFor128K": 13824,
-        "automatic128KVramMiB": 14000
+        "vramMiBFor96K": 13000,
+        "vramMiBFor128K": 13600,
+        "automatic128KVramMiB": 13600
       },
       "automaticContextValidation": "pending-on-physical-hardware"
     },

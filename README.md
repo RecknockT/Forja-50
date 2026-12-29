@@ -12,7 +12,7 @@ La versión en desarrollo ofrece Programación con Inkling o Qwen, [OpenCode 2.6
 
 ## Perfiles por placa
 
-En RTX 50, Qwen4 con Basalt a 96K y 128K requiere **19 GiB de RAM libre (19.456 MiB) y 13,5 GiB de VRAM libre (13.824 MiB)**. Los demás motores de programación conservan el mínimo de 15.000 MiB de RAM libre. Los contextos experimentales de 192K y 256K requieren 36 GiB libres. Este control se aplica antes de cargar el modelo y no interrumpe una sesión activa.
+En RTX 50, Qwen4 con Basalt a 96K y 128K requiere **19 GiB de RAM libre (19.456 MiB) y un mínimo de 13.000 MiB de VRAM libre para 96K o 13.600 MiB para 128K**. Los demás motores de programación conservan el mínimo de 15.000 MiB de RAM libre. Los contextos experimentales de 192K y 256K requieren 36 GiB libres. Este control se aplica antes de cargar el modelo y no interrumpe una sesión activa.
 
 | Ajuste inicial | RTX 5080 | RTX 5070 Ti | RTX 3090 |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@ En RTX 50, Qwen4 con Basalt a 96K y 128K requiere **19 GiB de RAM libre (19.456 
 | Decodificación especulativa | DFlash 2 · 8 borradores | DFlash 2 · 8 borradores | MTP · 3 borradores |
 | Validación física del perfil | RTX 5080 | Pendiente | Pendiente |
 
-Con Qwen4 en el motor principal, **Automático** elige 96K o 128K según la VRAM libre antes de iniciar. En RTX 3090 usa 128K desde 20.000 MiB y 96K entre 18.500 y 19.999 MiB. En RTX 50 usa 128K desde 14.000 MiB de VRAM libre y 96K entre 13.824 y 13.999 MiB. Podés fijar cualquiera de los dos. [Umbrales, pruebas de calidad y evaluación de alternativas](docs/REVISION-0.5.3.md). [Pruebas de memoria con OpenCode y voz](docs/BASALT.md). El respaldo seleccionable usa llama.cpp b13581 con MTP de 2 borradores y Qwen4 GSQ-RCO IQ3_XXS con su tabla Q8. Cada motor necesita su propio modelo. Inkling 2 Mini con DSpark queda como alternativa seleccionable, con 64K predeterminados. Las selecciones manuales y los archivos descargados se conservan.
+Con Qwen4 en el motor principal, **Automático** elige 96K o 128K según la VRAM libre antes de iniciar. En RTX 3090 usa 128K desde 20.000 MiB y 96K entre 18.500 y 19.999 MiB. En RTX 50 usa 128K desde 13.600 MiB de VRAM libre y 96K entre 13.000 y 13.599 MiB. Con 13.000 a 13.499 MiB, el perfil experimental de 96K aumenta la reserva de 1.050 a 1.536 MiB para que Basalt asigne menos VRAM a la caché de expertos. Puede aumentar el consumo de RAM o bajar la velocidad. Estos mínimos de inicio aún requieren validación física. Podés fijar cualquiera de los dos. [Umbrales, pruebas de calidad y evaluación de alternativas](docs/REVISION-0.5.3.md). [Pruebas de memoria con OpenCode y voz](docs/BASALT.md). El respaldo seleccionable usa llama.cpp b13581 con MTP de 2 borradores y Qwen4 GSQ-RCO IQ3_XXS con su tabla Q8. Cada motor necesita su propio modelo. Inkling 2 Mini con DSpark queda como alternativa seleccionable, con 64K predeterminados. Las selecciones manuales y los archivos descargados se conservan.
 
 En la 3090 se selecciona KVMem automáticamente y se deshabilita el motor exclusivo de RTX 50. Sus 128K emplean recuperación de historial; no equivalen a atender todos los tokens a la vez en GPU. Podés elegir 96K para reducir el consumo. Ver [perfil y límites de la 3090](docs/RTX3090.md).
 
