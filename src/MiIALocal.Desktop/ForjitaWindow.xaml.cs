@@ -16,7 +16,7 @@ internal partial class ForjitaWindow : Window
     private bool editing;
     private string previousHost = "", previousGuild = "";
 
-    internal ForjitaWindow(AppPaths paths, bool vision)
+    internal ForjitaWindow(AppPaths paths, bool vision, GromiServer[]? savedHosts = null)
     {
         this.paths = paths;
         var current = ForjitaSettings.Load(paths);
@@ -26,8 +26,17 @@ internal partial class ForjitaWindow : Window
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
         Closed += (_, _) => closed.Cancel();
         Host.Text = current.Host;
+        var hosts = savedHosts ?? GromiServers.Read();
+        if (hosts.Length > 0)
+        {
+            SavedHosts.ItemsSource = hosts.Cast<object>().Prepend("Elegí un servidor guardado en Gromi…").ToArray();
+            SavedHosts.Visibility = Visibility.Visible;
+            var index = Array.FindIndex(hosts, h => h.Address == current.Host);
+            if (current.Host.Length == 0 && hosts.Length == 1) index = 0;
+            SavedHosts.SelectedIndex = index + 1;
+        }
         Guild.Text = current.Guild;
-        previousHost = current.Host;
+        previousHost = Host.Text;
         previousGuild = current.Guild;
         Channel.Text = current.Channel;
         BotKey.Text = current.Chelebot;
@@ -138,11 +147,17 @@ internal partial class ForjitaWindow : Window
         Off.IsChecked = true;
     }
 
+    private void PickServer(object sender, SelectionChangedEventArgs e)
+    {
+        if (SavedHosts.SelectedItem is GromiServer server) Host.Text = server.Address;
+    }
+
     private void HostChanged(object sender, TextChangedEventArgs e)
     {
         if (!editing) return;
         var host = Host.Text.Trim();
         if (previousHost == host) return;
+        if (SavedHosts.SelectedItem is GromiServer selected && selected.Address != host) SavedHosts.SelectedIndex = 0;
         if (previousHost.Length != 0 && (Guild.Text.Length > 0 || links.Count > 0 || allowed.Count > 0 || BotKey.Text.Length > 0))
         {
             ClearScope();
@@ -231,10 +246,12 @@ internal partial class ForjitaWindow : Window
         var guild = Guid.NewGuid().ToString();
         var channel = Guid.NewGuid().ToString();
         var key = new string('b', 64);
-        var window = new ForjitaWindow(data, true);
+        var known = new GromiServer("quic://fixture", "Prueba", true);
+        var window = new ForjitaWindow(data, true, [known]);
         try
         {
-            window.Host.Text = "quic://fixture";
+            if (window.Host.Text != known.Address || window.Off.IsChecked != true)
+                throw new InvalidDataException("La detección debe completar la dirección sin iniciar la conexión.");
             window.ApplyDirectory([new("guild", guild, guild, "Comunidad"), new("channel", guild, channel, "Chat"),
                 new("bot", guild, new string('a', 64), "Bot"), new("person", guild, key, "Player"),
                 new("person", Guid.NewGuid().ToString(), new string('c', 64), "Other")]);
@@ -252,11 +269,11 @@ internal partial class ForjitaWindow : Window
             window.ReadSettings().Save(data);
         }
         finally { window.Close(); }
-        var reopened = new ForjitaWindow(data, true);
+        var reopened = new ForjitaWindow(data, true, [known with { Address = "quic://other" }]);
         try
         {
             var config = reopened.ReadSettings();
-            if (!config.Enabled || config.Live || config.Guild != guild || config.Channel != channel ||
+            if (config.Host != known.Address || !config.Enabled || config.Live || config.Guild != guild || config.Channel != channel ||
                 config.Players.Single() != new WarzoneLink("[TAG] Uno", key) || config.Callers.Single() != key)
                 throw new InvalidDataException("No se conservaron los vínculos de Forjita.");
             reopened.Page(reopened.CommandTab);

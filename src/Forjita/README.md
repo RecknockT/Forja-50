@@ -16,7 +16,7 @@ La prueba levanta un servidor de Gromi en loopback, dos miembros y dos bots temp
 
 ## Desde el menú Gromi
 
-1. Abrí **Gromi → Forjita · Lecheo → Conexión**. Creá la identidad, copiá su clave pública y pegá el enlace QUIC de tu servidor. **Consultar servidor** registra el manifiesto de Forjita. Pedile al administrador que instale esa clave con acceso a mensajes, contenido y miembros, y que autorice a Forjita a llamar a CheleBot.
+1. Abrí **Gromi → Forjita · Lecheo → Conexión**. Si Gromi guardó una única dirección QUIC y el campo está vacío, Forja la completa. Si hay varias, elegí una de la lista. «Última sesión» indica la última conexión guardada, que podría estar cerrada. También podés pegar la dirección manualmente. Creá la identidad y copiá su clave pública. **Consultar servidor** registra el manifiesto de Forjita. Pedile al administrador que instale esa clave con acceso a mensajes, contenido y miembros, y que autorice a Forjita a llamar a CheleBot.
 2. Volvé a consultar, elegí la comunidad y el canal de texto. En **CheleBot** seleccioná el bot y comprobá la clave. Si conocés los identificadores y las claves públicas hexadecimales podés pegarlos directamente.
 3. En **Jugadores**, elegí al miembro de Gromi, escribí el alias exacto con su tag y pulsá **Vincular jugador**. Usá **Autorizar solicitante** por separado para quienes puedan pedir el lecheo. Solo se conserva la configuración de una comunidad. Cambiarla limpia los vínculos del editor. Cancelar conserva lo guardado.
 4. Elegí **Simulación**, guardá e iniciá el chat adaptativo con visión. La simulación muestra la cantidad de candidatos en el menú. No comprueba que CheleBot aceptaría el comando.

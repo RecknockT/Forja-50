@@ -39,6 +39,7 @@
           </DockPanel>
           <TextBlock Style="{StaticResource Hint}" Text="Compartí solo la clave pública con el administrador. La clave privada queda protegida por Windows."/>
           <TextBlock Style="{StaticResource Label}" Text="Servidor de Gromi · quic://"/>
+          <ComboBox x:Name="SavedHosts" AutomationProperties.Name="Servidores guardados en Gromi" Visibility="Collapsed" SelectionChanged="PickServer" Margin="0,0,0,6"/>
           <DockPanel>
             <Button DockPanel.Dock="Right" x:Name="Discover" Click="Discover_Click" Content="Consultar servidor" Margin="8,0,0,0"/>
             <TextBox x:Name="Host" AutomationProperties.Name="Dirección QUIC" TextChanged="HostChanged"/>

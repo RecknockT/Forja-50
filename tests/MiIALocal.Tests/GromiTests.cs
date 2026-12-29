@@ -127,6 +127,28 @@ internal static class GromiTests
         try
         {
             var paths = new AppPaths(temp.FullName);
+            var session = Path.Combine(paths.Root, "session.json");
+            var servers = Path.Combine(paths.Root, "servers.json");
+            File.WriteAllText(session, """
+                {"version":1,"session":{"live":true,"mode":{"kind":"by_code","code":"abc","rendezvous_url":"https://example.invalid/"}}}
+                """);
+            File.WriteAllText(servers, """
+                [
+                  {"mode":{"kind":"by_code","code":"abc","rendezvous_url":"https://other.invalid"},"resolved_share":"quic://other"},
+                  {"mode":{"kind":"remote","server_url":"quic://direct"}},
+                  {"mode":{"kind":"remote","server_url":"http://localhost"}},
+                  {"mode":{"kind":"by_code","code":"abc","rendezvous_url":"https://example.invalid"},"resolved_share":"quic://match@host:443"}
+                ]
+                """);
+            var choices = GromiServers.Read(paths.Root);
+            if (choices.Length != 3 || choices.Count(s => s.LastSession) != 1 || choices[0].Address != "quic://match@host:443")
+                throw new Exception("Se confundieron servidores con el mismo código.");
+            File.WriteAllText(session, """{"version":1,"session":{"mode":{"kind":"remote","server_url":"quic://direct"}}}""");
+            if (GromiServers.Read(paths.Root) is not [{ Address: "quic://direct", LastSession: true }, _, _])
+                throw new Exception("La sesión directa debe aparecer primero y una sola vez.");
+            File.WriteAllText(servers, "[");
+            if (GromiServers.Read(paths.Root).Single().Address != "quic://direct")
+                throw new Exception("Se perdió la dirección directa durante una escritura.");
             var key = new string('a', 64);
             var dry = new ForjitaSettings("quic://fixture", Guid.NewGuid().ToString(), Guid.NewGuid().ToString(),
                 new string('b', 64), new("", "", "", ""), [key], [new("Uno", key)], false, true);

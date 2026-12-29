@@ -91,12 +91,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.31 · Forjita y CheleBot en el menú Gromi
+            0.5.32 · Detección de servidores de Gromi
 
-            - Desde Gromi → Forjita · Lecheo podés configurar la conexión, vincular jugadores de Warzone y autorizar solicitantes por separado.
-            - El conector empieza apagado en configuraciones nuevas. Con el chat adaptativo y la visión activos, probá «@Forjita lecheá» con una captura en modo Simulación para contar candidatos sin afectar el ranking.
-            - El modo Automático puede modificar el ranking. Requiere instalar el agente con su propia identidad en la comunidad, permitir llamadas a CheleBot y confirmar los parámetros reales de Lechear con su creador.
-            - Forjita selecciona daños inferiores a 2.000, comprueba el total y bloquea marcadores repetidos. La lectura puede fallar. La integración se probó con un bot simulado.
+            - En Gromi → Forjita · Lecheo → Conexión, Forja completa la dirección QUIC si hay un solo servidor guardado y el campo está vacío.
+            - Si hay varios servidores, podés elegirlos en la lista. «Última sesión» identifica la sesión guardada, que puede estar cerrada.
+            - Se conserva la dirección configurada. La detección es local y no conecta al bot. Usá «Consultar servidor» para continuar.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'
