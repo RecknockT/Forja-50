@@ -4,6 +4,8 @@ El perfil automático usa [Basalt 0.10.0](https://github.com/jesdga95/basalt/rel
 
 Ver la [comparación de Basalt 0.10.0 y 0.11.0 en el chat de Forja](BASALT-CHAT-5080.md) para consultar tiempos de edición, precarga y memoria en una RTX 5080.
 
+La [evaluación de Basalt 0.12.0 en la RTX 5080](basalt-012-5080/README.md) reúne las 36 corridas y explica por qué se mantiene la 0.10.0.
+
 ## Precarga al volver a una conversación
 
 En la compilación de desarrollo, Forja espera 120 ms al seleccionar un chat. Cuando el agente informa los tokens usados, la precarga se omite si quedan 16.384 tokens o menos. La versión anterior esperaba 450 ms y omitía la precarga desde el 80 % de uso. Cambiar de chat cancela la preparación pendiente. Se mantienen los filtros para historial activo, herramientas, adjuntos y poca RAM.
