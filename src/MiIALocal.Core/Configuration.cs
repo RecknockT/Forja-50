@@ -13,7 +13,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.5.32-dev";
+    public const string Version = "0.5.33-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -30,10 +30,10 @@ public static class ReleaseProfile
     }
     public static readonly DownloadAsset NativeEngine = new("ninfer5080", "Motor NInfer nativo Windows", "https://github.com/RecknockT/Forja-50/releases/download/ninfer-native-aee9106/ninfer-native-windows-sm120a-aee9106.zip", "db7b60c45f880dfdfed92a964270759b02ffb3b9e94817127593d49d1ff80524", "ninfer-native-windows-sm120a-aee9106.zip", 243616338);
     public static readonly bool AgentV2 = Environment.GetEnvironmentVariable("FORJA_OPENCODE_V2") != "0";
-    public static string AgentVersion => AgentV2 ? "2.6.7" : "1.19.6";
+    public static string AgentVersion => AgentV2 ? "2.7.0" : "1.19.6";
     public static readonly DownloadAsset Agent = AgentV2
-        ? new("opencode-v2-2.6.7", "OpenCode 2", "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-windows-x64.zip",
-            "f0714eb89b2dc8390b75f1a739f7ac6bd1a873b046db6673672dd9d8d939f1c2", "opencode-2.6.7.zip", 131273528)
+        ? new("opencode-v2-2.7.0", "OpenCode 2", "https://github.com/anomalyco/opencode/releases/download/v2.7.0/opencode-windows-x64.zip",
+            "f4c6984bf4c2a1992ddaba521ffb6d2010928257b625a73c503f7f793c0dd7fa", "opencode-2.7.0.zip", 132624136)
         : new("opencode", "Agente OpenCode", "https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-windows-x64.zip", "fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc", "opencode-1.19.6.zip", 81943749);
     public static readonly DownloadAsset Git = new("git", "Git portable", "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip", "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28", "mingit-2.56.1.2.zip", 52686313);
     public static readonly DownloadAsset GitHubCredentialManager = new("github-gcm", "Inicio de sesión de GitHub", "https://github.com/git-ecosystem/git-credential-manager/releases/download/v3.0.2/gcm-win-x64-3.0.2.zip", "9d2bef6e42a37654ea7ef33172bbcf1b6a1df6191fcf6a57dfbf39e1cbc27a0f", "gcm-win-x64-3.0.2.zip", 20793237);

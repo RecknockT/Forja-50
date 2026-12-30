@@ -246,6 +246,24 @@ internal static class GromiTests
         if (!GromiLight.UseGpu(0, 7168, 6144) || GromiLight.UseGpu(1, 16384, 16384)
             || GromiLight.UseGpu(0, 7167, 6144) || GromiLight.UseGpu(0, 7168, 6143))
             throw new Exception("La GPU debe tener margen y estar fuera del juego");
+        if (!GromiLight.AsksGameTitle("@Lisan al-Gaib De que juego es esta imagen?") ||
+            !GromiLight.AsksGameTitle("¿Cómo se llama este videojuego?") ||
+            GromiLight.AsksGameTitle("¿Qué juego es mejor para esta PC?") ||
+            GromiLight.AsksGameTitle("¿Quién hizo menos de 2000 de daño?"))
+            throw new Exception("Clasificación incorrecta de pregunta visual");
+        var evidence = new System.Text.Json.Nodes.JsonObject
+        {
+            ["scene"] = "gameplay", ["view"] = "first_person", ["landscape"] = "island",
+            ["hands"] = "gloves_holding_straps", ["minimap"] = "top_left", ["style"] = "realistic"
+        };
+        if (!GromiLight.GameAnswer(evidence).Contains("Parece Call of Duty: Warzone"))
+            throw new Exception("Falta la identificación tentativa");
+        evidence["minimap"] = "unknown";
+        if (GromiLight.GameAnswer(evidence).Contains("Warzone"))
+            throw new Exception("Se asignó un juego sin evidencia suficiente");
+        evidence["visible_title"] = "Otro juego";
+        if (!GromiLight.GameAnswer(evidence).Contains("Otro juego"))
+            throw new Exception("Se ignoró el título visible");
         await VisionPipeAsync();
         if (!GromiLight.VisionFits(true, 3328, 4608) || GromiLight.VisionFits(true, 3327, 6000) ||
             GromiLight.VisionFits(true, 5000, 4607) || !GromiLight.VisionFits(false, 4608, 5120) ||

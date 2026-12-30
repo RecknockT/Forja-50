@@ -91,11 +91,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.32 · Detección de servidores de Gromi
+            0.5.33 · Identificación de juegos en Gromi y OpenCode 2.7.0
 
-            - En Gromi → Forjita · Lecheo → Conexión, Forja completa la dirección QUIC si hay un solo servidor guardado y el campo está vacío.
-            - Si hay varios servidores, podés elegirlos en la lista. «Última sesión» identifica la sesión guardada, que puede estar cerrada.
-            - Se conserva la dirección configurada. La detección es local y no conecta al bot. Usá «Consultar servidor» para continuar.
+            - Al preguntar de qué juego es una captura, el chat adaptativo analiza la imagen por separado del historial y la personalidad del agente.
+            - Puede sugerir Warzone si coinciden varias pistas del paracaídas, la isla y la interfaz. Si faltan indicios, avisa que no puede identificar el juego con confianza.
+            - El agente de programación usa OpenCode 2.7.0. Si falta el componente, pulsá «Preparar IA». Se mantienen Qwen4 y Basalt 0.10.0 en RTX 50.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

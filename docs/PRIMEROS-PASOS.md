@@ -120,7 +120,7 @@ En la edición portable, **Descargar portable** guarda el ZIP verificado y muest
 
 ### Actualización a OpenCode 2
 
-Forja 0.5.3-dev usa OpenCode 2.6.7. Si falta el nuevo componente, pulsá **Preparar IA**. Al iniciar la IA por primera vez, Forja convierte una copia de los chats de OpenCode 1 y los incorpora al historial de la versión 2. Dejá espacio en el disco para esa copia temporal. La duración depende del tamaño del historial.
+Forja usa OpenCode 2.7.0. Si falta el nuevo componente, pulsá **Preparar IA**. Al iniciar la IA por primera vez, Forja convierte una copia de los chats de OpenCode 1 y los incorpora al historial de la versión 2. Dejá espacio en el disco para esa copia temporal. La duración depende del tamaño del historial.
 
 Se conservan los originales, los proyectos ocultos, los chats fijados y archivados y la última selección por carpeta. Si ya probaste la versión 2, tienen prioridad sus conversaciones y selecciones. Una interrupción permite reintentar al iniciar la IA. La migración no traslada autorizaciones de herramientas.
 

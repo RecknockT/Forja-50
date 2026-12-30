@@ -333,9 +333,11 @@ await Test("Migración del contexto manual y persistencia del automático", () =
 
 await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
 {
+    Assert(BasaltProfile.Engine.Id == "basalt-0.10.0" && BasaltProfile.Engine.FileName == "basalt-v0.10.0-windows-x64.zip"
+        && BasaltProfile.Engine.Sha256.Length == 64, "Motor de Basalt incorrecto");
     if (ReleaseProfile.AgentV2)
         Assert(ReleaseProfile.Agent.Id.EndsWith(ReleaseProfile.AgentVersion)
-            && ReleaseProfile.Agent.FileName == "opencode-2.6.7.zip"
+            && ReleaseProfile.Agent.FileName == "opencode-2.7.0.zip"
             && ReleaseProfile.Agent.Sha256.Length == 64, "Se reutiliza un agente anterior");
     var preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
     Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13753")
@@ -901,7 +903,8 @@ await Test("OpenCode 2 conserva el proveedor local, los permisos y la lectura de
     var rules = doc.RootElement.GetProperty("permissions").EnumerateArray().ToArray();
     bool Rule(string action, string pattern, string effect) => rules.Any(r => r.GetProperty("action").GetString() == action
         && r.GetProperty("resource").GetString() == pattern && r.GetProperty("effect").GetString() == effect);
-    Assert(Rule("external_directory", "*", "ask") && Rule("subagent", "*", "deny") && Rule("shell", "*git *push*", "ask"),
+    Assert(Rule("external_directory", "*", "ask") && Rule("subagent", "*", "deny") && Rule("shell", "*git *push*", "ask")
+        && Rule("opencode_api", "*", "deny") && Rule("webfetch", "*", "ask"),
         "No se preservaron los límites de permisos.");
     using var page = System.Text.Json.JsonDocument.Parse("""{"data":[{"type":"idle","outcome":"succeeded"},{"type":"assistant","time":{"completed":10},"finish":"stop","content":[{"type":"reasoning","text":"interno"},{"type":"text","text":"Listo"}]}]}""");
     Assert(AgentSessions.CompletedReplyV2(page.RootElement, 8) == "Listo" && AgentSessions.CompletedReplyV2(page.RootElement, 11) is null,

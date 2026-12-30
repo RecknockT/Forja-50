@@ -82,6 +82,10 @@ public static class AgentConfiguration
             else foreach (var item in rule.Value.EnumerateObject())
                 permissions.Add(new { action, resource = item.Name, effect = item.Value.GetString() });
         }
+        // Code Mode usa permisos propios, independientes de las reglas de shell.
+        permissions.Add(new { action = "opencode_api", resource = "*", effect = "deny" });
+        if (!config.GetProperty("permission").TryGetProperty("*", out _))
+            permissions.Add(new { action = "webfetch", resource = "*", effect = "ask" });
         return JsonSerializer.Serialize(new
         {
             model = config.GetProperty("model"), default_agent = "build", update = "disable", share = "disabled",
