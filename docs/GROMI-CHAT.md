@@ -1,5 +1,7 @@
 # Chat adaptativo de Gromi
 
+El chat puede analizar imágenes adjuntas con el modelo visual. No puede buscar en Internet ni abrir enlaces. Podés consultar las [pruebas de texto y visión y el alcance de la conexión local](ACTUALIZACIONES-2026-12-30.md#internet-en-el-chat-de-gromi).
+
 En la barra superior, abrí **Gromi ▾** junto a **Ayuda** y elegí **Iniciar chat adaptativo**. En Gromi seleccioná **Forja 50**. Dejá la IA principal apagada al jugar. El menú muestra el estado y permite cancelar el inicio o detener el chat. Se inicia a pedido en cada sesión y se detiene al cerrar Forja.
 
 - **Permitir GPU fuera del juego** está activado de forma predeterminada para texto y visión.

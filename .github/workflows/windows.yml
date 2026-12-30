@@ -91,11 +91,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.33 · Identificación de juegos en Gromi y OpenCode 2.7.0
+            0.5.34 · Motores de chat y preparación de voz
 
-            - Al preguntar de qué juego es una captura, el chat adaptativo analiza la imagen por separado del historial y la personalidad del agente.
-            - Puede sugerir Warzone si coinciden varias pistas del paracaídas, la isla y la interfaz. Si faltan indicios, avisa que no puede identificar el juego con confianza.
-            - El agente de programación usa OpenCode 2.7.0. Si falta el componente, pulsá «Preparar IA». Se mantienen Qwen4 y Basalt 0.10.0 en RTX 50.
+            - Actualizamos llama.cpp a b13815 para el chat de Gromi y los perfiles compatibles con CUDA. Forjita incorpora nuevas versiones de Tokio y Serde.
+            - La preparación de voz ahora detecta paquetes desactualizados aunque el tokenizador siga igual. Se actualizaron NumPy y regex en los entornos correspondientes.
+            - Se mantienen Qwen4 y Basalt 0.10.0 como perfil principal en RTX 50. Si Forja solicita componentes, pulsá «Preparar IA».
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

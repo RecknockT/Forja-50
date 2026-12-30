@@ -7,7 +7,7 @@ public static class InklingProfile
     public const string ModelId = "inkling-local";
     public const string ModelName = "Inkling 2 Mini · GSQ-RCO IQ3_S";
     private static readonly bool Preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
-    public static readonly string RuntimeVersion = Preview ? "b13638" : "b13753";
+    public static readonly string RuntimeVersion = Preview ? "b13638" : "b13815";
     public const int Context = 65536;
     public const int ExperimentalContext = 98304;
     public const int MaxExperimentalContext = 131072;
@@ -34,8 +34,8 @@ public static class InklingProfile
     public static readonly DownloadAsset Engine = Preview
         ? new("llama-inkling-b13638", "llama.cpp b13638 (preview)", RuntimeUrl + EngineArchive,
             "fd48ef33c75a1e04cd74f54668caff12edf4119885ee41a0ee20237bea649c64", EngineArchive, 241000617)
-        : new("llama-inkling-b13753", "llama.cpp " + RuntimeVersion, RuntimeUrl + EngineArchive,
-        "564f1c511ed94d4443b422e3132364a8a01cd5cd2c7a437f2a514778b93d1e65", EngineArchive, 230512208);
+        : new("llama-inkling-b13815", "llama.cpp " + RuntimeVersion, RuntimeUrl + EngineArchive,
+        "06ba1d488afbf7b06ad5acafeb1ece01482efd52c90d6c7c1f94951f7bd08ed4", EngineArchive, 230791746);
     public static readonly DownloadAsset Cuda = new("llama-inkling-cuda", "Bibliotecas CUDA 13.5", RuntimeUrl + CudaArchive,
         "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba", CudaArchive, 426314199);
     public static readonly string[] CudaLibraries = ["cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll"];

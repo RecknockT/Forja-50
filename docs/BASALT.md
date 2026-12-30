@@ -1,5 +1,7 @@
 # Qwen4 en RTX 50
 
+La [comparación del 30 de diciembre de 2026](ACTUALIZACIONES-2026-12-30.md) detalla por qué se conserva la 0.10.0, con tiempos del chat, memoria y residencia de expertos en 96K y 128K.
+
 El perfil automático usa [Basalt 0.10.0](https://github.com/jesdga95/basalt/releases/tag/v0.10.0) y un [archivo NVFP4 de 34,4 GB](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/e986e975935d96b01f491dd9f9bf4ca9dce112d5). El motor lee la tabla de embeddings directamente del SSD, usa KV INT8 y DFlash 2 con hasta ocho borradores. El límite de 8 GiB se aplica a la memoria residente de expertos. El proceso también necesita memoria para trabajar.
 
 Ver la [comparación de Basalt 0.10.0 y 0.11.0 en el chat de Forja](BASALT-CHAT-5080.md) para consultar tiempos de edición, precarga y memoria en una RTX 5080.

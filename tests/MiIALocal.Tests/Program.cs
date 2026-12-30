@@ -340,9 +340,18 @@ await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
             && ReleaseProfile.Agent.FileName == "opencode-2.7.0.zip"
             && ReleaseProfile.Agent.Sha256.Length == 64, "Se reutiliza un agente anterior");
     var preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
-    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13753")
-        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13753")
-        && QwenPlannerProfile.Engine.FileName.Contains("b13753"), "Se mezclaron los motores");
+    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13815")
+        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13815")
+        && QwenPlannerProfile.Engine.FileName.Contains("b13815"), "Se mezclaron los motores");
+    Assert(GromiLight.Engine.Id == "gromi-cpu-b13815"
+        && GromiLight.Engine.FileName == "llama-b13815-bin-win-cpu-x64.zip"
+        && GromiLight.Engine.Bytes == 27823951, "Paquete de CPU de Gromi incorrecto");
+    if (!preview)
+        Assert(InklingProfile.Engine.Sha256 == QwenPlannerProfile.Engine.Sha256
+            && InklingProfile.Engine.Bytes == QwenPlannerProfile.Engine.Bytes, "Los paquetes CUDA deben coincidir");
+    Assert(BasaltProfile.Packages.Any(p => p.FileName == "numpy-2.6.0-cp312-cp312-win_amd64.whl")
+        && BasaltProfile.Packages.Any(p => p.FileName == "regex-2026.12.32-cp312-cp312-win_amd64.whl"),
+        "Paquetes de Python de Basalt incorrectos");
     return Task.CompletedTask;
 });
 
@@ -1243,6 +1252,16 @@ await Test("Voz: Qwen3-TTS rechaza paquetes falsos y respeta la cancelación", a
     using var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[11133606]) }));
     await Throws<InvalidDataException>(() => profile.PrepareAsync(new VerifiedDownloader(http), null, default));
     Assert(!File.Exists(profile.Executable) && !profile.Ready, "Se activó un paquete inválido.");
+    var downloadBefore = profile.DownloadMB;
+    var engine = Path.GetDirectoryName(profile.Executable)!;
+    foreach (var module in new[] { "numpy", "tokenizers", "onnxruntime", "packaging" })
+    {
+        Directory.CreateDirectory(Path.Combine(engine, module));
+        File.WriteAllText(Path.Combine(engine, module, "__init__.py"), "");
+    }
+    File.WriteAllText(profile.Executable, "");
+    File.WriteAllText(Path.Combine(engine, ".ready-5cd2d899126eb8d1"), "1");
+    Assert(profile.DownloadMB == downloadBefore, "El marcador del tokenizador anterior ocultó la actualización de NumPy.");
     using var worker = new QwenVoiceWorker();
     await Throws<OperationCanceledException>(() => worker.GenerateAsync(profile, "missing.py",
         QwenVoice.Deep, "prueba", (_, _) => Task.CompletedTask, new CancellationToken(true)));

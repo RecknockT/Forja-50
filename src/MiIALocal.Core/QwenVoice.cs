@@ -8,7 +8,9 @@ public sealed partial class QwenVoice(AppPaths paths)
     public string Folder => Path.Combine(paths.Runtime, "qwen3-tts-int4");
     private string Engine => Path.Combine(Folder, "cpu-v1");
     public string Executable => Path.Combine(Engine, "python.exe");
-    private static string EngineMarker => ".ready-" + Packages.Single(p => p.Id == "qwen-tts-tokenizers").Sha256[..16];
+    private static string EngineMarker => ".ready-" + Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Concat(Packages.Select(p => p.Sha256)))))[..16];
     private bool EngineReady => File.Exists(Executable) && File.Exists(Path.Combine(Engine, EngineMarker))
         && new[] { "numpy", "tokenizers", "onnxruntime", "packaging" }.All(name => File.Exists(Path.Combine(Engine, name, "__init__.py")));
     private bool Present(DownloadAsset asset) => new FileInfo(Path.Combine(Folder, asset.FileName)) is { Exists: true } f && f.Length == asset.Bytes;

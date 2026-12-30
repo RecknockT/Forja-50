@@ -25,8 +25,8 @@ public sealed partial class QwenVoice
     [
         ReleaseProfile.EmbeddedPython,
         new("qwen-tts-numpy", "Qwen3-TTS · numpy",
-            "https://files.pythonhosted.org/packages/d1/71/b1ce51834c21020d189332979d38ba7350eb6cd7ca8c8ec424a663b0ca6f/numpy-2.5.5-cp312-cp312-win_amd64.whl",
-            "919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30", "numpy-2.5.5-cp312-cp312-win_amd64.whl", 12580189),
+            "https://files.pythonhosted.org/packages/ae/11/23aa5d640f133b5927b5a013c2b1f05952e12b9ecd35ddc10026864119c9/numpy-2.6.0-cp312-cp312-win_amd64.whl",
+            "ab5d5c7f89194f1d0dc7c3595ec2394e47e3ff2633d954393bf2a2de84e209e4", "numpy-2.6.0-cp312-cp312-win_amd64.whl", 14049458),
         new("qwen-tts-onnxruntime", "Qwen3-TTS · onnxruntime",
             "https://files.pythonhosted.org/packages/a9/3e/27039badc39a1b01628b6b40b1ff1bf4a886e6dfb2f311c483606b7c86f7/onnxruntime-1.32.0-cp312-cp312-win_amd64.whl",
             "efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40", "onnxruntime-1.32.0-cp312-cp312-win_amd64.whl", 16698767),
