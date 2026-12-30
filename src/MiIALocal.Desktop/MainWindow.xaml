@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.34-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.35-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -391,6 +391,18 @@
                     <Button x:Name="MemoryTest" Content="Probar memoria" Visibility="Collapsed" Click="MemoryTest_Click" HorizontalAlignment="Left" Margin="10,0,0,0" Padding="13,7"/>
                   </WrapPanel>
                   <TextBlock x:Name="ContextAvailability" TextWrapping="Wrap" Foreground="#BABCBE" FontSize="12" Margin="0,8,0,0"/>
+                  <StackPanel x:Name="ReasoningPanel" Visibility="Collapsed" Margin="0,16,0,4">
+                    <TextBlock Text="Razonamiento de Qwen4" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <ComboBox x:Name="ReasoningChoice" Padding="8" MinWidth="300" HorizontalAlignment="Left"
+                              AutomationProperties.Name="Razonamiento de Qwen4"
+                              SelectionChanged="ReasoningChoice_SelectionChanged">
+                      <ComboBoxItem Content="Bajo · 1.024 tokens"/>
+                      <ComboBoxItem Content="Estándar · 2.048 tokens"/>
+                      <ComboBoxItem Content="Alto · 4.096 tokens"/>
+                      <ComboBoxItem Content="Máximo · xhigh"/>
+                    </ComboBox>
+                    <TextBlock x:Name="ReasoningHint" TextWrapping="Wrap" Foreground="#BABCBE" FontSize="12" Margin="0,8,0,0"/>
+                  </StackPanel>
                   <TextBlock x:Name="ContextHint" TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>

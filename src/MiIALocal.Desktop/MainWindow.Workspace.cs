@@ -60,6 +60,7 @@ public partial class MainWindow
         WorkspaceDocument.Attach(browser, () => runtime.AgentPort, () => new
         {
             fontSize = Math.Clamp(settings.ChatFontSize, 13, 21), engine = ChatEngine.Text, gpu = hardware?.SelectedGpu?.Profile, limit = settings.ContextTokens,
+            reasoning = settings.EngineMode == EngineMode.Basalt ? (int?)settings.ReasoningLevel : null,
             browsing = runtime.Browsing, permission = PermissionChoice.SelectedIndex, voice = !runtime.Browsing && VoiceAllowed, vision = settings.EngineMode == EngineMode.Basalt
         });
         browser.WebMessageReceived += WorkspaceMessage;
@@ -100,6 +101,10 @@ public partial class MainWindow
             var ct = memoryLifetime.Token;
             switch (action)
             {
+                case "reasoning" when settings.EngineMode == EngineMode.Basalt && value.ValueKind == JsonValueKind.Number
+                    && value.TryGetInt32(out var level) && Enum.IsDefined((QwenReasoning)level):
+                    SetReasoning((QwenReasoning)level);
+                    return;
                 case "cancelPreload": runtime.CancelPreload(); return;
                 case "font" when value.TryGetInt32(out var size) && size is >= 13 and <= 21:
                     settings.ChatFontSize = size;

@@ -663,6 +663,13 @@ public partial class MainWindow : Window
         EditInstructions.IsEnabled = available;
         PermissionChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
         ContextChoice.IsEnabled = available && runtime.State is RuntimeState.Stopped or RuntimeState.Error;
+        ReasoningPanel.Visibility = settings.Mode == AppMode.Programming && settings.EngineMode == EngineMode.Basalt
+            ? Visibility.Visible : Visibility.Collapsed;
+        ReasoningChoice.SelectedIndex = (int)settings.ReasoningLevel;
+        ReasoningChoice.IsEnabled = available;
+        ReasoningHint.Text = settings.ReasoningLevel == QwenReasoning.XHigh
+            ? "Desde la próxima consulta, sin límite separado para pensar. Puede agotar la salida antes de responder."
+            : "Se aplica a la próxima consulta sin reiniciar la IA. Un nivel más alto puede aumentar la espera.";
         MemoryTest.Visibility = settings.Mode != AppMode.Visual && settings.EngineMode == EngineMode.Basalt ? Visibility.Visible : Visibility.Collapsed;
         MemoryTest.IsEnabled = ContextChoice.IsEnabled && StartButton.IsEnabled && !visualPane.IsActive;
         MemoryTest.ToolTip = MemoryTest.IsEnabled ? "Medir el contexto elegido con datos de prueba y una imagen." :
@@ -839,6 +846,35 @@ public partial class MainWindow : Window
         settings.Mode = requested; paths.SaveSettings(settings); ApplyWorkspaceToUi(); RefreshControls();
         StatusLabel.Text = requested == AppMode.Visual ? "Modo visual seleccionado. Prepará sus modelos y pulsá Iniciar IA." : "Modo programación seleccionado. Elegí tu proyecto e iniciá la IA.";
     }
+    private void ReasoningChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (settings?.EngineMode != EngineMode.Basalt || ReasoningChoice.SelectedIndex < 0) return;
+        try { SetReasoning((QwenReasoning)ReasoningChoice.SelectedIndex); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, ex.Message, "Forja 50", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void SetReasoning(QwenReasoning level)
+    {
+        var previous = settings.ReasoningLevel;
+        if (previous == level) return;
+        settings.ReasoningLevel = level;
+        try { paths.SaveSettings(settings); }
+        catch
+        {
+            settings.ReasoningLevel = previous;
+            ReasoningChoice.SelectedIndex = (int)previous;
+            throw;
+        }
+        runtime.CancelPreload();
+        RefreshControls();
+        if (OwnChat && CurrentSession() is { } sid)
+            Chat.CoreWebView2?.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(
+                new { sid, type = "reasoning", level = (int)level }));
+    }
+
     private void ContextChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (settings is null || paths is null || populatingContext) return; // XAML may raise this during InitializeComponent.

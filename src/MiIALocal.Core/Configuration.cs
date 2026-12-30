@@ -6,6 +6,7 @@ public sealed record DownloadAsset(string Id, string Name, string Url, string Sh
 
 /// <summary>Motor con el que se atiende la inferencia. Cada modo usa su propio binario, modelo y argumentos.</summary>
 public enum EngineMode { KvMem, NInfer5080, Inkling, Qwen4, Basalt }
+public enum QwenReasoning { Low, Standard, High, XHigh }
 public enum AppMode { Programming, Visual }
 
 public static class ReleaseProfile
@@ -13,7 +14,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.5.34-dev";
+    public const string Version = "0.5.35-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -75,6 +76,11 @@ public sealed class AppSettings
     public bool GromiVisionEnabled { get; set; }
     public VisualSettings Visual { get; set; } = new();
     public int ContextTokens { get; set; } = QwenPlannerProfile.Context;
+    public QwenReasoning ReasoningLevel
+    {
+        get;
+        set => field = Enum.IsDefined(value) ? value : QwenReasoning.Standard;
+    } = QwenReasoning.Standard;
     public string ReplyVoice
     {
         get;

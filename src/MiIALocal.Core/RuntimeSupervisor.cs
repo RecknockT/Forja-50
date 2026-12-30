@@ -170,7 +170,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 model = settings.EngineMode switch
                 {
                     EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog,
-                        BeforeLoad?.FreeMiB ?? gpu.FreeMiB),
+                        BeforeLoad?.FreeMiB ?? gpu.FreeMiB, settings.ReasoningLevel),
                     EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
                         PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
                         PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
@@ -259,15 +259,23 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
         History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
     }
 
-    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, long freeMiB)
+    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, long freeMiB, QwenReasoning level)
     {
-        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, freeMiB);
+        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, freeMiB, level);
         var adapter = Path.Combine(AppContext.BaseDirectory, "basalt_chat.py");
-        if (ReleaseProfile.AgentV2 && File.Exists(adapter))
-            args = ["-B", adapter, .. args.Skip(3)];
+        if (!File.Exists(adapter))
+            throw new FileNotFoundException("Falta el adaptador de razonamiento de Qwen4.", adapter);
+        args = ["-B", adapter, .. args.Skip(3)];
         return OwnedProcess.Start(BasaltProfile.Python(paths), args,
             BasaltProfile.Root(paths), log, new Dictionary<string, string>
             {
+                ["FORJA_SETTINGS"] = paths.SettingsFile,
+                ["FORJA_REASONING"] = System.Text.Json.JsonSerializer.Serialize(
+                    Enum.GetValues<QwenReasoning>().Select(value =>
+                    {
+                        var profile = BasaltProfile.Reasoning(value);
+                        return new { profile.Effort, profile.Budget };
+                    })),
                 ["FORJA_PREFIX_DIR"] = Path.Combine(paths.Root, "chat-prefix"),
                 ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
                 ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"

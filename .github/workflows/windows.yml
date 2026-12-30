@@ -91,11 +91,11 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.34 · Motores de chat y preparación de voz
+            0.5.35 · Nivel de razonamiento de Qwen4
 
-            - Actualizamos llama.cpp a b13815 para el chat de Gromi y los perfiles compatibles con CUDA. Forjita incorpora nuevas versiones de Tokio y Serde.
-            - La preparación de voz ahora detecta paquetes desactualizados aunque el tokenizador siga igual. Se actualizaron NumPy y regex en los entornos correspondientes.
-            - Se mantienen Qwen4 y Basalt 0.10.0 como perfil principal en RTX 50. Si Forja solicita componentes, pulsá «Preparar IA».
+            - Con Qwen4 original o sin censura en Basalt, elegí Bajo, Estándar, Alto o Máximo (xhigh) junto al modelo en el chat integrado o desde Configuración → Modelo y contexto.
+            - La elección se guarda y se aplica a la próxima consulta sin reiniciar la IA. El valor predeterminado sigue siendo Estándar, con 2.048 tokens de razonamiento.
+            - Máximo comparte el límite de salida con la respuesta final. En tareas largas puede consumirlo antes de responder.
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

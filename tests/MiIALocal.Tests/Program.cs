@@ -331,6 +331,36 @@ await Test("Migración del contexto manual y persistencia del automático", () =
     return Task.CompletedTask;
 });
 
+await Test("Razonamiento de Qwen4: migración, persistencia y presupuestos de Basalt", () =>
+{
+    var store = new AppPaths(Path.Combine(root, "qwen-reasoning"));
+    store.SaveSettings(new());
+    File.WriteAllText(store.SettingsFile, """{"EngineMode":4,"ContextTokens":98304}""");
+    var settings = store.LoadSettings();
+    Assert(settings.ReasoningLevel == QwenReasoning.Standard, "Cambió el perfil predeterminado.");
+    foreach (var (level, effort, budget) in new[]
+    {
+        (QwenReasoning.Low, "low", 1024), (QwenReasoning.Standard, "", 2048),
+        (QwenReasoning.High, "high", 4096), (QwenReasoning.XHigh, "xhigh", 0)
+    })
+    foreach (var context in new[] { 98304, 131072 })
+    {
+        settings.ReasoningLevel = level;
+        settings.ContextTokens = context;
+        store.SaveSettings(settings);
+        var saved = store.LoadSettings();
+        Assert(saved.ReasoningLevel == level && saved.ContextTokens == context, "Se perdió la selección.");
+        Assert(BasaltProfile.Reasoning(level).Effort == effort, "Intensidad incorrecta.");
+        using var json = System.Text.Json.JsonDocument.Parse(BasaltProfile.Configuration("test", 0, context, 14500, saved.ReasoningLevel));
+        var model = json.RootElement.GetProperty("models")[0];
+        Assert(model.GetProperty("reasoning-budget-tokens").GetInt32() == budget &&
+            model.GetProperty("max-context").GetInt32() == context, "Presupuesto o contexto incorrecto.");
+    }
+    File.WriteAllText(store.SettingsFile, """{"ReasoningLevel":99,"ContextTokens":98304,"EngineMode":4}""");
+    Assert(store.LoadSettings().ReasoningLevel == QwenReasoning.Standard, "Nivel desconocido sin normalizar.");
+    return Task.CompletedTask;
+});
+
 await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
 {
     Assert(BasaltProfile.Engine.Id == "basalt-0.10.0" && BasaltProfile.Engine.FileName == "basalt-v0.10.0-windows-x64.zip"

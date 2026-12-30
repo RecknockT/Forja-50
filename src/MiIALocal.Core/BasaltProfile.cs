@@ -130,7 +130,15 @@ public static class BasaltProfile
             throw new InvalidOperationException(problem);
     }
 
-    public static string Configuration(string model, int gpu, int context, long freeMiB)
+    public static (string Effort, int Budget) Reasoning(QwenReasoning level) => level switch
+    {
+        QwenReasoning.Low => ("low", 1024),
+        QwenReasoning.High => ("high", 4096),
+        QwenReasoning.XHigh => ("xhigh", 0), // Sin límite independiente. Sigue vigente la salida total.
+        _ => ("", 2048) // Conservar la plantilla y el presupuesto originales.
+    };
+
+    public static string Configuration(string model, int gpu, int context, long freeMiB, QwenReasoning level = QwenReasoning.Standard)
     {
         Validate(context);
         var minimum = MinimumFreeFor(context);
@@ -149,16 +157,16 @@ public static class BasaltProfile
             models = new[] { new Dictionary<string, object>
             {
                 ["model"] = model, ["alias"] = QwenPlannerProfile.ModelId, ["gpu"] = gpu.ToString(CultureInfo.InvariantCulture),
-                ["max-context"] = context, ["kv"] = "int8", ["reasoning-budget-tokens"] = 2048,
+                ["max-context"] = context, ["kv"] = "int8", ["reasoning-budget-tokens"] = Reasoning(level).Budget,
                 ["vision"] = "dynamic"
             } }
         });
     }
 
-    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, long freeMiB)
+    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, long freeMiB, QwenReasoning level = QwenReasoning.Standard)
     {
         var config = Path.Combine(paths.Root, "basalt.json");
-        AppPaths.AtomicWrite(config, Configuration(model, gpu, context, freeMiB));
+        AppPaths.AtomicWrite(config, Configuration(model, gpu, context, freeMiB, level));
         return ["-B", "-m", "serve.server", "--engine-bin", Binary(paths), "--health-loading", "503",
             "--config", config, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key];
     }

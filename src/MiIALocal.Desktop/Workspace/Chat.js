@@ -902,6 +902,16 @@ function prefs(){
     el("p","Ctrl+N  Nuevo chat     ·     Ctrl+K  Buscar chats\nCtrl+F  Buscar mensajes     ·     Ctrl+O  Abrir carpeta\nCtrl+B  Mostrar u ocultar barra lateral     ·     Ctrl+,  Ajustes\n↑  Recuperar pedido anterior con el editor vacío\nEnter  Enviar     ·     Mayús+Enter  Nueva línea\nCtrl+Enter  Orientar la tarea activa"));
 }
 $("prefs").onclick=prefs;
+const reasoning=$("reasoning");
+if(Number.isInteger(cfg.reasoning)){
+  reasoning.hidden=false;
+  reasoning.selectedIndex=cfg.reasoning;
+  reasoning.onchange=()=>{
+    const level=reasoning.selectedIndex;
+    reasoning.selectedIndex=cfg.reasoning;
+    host("reasoning",level);
+  };
+}
 $("permissions").selectedIndex=cfg.permission;
 $("permissions").onchange=()=>{
   const mode=$("permissions").selectedIndex;
@@ -945,6 +955,11 @@ for(const id of ["talk","mic","sound","silence"]){
 bridge?.addEventListener("message",event=>{
   const m=event.data;
   if(m.sid!==sid)return;
+  if(m.type==="reasoning"){
+    cfg.reasoning=m.level;
+    reasoning.selectedIndex=m.level;
+    if(running)notice("El nuevo nivel se aplicará a la próxima consulta.");
+  }
   if(m.type==="version"){
     versionRequests.get(m.requestId)?.(m);
     versionRequests.delete(m.requestId);
