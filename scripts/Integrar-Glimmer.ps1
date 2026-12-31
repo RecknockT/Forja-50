@@ -2,11 +2,11 @@
 param([Parameter(Mandatory)][string]$Aplicacion)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$archive = Join-Path $repo 'artifacts/glimmer-sm120a-1.zip'
+$archive = Join-Path $repo 'artifacts/glimmer-sm120a-2.zip'
 if (!(Test-Path -LiteralPath $archive)) {
-    Invoke-WebRequest 'https://github.com/RecknockT/Forja-50/releases/download/glimmer-sm120a-1/glimmer-sm120a-1.zip' -OutFile $archive
+    Invoke-WebRequest 'https://github.com/RecknockT/Forja-50/releases/download/glimmer-sm120a-2/glimmer-sm120a-2.zip' -OutFile $archive
 }
-if ((Get-FileHash -LiteralPath $archive).Hash -ne 'ba93c7ed8424cae154b940f32dbd082b48b32aca207b040df2ad2a406f5ea40f') {
+if ((Get-FileHash -LiteralPath $archive).Hash -ne 'b6ff7585e8dc09393a6ea3e474963fd7c6b17f6ef68c65caa83aff3ebbd54e9b') {
     throw 'Archivo de Glimmer incorrecto.'
 }
 $folder = Join-Path (Split-Path (Resolve-Path -LiteralPath $Aplicacion).Path -Parent) 'muse-optimized'
@@ -15,7 +15,7 @@ $exe = Join-Path $folder 'muse.exe'
 $zip = [IO.Compression.ZipFile]::OpenRead($archive)
 try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('muse.exe'), $exe, $true) }
 finally { $zip.Dispose() }
-if ((Get-FileHash -LiteralPath $exe).Hash -ne 'a198ec552a58ce249d646a7f1a715872fd24c0afba374ca24ee183bb73591b8e') {
+if ((Get-FileHash -LiteralPath $exe).Hash -ne 'f6c5440751ac511bcc118535dfe906d78616c48eeb73e2ae85183e7c2d0ae7fa') {
     throw 'El motor de Glimmer no coincide.'
 }
 foreach ($license in Get-ChildItem "$repo/licenses/glimmer" -File) {

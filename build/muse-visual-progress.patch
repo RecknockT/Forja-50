@@ -1,0 +1,76 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -1,3 +1,4 @@
++#include "muse-visual-guard.hpp"
+ #include "session.hpp"
+ 
+ #include "basalt/kernels/native_mmvq.hpp"
+@@ -987,7 +988,42 @@
+ bool Engine::generate(const std::vector<int32_t>& prompt, int max_new, int spec_drafts, const SampleOptions& opt,
+                       bool stop_eos, std::vector<int32_t>& out_tokens, GenStats& stats, std::string& err,
+                       const std::vector<ImageEmbedding>* images, const std::vector<int32_t>* stop_tokens,
+-                      const std::function<void(int32_t)>& on_token) {
++                      const std::function<void(int32_t)>& callback) {
++    const auto begin_trace = std::chrono::steady_clock::now();
++    const auto& seen = out_tokens;
++    const auto image_count = images ? images->size() : size_t(0);
++    if (image_count && std::getenv("FORJA_MUSE_SERIAL_VISION")) spec_drafts = 0;
++    if (image_count) {
++        std::fprintf(stderr, "[muse] visual spec=%d greedy=%d drafter=%d\n", spec_drafts,
++                     int(opt.greedy || opt.temperature <= 0.0f), int(m.has_drafter));
++    }
++    bool holding = image_count && spec_drafts > 0 && m.has_drafter &&
++                   (opt.greedy || opt.temperature <= 0.0f) && std::getenv("FORJA_MUSE_RECOVER_VISION");
++    if (holding) std::fprintf(stderr, "[muse] visual guard enabled\n");
++    VisualGuard guard(holding);
++    std::function<void(int32_t)> on_token = [&](int32_t) {
++        guard.push(out_tokens, callback);
++        if (image_count) {
++            const size_t n = seen.size();
++            if (n == 1 || n % 256 == 0) {
++                std::fprintf(stderr, "[muse] visual identical_tail=%zu at=%zu\n",
++                             guard.repeated(), n);
++                std::fflush(stderr);
++                size_t period = 0;
++                for (size_t lag = 1; lag <= 2048 && lag + 128 <= n; ++lag) {
++                    if (std::equal(seen.end() - 128, seen.end(), seen.end() - 128 - lag)) {
++                        period = lag;
++                        break;
++                    }
++                }
++                const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
++                    std::chrono::steady_clock::now() - begin_trace).count();
++                std::fprintf(stderr, "[muse] visual progress tokens=%zu ms=%lld period=%zu limit=%d\n",
++                             n, (long long)ms, period, max_new);
++                std::fflush(stderr);
++            }
++        }
++    };
+     out_tokens.clear();
+     stats = GenStats{};
+     stats.prompt_tokens = (int64_t) prompt.size();
+@@ -1054,6 +1090,17 @@
+     auto at_limit = [&]() { return max_new > 0 && (int64_t) out_tokens.size() >= (int64_t) max_new; };
+ 
+     while (!stop && !at_limit() && pos < m.context) {
++        if (guard.retry()) {
++            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
++                std::chrono::steady_clock::now() - begin_trace).count();
++            std::fprintf(stderr, "[muse] visual retry discarded=%zu repeated=%zu ms=%lld\n",
++                         seen.size(), guard.repeated(), (long long)elapsed);
++            if (cudaStreamSynchronize(stream) != cudaSuccess) { err = "visual retry sync failed"; return false; }
++            if (m.elastic) m.discard_kv();
++            m.S = request_kv.prompt_layout;
++            return generate(prompt, max_new, 0, opt, stop_eos, out_tokens, stats, err,
++                            images, stop_tokens, callback);
++        }
+         bool can_draft = spec_cap > 0 && m.has_drafter && pos >= 1 && (pos - 1) >= draft_from && pos <= draft_end &&
+                          m.context - pos >= m.draftw.block;
+         if (can_draft) {
+@@ -1127,5 +1174,6 @@
+     auto t3 = std::chrono::steady_clock::now();
+     stats.decode_ms = std::chrono::duration<double, std::milli>(t3 - t2).count();
+     cudaStreamSynchronize(stream);
++    guard.finish(out_tokens, callback);
+     return true;
+ }

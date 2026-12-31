@@ -27,18 +27,67 @@ public partial class MainWindow
 
     private async Task SmokeVisionAsync(string folder)
     {
+        if (App.Arguments.Contains("--smoke-history-change"))
+        {
+            if (App.Argument("--smoke-prefix-chat") == null || !App.Arguments.Contains("--smoke-new-images"))
+                throw new InvalidOperationException("El cambio de historial requiere prefijo y capturas alternativas.");
+            var passed = true;
+            for (int turn = 0; turn < 3; turn++)
+            {
+                if (turn > 0)
+                {
+                    var target = await runtime.History!.NewAsync(settings.LastProject, default);
+                    await OpenChatAsync(target);
+                    var deadline = DateTime.UtcNow.AddSeconds(30);
+                    while (Chat.Source?.AbsoluteUri != target ||
+                        JsonSerializer.Deserialize<string>(await Chat.CoreWebView2.ExecuteScriptAsync("location.href").WaitAsync(TimeSpan.FromSeconds(5))) != target ||
+                        await Chat.CoreWebView2.ExecuteScriptAsync("typeof window.insertVoice === 'function'").WaitAsync(TimeSpan.FromSeconds(5)) != "true")
+                    {
+                        if (DateTime.UtcNow > deadline) throw new TimeoutException("No se abrió el historial de ensayo.");
+                        await Task.Delay(150);
+                    }
+                    await SmokeReadToolAsync(folder, turn);
+                }
+                passed &= await SmokeVisionBatchAsync(folder, true, historyTurn: turn);
+            }
+            if (!passed) throw new InvalidDataException("Falló la comprobación visual del historial.");
+            return;
+        }
         var exact = await SmokeVisionBatchAsync(folder, false);
         if (App.Arguments.Contains("--smoke-code-images"))
             exact &= await SmokeVisionBatchAsync(folder, true);
+        if (App.Arguments.Contains("--smoke-third-images") && App.Arguments.Contains("--smoke-code-images"))
+            exact &= await SmokeVisionBatchAsync(folder, true, true);
         if (!exact) throw new InvalidDataException("La respuesta visual no coincidió con el JSON esperado.");
     }
 
-    private async Task<bool> SmokeVisionBatchAsync(string folder, bool code)
+    private async Task<bool> SmokeVisionBatchAsync(string folder, bool code, bool third = false, int? historyTurn = null)
     {
+        bool fresh = code && App.Arguments.Contains("--smoke-new-images") &&
+            (third || App.Argument("--smoke-prefix-chat") != null);
         string[] files = code
             ? ["vision-codigo/1920x1080.png", "vision-codigo/1080x1920.png", "vision-codigo/3840x2160.png"]
             : ["load-preview/carga.png", "profile-preview/menu.png", "profile-preview/perfil.png"];
-        var images = files.Select(f => Convert.ToBase64String(File.ReadAllBytes(Path.Combine(GlimmerArtifacts, f)))).ToArray();
+        bool replaceVertical = historyTurn == 1 && App.Arguments.Contains("--smoke-history-mixed");
+        bool publicBatch = historyTurn.HasValue && App.Argument("--smoke-prefix-chat") == "muse-release";
+        var images = files.Select(f =>
+        {
+            var useNew = fresh && !(replaceVertical && f == files[1]);
+            var relative = useNew ? f.Replace("vision-codigo/", "vision-codigo-nuevo/") : f;
+            if (publicBatch) relative = "vision-publico/" + (replaceVertical && f == files[1] ? "1080x1920-b.png" : Path.GetFileName(f));
+            var bytes = File.ReadAllBytes(Path.Combine(GlimmerArtifacts, relative));
+            if (!third || fresh) return Convert.ToBase64String(bytes);
+            // Una columna menos cambia la imagen que recibe el codificador sin tocar el texto.
+            using var input = new MemoryStream(bytes);
+            var frame = System.Windows.Media.Imaging.BitmapFrame.Create(input);
+            var crop = new System.Windows.Media.Imaging.CroppedBitmap(frame,
+                new System.Windows.Int32Rect(0, 0, frame.PixelWidth - 1, frame.PixelHeight));
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(crop));
+            using var output = new MemoryStream();
+            encoder.Save(output);
+            return Convert.ToBase64String(output.ToArray());
+        }).ToArray();
         var prompt = code
             ? "Leé las tres capturas de código en orden. Devolvé únicamente un array JSON de tres arrays. En cada uno escribí los tres enteros asignados a las constantes de esa captura, en orden de arriba abajo. Sin Markdown ni explicaciones."
             : """
@@ -48,9 +97,19 @@ public partial class MainWindow
             3. [inicial del avatar, array de extensiones de imagen en orden sin puntos, límite en MB como entero, texto del botón a la derecha, texto del botón a su izquierda].
             No transcribas nombres completos.
             """;
-        var expected = code ? "[[13600,13500,1050],[131072,512,98304],[1050,13600,13500]]" : """
+        var expected = fresh ? "[[24576,65536,8192],[896,3,180000],[14250,2048,14750]]"
+            : code ? "[[13600,13500,1050],[131072,512,98304],[1050,13600,13500]]" : """
             [[2,3,"Qwen4","RTX 5080","128K",63,"Cancelar"],["Á","Configuración","Preferencias del chat","Ayuda"],["M",["JPG","PNG","BMP"],20,"Guardar cambios","Cancelar"]]
             """;
+        if (historyTurn.HasValue)
+        {
+            prompt = "Devolvé únicamente un array JSON de cuatro elementos. Primero el entero que se asignó a sample0 en el código de mi mensaje anterior. Luego tres arrays, uno por captura en el orden adjunto, con los tres enteros asignados a las constantes de esa captura de arriba abajo. Sin Markdown.";
+            if (publicBatch) expected = replaceVertical
+                ? "[[2048,16,65536],[896,8192,2048],[3,131072,2048]]"
+                : "[[2048,16,65536],[8192,24576,8192],[3,131072,2048]]";
+            expected = $"[{(historyTurn == 1 ? 68721 : 42175)}," + expected[1..];
+            if (replaceVertical) expected = expected.Replace("[896,3,180000]", "[131072,512,98304]");
+        }
         Task<string> Js(string source) => Chat.CoreWebView2.ExecuteScriptAsync(source).WaitAsync(TimeSpan.FromSeconds(10));
         var watch = Stopwatch.StartNew();
         var attach = $$"""
@@ -79,7 +138,7 @@ public partial class MainWindow
         var beforeSendMs = watch.ElapsedMilliseconds;
         await Js("document.getElementById('send').click()");
         var nextCheck = TimeSpan.FromSeconds(2);
-        while (await Js($"document.querySelectorAll('article.assistant .responseTime').length >= {(code ? 3 : 2)}") != "true")
+        while (await Js($"document.querySelectorAll('article.assistant .responseTime').length >= {(historyTurn.HasValue ? 2 : third ? 4 : code ? 3 : 2)}") != "true")
         {
             if (watch.Elapsed >= nextCheck)
             {
@@ -98,12 +157,12 @@ public partial class MainWindow
         try { exact = System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(expected),
             System.Text.Json.Nodes.JsonNode.Parse(answer ?? "")); }
         catch (JsonException) { }
-        AppPaths.AtomicWrite(Path.Combine(folder, code ? "codigo.json" : "vision.json"),
-            JsonSerializer.Serialize(new { exact, elapsedMs = watch.ElapsedMilliseconds, beforeSendMs, context = settings.ContextTokens }));
+        AppPaths.AtomicWrite(Path.Combine(folder, historyTurn.HasValue ? $"historial-{historyTurn}.json" : third ? "tercero.json" : code ? "codigo.json" : "vision.json"),
+            JsonSerializer.Serialize(new { exact, elapsedMs = watch.ElapsedMilliseconds, beforeSendMs, context = settings.ContextTokens, fresh }));
         return exact;
     }
 
-    private async Task SmokeReadToolAsync(string folder)
+    private async Task SmokeReadToolAsync(string folder, int turn = 0)
     {
         if (App.Argument("--data-root") == null || App.Argument("--smoke-engine") == null ||
             settings.Permissions != PermissionMode.ReadOnly || settings.LastProject != Path.Combine(paths.Root, "workspace"))
@@ -114,9 +173,24 @@ public partial class MainWindow
         var paired = App.Arguments.Contains("--smoke-paired-read");
         var token = paired ? "acf618409eda" : Guid.NewGuid().ToString("N")[..12];
         var name = paired ? "prueba-0fa2e6bbadb2402099244f4c8112b69c.txt" : $"prueba-{Guid.NewGuid():N}.txt";
-        await using (var file = new FileStream(Path.Combine(workspace, name), FileMode.CreateNew, FileAccess.Write))
+        if (turn == 0)
+        {
+            await using var file = new FileStream(Path.Combine(workspace, name), FileMode.CreateNew, FileAccess.Write);
             await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(token));
+        }
         var question = $"Usá la herramienta de lectura para leer {name} del proyecto. Respondé únicamente con su contenido.";
+        if (App.Argument("--smoke-prefix-chat") != null)
+        {
+            var real = App.Arguments.Contains("--smoke-history-real");
+            var count = real ? 1 : App.Arguments.Contains("--smoke-history-mixed") ? 3072 : 1024;
+            var history = string.Join("\n", Enumerable.Range(0, count).Select(i => $"const sample{i} = {10000 + i};"));
+            if (App.Arguments.Contains("--smoke-history-change"))
+                history = history.Replace("sample0 = 10000;", turn == 1 ? "sample0 = 68721;" : "sample0 = 42175;");
+            if (real) history += "\n" + await File.ReadAllTextAsync(Path.Combine(paths.Root, "historial.txt"));
+            question = $"Código de referencia para el historial. No lo modifiques.\n{history}\n\n{question}";
+            if (App.Arguments.Contains("--smoke-new-images"))
+                question += $" Hacé una única llamada a read con la ruta relativa {name}. No listes el directorio.";
+        }
         var watch = Stopwatch.StartNew();
         var action = "window.insertVoice?.(" + JsonSerializer.Serialize(question) + ",true)";
         while (await Chat.CoreWebView2.ExecuteScriptAsync(action).WaitAsync(TimeSpan.FromSeconds(5)) != "true")
@@ -142,7 +216,7 @@ public partial class MainWindow
             var tools = result.RootElement.GetProperty("tools").GetInt32();
             var errors = result.RootElement.GetProperty("errors").GetInt32();
             var exact = result.RootElement.GetProperty("answer").GetString() == token;
-            AppPaths.AtomicWrite(Path.Combine(folder, "lectura.json"),
+            AppPaths.AtomicWrite(Path.Combine(folder, turn == 0 ? "lectura.json" : $"lectura-{turn}.json"),
                 JsonSerializer.Serialize(new { tools, errors, exact, paired, elapsedMs = watch.ElapsedMilliseconds }));
             if (!exact || tools == 0 || errors != 0) throw new InvalidDataException("La lectura desde el chat no pasó la comprobación.");
             return;

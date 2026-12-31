@@ -100,6 +100,15 @@ public partial class MainWindow
             var action = data.GetProperty("action").GetString();
             data.TryGetProperty("value", out var value);
             if (busy && action is not ("ready" or "refresh")) return;
+#if FORJA_DEVELOPMENT
+            if (action is ("diagnostics" or "memory") && App.Arguments.Contains("--smoke-no-diagnostics")
+                && App.Arguments.Contains("--smoke-history-real") && App.Argument("--data-root") != null
+                && App.Argument("--smoke-engine") == "glimmer" && value.TryGetInt32(out var smokeId))
+            {
+                Send(new { sid, type = "memory", requestId = smokeId, reading = (string?)null });
+                return;
+            }
+#endif
             var ct = memoryLifetime.Token;
             switch (action)
             {

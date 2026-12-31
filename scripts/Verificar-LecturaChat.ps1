@@ -5,6 +5,13 @@ param(
     [Parameter(Mandatory)][string]$Datos,
     [Parameter(Mandatory)][string]$Aplicacion,
     [string]$CopiaFria,
+    [ValidateSet('muse-decode','muse-text-first','muse-progress','muse-release')][string]$PrefijoChat,
+    [switch]$CambioHistorial,
+    [switch]$HistorialMixto,
+    [switch]$HistorialReal,
+    [switch]$SinDiagnostico,
+    [switch]$VisionSecuencial,
+    [switch]$RecuperarVision,
     [switch]$Imagenes,
     [switch]$AnillosVision,
     [switch]$EjemplosDirectos,
@@ -14,14 +21,29 @@ param(
     [switch]$Alto,
     [switch]$CapturasCodigo,
     [switch]$Expertos6,
-    [switch]$Expertos625
+    [switch]$Expertos625,
+    [switch]$TercerLote,
+    [switch]$CapturasNuevas
 )
 $ErrorActionPreference = 'Stop'
+if ($SinDiagnostico -and !$HistorialReal) { throw 'La entrada aislada requiere -HistorialReal.' }
+if ($HistorialReal) { $HistorialMixto = $true }
+if ($HistorialMixto) { $CambioHistorial = $true }
+if ($VisionSecuencial -and $RecuperarVision) { throw 'Elegí una sola variante de generación visual.' }
+if (($VisionSecuencial -or $RecuperarVision) -and ($PrefijoChat -ne 'muse-progress' -or !$CambioHistorial -or ($HistorialReal -and !$SinDiagnostico))) {
+    throw 'El ensayo requiere muse-progress, cambio de historial y, con código real, -SinDiagnostico.'
+}
+if ($CambioHistorial -and (!$PrefijoChat -or !$CapturasNuevas)) { throw 'Faltan prefijo y capturas nuevas.' }
+if ($PrefijoChat -and ($Motor -ne 'glimmer' -or !$CopiaFria -or !$CapturasCodigo -or !$Alto)) {
+    throw 'El prefijo de chat requiere Glimmer en alto, copia temporal y capturas de código.'
+}
+if ($CapturasNuevas -and !$TercerLote -and !$PrefijoChat) { throw 'Las capturas nuevas requieren -TercerLote o -PrefijoChat.' }
 if ($PrepararVision -and !$EjemplosDirectos) { throw 'La precarga requiere ejemplos directos.' }
 if ($PausaAdjunto -and !$Imagenes) { throw 'La comparación de adjuntos requiere imágenes.' }
 if ($EjemplosDirectos -and !$AnillosVision) { throw 'Los ejemplos directos requieren -AnillosVision.' }
 if ($Expertos6 -and $Expertos625) { throw 'Elegí un único presupuesto de expertos.' }
 if (($Expertos6 -or $Expertos625) -and $Motor -ne 'basalt12') { throw 'El presupuesto reducido requiere Basalt 0.12.' }
+if ($TercerLote -and (!$CapturasCodigo -or $Motor -eq 'glimmer')) { throw 'El tercer lote requiere las capturas de código y Basalt.' }
 if ($CapturasCodigo -and (!$Imagenes -or !$LecturaFija)) {
     throw 'La segunda tanda de capturas requiere -Imagenes y -LecturaFija.'
 }
@@ -100,8 +122,23 @@ try {
     if ($Imagenes) { $arguments += '--smoke-images' }
     if ($CapturasCodigo) { $arguments += '--smoke-code-images' }
     if ($Expertos6) { $arguments += '--smoke-experts-6' }
+    if ($TercerLote) { $arguments += '--smoke-third-images' }
+    if ($CapturasNuevas) { $arguments += '--smoke-new-images' }
     if ($Expertos625) { $arguments += '--smoke-experts-625' }
     if ($LecturaFija) { $arguments += '--smoke-paired-read' }
+    if ($PrefijoChat) { $arguments += '--smoke-prefix-chat', $PrefijoChat }
+    if ($CambioHistorial) { $arguments += '--smoke-history-change' }
+    if ($HistorialMixto) { $arguments += '--smoke-history-mixed' }
+    if ($HistorialReal) {
+        $files = 'MiIALocal.Desktop/Workspace/Chat.js','MiIALocal.Desktop/VisualPane.cs','MiIALocal.Core/VisualRuntime.cs','MiIALocal.Core/Downloads.cs'
+        $blocks = foreach ($name in $files) {
+            $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "../src/$name"))
+            "// $name`n" + $source.Replace("`r`n","`n")
+        }
+        [IO.File]::WriteAllText((Join-Path $root 'historial.txt'), ($blocks -join "`n"))
+        $arguments += '--smoke-history-real'
+        if ($SinDiagnostico) { $arguments += '--smoke-no-diagnostics' }
+    }
     if ($AnillosVision) { $arguments += '--smoke-draft-vision' }
     if ($EjemplosDirectos) { $arguments += '--smoke-direct-tools' }
     if ($PrepararVision) { $arguments += '--smoke-prepare-vision' }
@@ -111,7 +148,10 @@ try {
         $readBytes = $null
     }
     if ($PausaAdjunto) { $arguments += '--smoke-attachment-delay' }
-    $process = Start-Process -FilePath $app -ArgumentList $arguments -PassThru -WindowStyle Hidden -Environment @{USERPROFILE=$root}
+    $environment = @{USERPROFILE=$root}
+    if ($VisionSecuencial) { $environment.FORJA_MUSE_SERIAL_VISION = '1' }
+    if ($RecuperarVision) { $environment.FORJA_MUSE_RECOVER_VISION = '1' }
+    $process = Start-Process -FilePath $app -ArgumentList $arguments -PassThru -WindowStyle Hidden -Environment $environment
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while (!$process.WaitForExit(500)) {
         if ($clock.Elapsed.TotalMinutes -gt 10) { throw 'La ventana de prueba sigue abierta. Se conserva el entorno.' }
@@ -155,6 +195,14 @@ try {
     if ([bool]$read.paired -ne [bool]$LecturaFija) { throw 'La lectura no usó el modo solicitado.' }
     if (!$read.exact -or $read.errors -or $read.tools -lt 1) { throw 'Falló la lectura.' }
     $read
+    if ($CambioHistorial) {
+        foreach ($turn in 0..2) {
+            $batch = Get-Content "$report/historial-$turn.json" -Raw | ConvertFrom-Json
+            if (!$batch.exact -or !$batch.fresh -or $batch.context -ne $ContextoK*1024) { throw 'Historial incorrecto.' }
+            $batch | ConvertTo-Json -Compress
+        }
+        return
+    }
     if ($Imagenes) {
         if ($AnillosVision) {
             $released = @(Select-String -Path "$root/logs/modelo*.err.log" -Pattern 'vision released draft rings MiB=')
@@ -167,6 +215,11 @@ try {
             $code = Get-Content "$report/codigo.json" -Raw | ConvertFrom-Json
             if (!$code.exact -or $code.context -ne $ContextoK * 1024) { throw 'Falló la lectura visual de código.' }
             $code | ConvertTo-Json -Compress
+            if ($TercerLote) {
+                $third = Get-Content "$report/tercero.json" -Raw | ConvertFrom-Json
+                if (!$third.exact -or $third.context -ne $ContextoK*1024) { throw 'Falló el tercer lote.' }
+                $third | ConvertTo-Json -Compress
+            }
         }
     }
 } finally {

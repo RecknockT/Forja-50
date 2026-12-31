@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 artifacts = root / "artifacts"
 source = artifacts / "muse-src"
 binary = bytearray((artifacts / "muse-optimized/muse.exe").read_bytes())
-if sha256(binary).hexdigest() != "a636341bb1be66d27bd44d39c42947b14a7613fdfe673a8baf3fcbd58fc761b7":
+if sha256(binary).hexdigest() != "c4b9d9fd1029f64339337abb5fdb63446198c9d01d4d1eb0d5c1dc72087bfc4c":
     raise ValueError("Se requiere el binario validado para este paquete")
 
 # Solo acortar las tres cadenas de diagnóstico __FILE__ dentro de la copia.
@@ -24,7 +24,7 @@ for name in (b"http_server.hpp", b"mmq_host.cu", b"mmq.cuh"):
 if str(root).lower().encode() in binary.lower():
     raise ValueError("Quedan rutas locales en el binario")
 print("muse.exe", sha256(binary).hexdigest())
-dest = artifacts / "glimmer-sm120a-1.zip"
+dest = artifacts / "glimmer-sm120a-2.zip"
 with ZipFile(dest, "w", ZIP_DEFLATED) as archive:
     archive.writestr(ZipInfo("muse.exe"), binary, ZIP_DEFLATED)
     for notice in sorted((root / "licenses/glimmer").iterdir()):

@@ -1,0 +1,151 @@
+--- a/src/model.cpp
++++ b/src/model.cpp
+@@ -248,23 +248,72 @@
+     return queue_kv(i+1, pos, err);
+ }
+ 
++static bool test_kv12() {
++#ifdef FORJA_LAB_KV
++    return std::getenv("FORJA_MUSE_TEST_KV12") != nullptr;
++#else
++    return false;
++#endif
++}
++
++// Prompt and decode use the same layout, with at most 16 rows during verification.
++static void layout_products(Carve& cv, Scratch& S, const Config& cfg, int maxR) {
++    const int64_t E = cfg.n_embd, F = cfg.n_ff, qd = S.qd, QG = S.QG;
++    const int64_t maxK = std::max({E, qd, F});
++    S.x = cv.take<float>((size_t) maxR * E);
++    S.tmp = cv.take<float>((size_t) maxR * E);
++    // Attention, MLP and vocabulary projections run sequentially on the same stream.
++    // Keep the residual, drafter taps and GEMM workspace outside this shared region.
++    Carve attention = cv, mlp = cv, head = cv;
++    S.qg = attention.take<float>((size_t) maxR * QG);
++    S.qp = attention.take<float>((size_t) maxR * qd);
++    S.att = attention.take<float>((size_t) maxR * qd);
++    S.gate = mlp.take<float>((size_t) maxR * F);
++    S.up = mlp.take<float>((size_t) maxR * F);
++    S.hraw = head.take<float>((size_t) 16 * cfg.vocab_rows);
++    S.logits = head.take<float>((size_t) 16 * cfg.n_vocab);
++    cv.at = std::max({attention.at, mlp.at, head.at});
++    S.dacc = cv.take<float>((size_t) maxR * E);
++    // Each product consumes one activation format on the compute stream.
++    // The packed BF16, prompt NVFP4 and MMQ Q8 inputs never overlap.
++    Carve packed = cv, fp4 = cv, q8 = cv;
++    S.act = packed.take<uint16_t>((size_t) maxR * maxK);
++    S.a4 = fp4.take<uint8_t>(prefill::fp4_dense::act_bytes(maxR, std::max(E, qd)));
++    S.xq = q8.take<uint8_t>(prefill::mmq::q8_bytes(maxR, std::max(E, F)));
++    cv.at = std::max({packed.at, fp4.at, q8.at});
++}
++
+ // Prompt attention releases its expanded FP16 tiles before decode. Reuse that
+ // headroom for alternating global layers, keeping the two transfer slots busy.
+ bool Model::rebalance_kv(int64_t pos, std::string& err) {
+     if (streamed.size() < 6 || decode_kv) return true;
+     if (!kv_ok(cudaDeviceSynchronize(), err)) return false;
+-    const size_t pairs = std::min<size_t>(streamed.size() / 2, (144ull << 20) / (2*plane));
++    const bool dynamic12 = test_kv12();
++    const size_t pairs = std::min<size_t>(streamed.size() / 2, ((dynamic12 ? 190ull : 144ull) << 20) / (2*plane));
+     if (!pairs) return true;
+-    auto rc = cudaMalloc(&decode_kv, 2*pairs*plane);
++    // The first sample consumed the prompt logits. Keep everything from gs
++    // onward (including the drafter and workspace) in its original location.
++    Carve small{scratch_buf, 0};
++    Scratch compact = S;
++    layout_products(small, compact, cfg, 16);
++    const size_t begin = align_up(small.at, 256);
++    const size_t end = reinterpret_cast<uint8_t*>(S.gs) - scratch_buf;
++    const size_t loan = begin < end ? std::min(pairs, (end - begin) / (2*plane)) : 0;
++    const size_t extra = 2*(pairs - loan)*plane;
++    auto rc = extra ? cudaMalloc(&decode_kv, extra) : cudaSuccess;
+     if (rc == cudaErrorMemoryAllocation) { cudaGetLastError(); return true; }
+     if (!kv_ok(rc, err)) return false;
++    if (loan) S = compact;
++    std::fprintf(stderr, "[muse] decode KV scratch MiB=%.1f allocated MiB=%.1f\n",
++                 2*loan*plane/1048576.0, extra/1048576.0);
+     size_t kept = 0, moved = 0;
+     for (size_t i = 0; i < streamed.size(); ++i) {
+         const int l = streamed[i];
+         auto& c = kv[l];
+         auto* src = kv_host + 2*i*plane;
+         if (i%2 == 0 && moved < pairs) {
+-            auto* dst = decode_kv + 2*moved++*plane;
++            auto* dst = moved < loan ? scratch_buf + begin + 2*moved*plane : decode_kv + 2*(moved-loan)*plane;
++            ++moved;
+             if (!kv_ok(cudaMemcpy2D(dst, plane, src, plane, pos*c.cs, 2, cudaMemcpyHostToDevice), err)) return false;
+             c.k = dst;
+             c.v = dst + plane;
+@@ -351,7 +392,8 @@
+     kv_bytes = 0;
+     const int64_t ring_cap = ring_cells();
+     // Keep short requests on device. At 64K and above, stream global KV only.
+-    const int count = elastic && capacity >= 65536 ? 13 : 0;
++    const int count = elastic && capacity >= 65536 ?
++        (test_kv12() ? 12 : 13) : 0;
+     for (int l = cfg.n_layers - 1; l >= 0 && (int)streamed.size() < count; --l)
+         if (!cfg.swa[l]) streamed.push_back(l);
+     std::reverse(streamed.begin(), streamed.end());
+@@ -733,32 +775,11 @@
+         const int64_t E = cfg.n_embd, F = cfg.n_ff;
+         const int64_t qd = (int64_t) cfg.n_head * cfg.hd, kd = (int64_t) cfg.n_kv * cfg.hd;
+         const int64_t QG = 2 * qd + 2 * kd;
+-        const int64_t maxK = std::max({E, qd, F});
+         auto layout = [&](Carve& cv, bool assign) {
+             Scratch& S = this->S;
+             S.max_rows = maxR; S.draft_rows = 16;
+             S.qd = qd; S.kd = kd; S.QG = QG;
+-            S.x = cv.take<float>((size_t) maxR * E);
+-            S.tmp = cv.take<float>((size_t) maxR * E);
+-            // Attention, MLP and vocabulary projections run sequentially on the same stream.
+-            // Keep the residual, drafter taps and GEMM workspace outside this shared region.
+-            Carve attention = cv, mlp = cv, head = cv;
+-            S.qg = attention.take<float>((size_t) maxR * QG);
+-            S.qp = attention.take<float>((size_t) maxR * qd);
+-            S.att = attention.take<float>((size_t) maxR * qd);
+-            S.gate = mlp.take<float>((size_t) maxR * F);
+-            S.up = mlp.take<float>((size_t) maxR * F);
+-            S.hraw = head.take<float>((size_t) 16 * cfg.vocab_rows);
+-            S.logits = head.take<float>((size_t) 16 * cfg.n_vocab);
+-            cv.at = std::max({attention.at, mlp.at, head.at});
+-            S.dacc = cv.take<float>((size_t) maxR * E);
+-            // Each product consumes one activation format on the compute stream.
+-            // The packed BF16, prompt NVFP4 and MMQ Q8 inputs never overlap.
+-            Carve packed = cv, fp4 = cv, q8 = cv;
+-            S.act = packed.take<uint16_t>((size_t) maxR * maxK);
+-            S.a4 = fp4.take<uint8_t>(prefill::fp4_dense::act_bytes(maxR, std::max(E, qd)));
+-            S.xq = q8.take<uint8_t>(prefill::mmq::q8_bytes(maxR, std::max(E, F)));
+-            cv.at = std::max({packed.at, fp4.at, q8.at});
++            layout_products(cv, S, cfg, maxR);
+             S.gs = cv.take<float>((size_t) maxR);
+             S.xq_dec_e = cv.take<uint8_t>((size_t) 16 * (E / 32) * 36);
+             S.xq_dec_h = cv.take<uint8_t>((size_t) 16 * (F / 32) * 36);
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -1003,8 +1003,12 @@
+     // Only the host checkpoint survives a request, never the decoded device state.
+     struct RequestKv {
+         Model& model;
+-        ~RequestKv() { if (model.elastic) model.discard_kv(); }
+-    } request_kv{m};
++        Scratch prompt_layout;
++        ~RequestKv() {
++            if (model.elastic) model.discard_kv();
++            model.S = prompt_layout;
++        }
++    } request_kv{m, m.S};
+     if (m.has_drafter && !m.draft_ring_buf) {
+         draft_from = draft_end = 0;
+         if (!m.ensure_draft_rings(err)) return false;
+@@ -1013,10 +1017,10 @@
+     auto t0 = std::chrono::steady_clock::now();
+     if (!prefill(prompt.data(), (int64_t) prompt.size(), err, images)) return false;
+ 
+-    if (!m.rebalance_kv(prompt.size(), err)) return false;
+     uint64_t sample_counter = 0;
+     std::vector<int32_t> picks;
+     if (!sample_rows(m.S.logits, 1, opt, sample_counter++, picks, err)) return false;
++    if (!m.rebalance_kv(prompt.size(), err)) return false;
+     int32_t cur = picks[0];
+     out_tokens.push_back(cur);
+     if (on_token) on_token(cur);

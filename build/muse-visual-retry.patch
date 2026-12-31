@@ -1,0 +1,44 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -1,3 +1,4 @@
++#include "muse-visual-guard.hpp"
+ #include "session.hpp"
+ 
+ #include "basalt/kernels/native_mmvq.hpp"
+@@ -987,7 +988,12 @@
+ bool Engine::generate(const std::vector<int32_t>& prompt, int max_new, int spec_drafts, const SampleOptions& opt,
+                       bool stop_eos, std::vector<int32_t>& out_tokens, GenStats& stats, std::string& err,
+                       const std::vector<ImageEmbedding>* images, const std::vector<int32_t>* stop_tokens,
+-                      const std::function<void(int32_t)>& on_token) {
++                      const std::function<void(int32_t)>& callback) {
++    VisualGuard guard(images && !images->empty() && spec_drafts > 0 && m.has_drafter &&
++                      (opt.greedy || opt.temperature <= 0.0f));
++    std::function<void(int32_t)> on_token = [&](int32_t) {
++        guard.push(out_tokens, callback);
++    };
+     out_tokens.clear();
+     stats = GenStats{};
+     stats.prompt_tokens = (int64_t) prompt.size();
+@@ -1054,6 +1060,15 @@
+     auto at_limit = [&]() { return max_new > 0 && (int64_t) out_tokens.size() >= (int64_t) max_new; };
+ 
+     while (!stop && !at_limit() && pos < m.context) {
++        if (guard.retry()) {
++            std::fprintf(stderr, "[muse] visual retry discarded=%zu repeated=%zu\n",
++                         out_tokens.size(), guard.repeated());
++            if (cudaStreamSynchronize(stream) != cudaSuccess) { err = "visual retry sync failed"; return false; }
++            if (m.elastic) m.discard_kv();
++            m.S = request_kv.prompt_layout;
++            return generate(prompt, max_new, 0, opt, stop_eos, out_tokens, stats, err,
++                            images, stop_tokens, callback);
++        }
+         bool can_draft = spec_cap > 0 && m.has_drafter && pos >= 1 && (pos - 1) >= draft_from && pos <= draft_end &&
+                          m.context - pos >= m.draftw.block;
+         if (can_draft) {
+@@ -1127,5 +1142,6 @@
+     auto t3 = std::chrono::steady_clock::now();
+     stats.decode_ms = std::chrono::duration<double, std::milli>(t3 - t2).count();
+     cudaStreamSynchronize(stream);
++    guard.finish(out_tokens, callback);
+     return true;
+ }

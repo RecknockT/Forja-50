@@ -1,0 +1,74 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -606,11 +606,11 @@
+     return bytes;
+ }
+ 
+-bool Engine::save_prefix(const int32_t* tokens, int64_t pos, bool draft, std::string& err) {
++bool Engine::save_prefix(const int32_t* tokens, int64_t pos, bool draft, uint64_t cap, std::string& err) {
+     Prefix entry;
+     entry.draft = draft;
+     entry.bytes = snapshot_size(m, pos, draft);
+-    const auto limit = ram::allowance(ram::text_cap, prefix_bytes);
++    const auto limit = ram::allowance(cap, prefix_bytes);
+     try {
+         entry.ids.assign(tokens, tokens + pos);
+         if (!ram::make_room(prefixes, prefix_bytes, limit, entry.size(), 32)) return true;
+@@ -666,14 +666,24 @@
+     int last_rows = 0;
+     // Replay the question and every chunk needed to rebuild the drafter.
+     // Image placeholders alone cannot identify an embedding.
++    const bool compact = images && !images->empty();
++#ifdef FORJA_TEST_CROSS_PREFIX
++    const bool wide = compact && std::getenv("FORJA_MUSE_TEST_WIDE");
++    const int spacing = wide ? 32768 : 16384;
++#else
++    const bool wide = false;
++    const int spacing = compact ? 32768 : 16384;
++#endif
++    const uint64_t cap = compact && !wide ? 2048 * ram::MiB : ram::text_cap;
+     const int64_t span = ram::text_span(n, images);
++    if (compact) std::fprintf(stderr, "[muse] visual prefix cap MiB=%d step=%d\n", int(cap / ram::MiB), spacing);
+     const bool cache = m.elastic && span > 0 && !std::getenv("FORJA_MUSE_NO_PREFIX");
+     const int64_t tail = std::max<int64_t>(1024, m.draft_ring_cap);
+     const bool snapshot = cache && m.has_drafter && m.draft_ring_buf && n >= 8192 &&
+                           !std::getenv("FORJA_MUSE_REPLAY_DRAFT");
+     const int64_t replay = snapshot ? 768 : tail + 1024;
+     const int64_t checkpoint = cache ? (span - replay) / m.prompt_chunk * m.prompt_chunk : 0;
+-    ram::make_room(prefixes, prefix_bytes, ram::allowance(ram::text_cap, prefix_bytes), 0, 33);
++    ram::make_room(prefixes, prefix_bytes, ram::allowance(cap, prefix_bytes), 0, 33);
+     if (cache) {
+         auto hit = ram::longest(prefixes, tokens, span, tail);
+         if (hit != prefixes.end() && hit->bytes == snapshot_size(m, hit->ids.size(), hit->draft)) {
+@@ -686,7 +696,7 @@
+     // Intermediate snapshots restore target KV only. Replay enough rows to
+     // reconstruct the drafter. Only the last snapshot includes the ring.
+     const bool save = checkpoint >= 2048 && checkpoint >= off + 2048;
+-    const int64_t step = std::max<int64_t>(1, 16384 / m.prompt_chunk) * m.prompt_chunk;
++    const int64_t step = std::max<int64_t>(1, spacing / m.prompt_chunk) * m.prompt_chunk;
+     while (off < n) {
+         const int rows = (int) std::min<int64_t>(m.prompt_chunk, n - off);
+         // A prompt chunk that ends a drafter ring's cells or more before the end cannot be reached by any future
+@@ -704,9 +714,9 @@
+         last_rows = rows;
+         off += rows;
+         if (save && off == checkpoint) {
+-            if (!save_prefix(tokens, off, snapshot, err)) return false;
++            if (!save_prefix(tokens, off, snapshot, cap, err)) return false;
+         } else if (save && off % step == 0 && off + 8192 <= checkpoint) {
+-            if (!save_prefix(tokens, off, false, err)) return false;
++            if (!save_prefix(tokens, off, false, cap, err)) return false;
+         }
+     }
+     // logits of the last prompt token from the last chunk's residual
+--- a/src/session.hpp
++++ b/src/session.hpp
+@@ -58,7 +58,7 @@
+     std::list<Prefix> prefixes;
+     size_t prefix_bytes = 0;
+     bool transfer_prefix(Prefix& entry, bool restore, std::string& err);
+-    bool save_prefix(const int32_t* tokens, int64_t pos, bool draft, std::string& err);
++    bool save_prefix(const int32_t* tokens, int64_t pos, bool draft, uint64_t cap, std::string& err);
+ 
+     ~Engine() { cleanup(); }
+     void cleanup();

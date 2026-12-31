@@ -399,7 +399,19 @@ public partial class MainWindow : Window
                         testDirectTools: App.Arguments.Contains("--smoke-direct-tools"),
                         testPrepare: App.Arguments.Contains("--smoke-prepare-vision"));
                 }
-                if (engine == "glimmer" && App.Arguments.Contains("--smoke-cold-pack") && App.Arguments.Contains("--smoke-read"))
+                if (App.Argument("--smoke-prefix-chat") is { } variant)
+                {
+                    if (engine != "glimmer" || variant is not ("muse-decode" or "muse-text-first" or "muse-progress" or "muse-release") ||
+                        !App.Arguments.Contains("--smoke-cold-pack") || !App.Arguments.Contains("--smoke-paired-read") ||
+                        !App.Arguments.Contains("--smoke-read") || !App.Arguments.Contains("--smoke-code-images"))
+                        throw new InvalidOperationException("Se requiere el ensayo de prefijo con lectura y dos lotes.");
+                    var profile = new GlimmerProfile(paths.Root, testPackDirectory: paths.ModelDirectoryPath(settings));
+                    var source = Path.Combine(GlimmerArtifacts, variant, "muse.exe");
+                    Directory.CreateDirectory(Path.GetDirectoryName(profile.Binary)!);
+                    File.Copy(source, profile.Binary, overwrite: false);
+                    runtime.Glimmer = profile;
+                }
+                else if (engine == "glimmer" && App.Arguments.Contains("--smoke-cold-pack") && App.Arguments.Contains("--smoke-read"))
                     runtime.Glimmer = new GlimmerProfile(GlimmerArtifacts, testPackDirectory: paths.ModelDirectoryPath(settings));
                 settings.LastProject = Directory.CreateDirectory(Path.Combine(paths.Root, "workspace")).FullName;
             }

@@ -1,6 +1,6 @@
 #Requires -Version 7.4
 [CmdletBinding()]
-param([ValidateRange(1,8)][int]$Jobs=4)
+param([ValidateRange(1,8)][int]$Jobs=4, [switch]$DecodeScratch, [switch]$TextoAntesDeImagen, [switch]$PrefijoCompacto, [switch]$PrefijoCruzado, [switch]$ProgresoVisual)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location (Split-Path $PSScriptRoot -Parent)
@@ -56,8 +56,27 @@ try {
     $env:CUDACXX="$env:CUDA_PATH\bin\nvcc.exe"
     $env:Path="$env:CUDA_PATH\bin;$cm\CMake\bin;$cm\Ninja;$env:Path"
     $inc=(Resolve-Path build/muse-optimized.cmake).Path.Replace([char]92,[char]47)
-    cmake -S $src -B artifacts/muse-optimized -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=120a -DBASALT_NVTX=OFF -DFORJA_TEST_DRAFT_VISION=ON -DFORJA_TEST_DIRECT_TOOLS=ON "-DCMAKE_PROJECT_muse_INCLUDE=$inc"
-    cmake --build artifacts/muse-optimized --target muse muse-bench --parallel $Jobs
+    if ($ProgresoVisual) {
+        if ($PrefijoCruzado -or $PrefijoCompacto) { throw 'La traza visual requiere el prefijo normal.' }
+        $TextoAntesDeImagen = $true
+    }
+    if ($PrefijoCruzado) { $PrefijoCompacto = $true }
+    if ($PrefijoCompacto) { $TextoAntesDeImagen = $true }
+    if ($TextoAntesDeImagen) { $DecodeScratch = $true }
+    $out = if ($PrefijoCompacto) { 'artifacts/muse-compact' } elseif ($TextoAntesDeImagen) { 'artifacts/muse-text-first' } elseif ($DecodeScratch) { 'artifacts/muse-decode' } else { 'artifacts/muse-optimized' }
+    if ($PrefijoCruzado) { $out = 'artifacts/muse-cross' }
+    if ($ProgresoVisual) { $out = 'artifacts/muse-progress' }
+    $progressFlag = if ($ProgresoVisual) { 'ON' } else { 'OFF' }
+    $compact = if ($PrefijoCruzado) { 'CROSS' } elseif ($PrefijoCompacto) { 'ON' } else { 'OFF' }
+    $beforeImage = if ($TextoAntesDeImagen) { 'ON' } else { 'OFF' }
+    $scratch = if ($DecodeScratch) { 'ON' } else { 'OFF' }
+    cmake -S $src -B $out -G Ninja "-DFORJA_TEST_VISUAL_PROGRESS=$progressFlag" "-DFORJA_TEST_COMPACT_PREFIX=$compact" "-DFORJA_TEST_TEXT_BEFORE_IMAGE=$beforeImage" "-DFORJA_TEST_DECODE_SCRATCH=$scratch" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=120a -DBASALT_NVTX=OFF -DFORJA_TEST_DRAFT_VISION=ON -DFORJA_TEST_DIRECT_TOOLS=ON "-DCMAKE_PROJECT_muse_INCLUDE=$inc"
+    if ($DecodeScratch) {
+        cmake --build $out --target muse --parallel $Jobs
+        & "$out/muse.exe" --help
+        return
+    }
+    cmake --build $out --target muse muse-bench --parallel $Jobs
     cl /nologo /O2 /std:c++20 /MT /EHsc /utf-8 /Iartifacts/muse-src/src /Iartifacts/muse-src/third_party/basalt/include /Iartifacts/muse-src/third_party/basalt/src tests/MuseCount.cpp /Foartifacts/muse-optimized/MuseCount.obj /Feartifacts/muse-optimized/MuseCount.exe artifacts/muse-optimized/muse_core.lib artifacts/muse-optimized/basalt/tokenizer.lib artifacts/muse-optimized/basalt/core.lib artifacts/muse-optimized/basalt/platform.lib artifacts/muse-optimized/basalt/model_file.lib
     & ./artifacts/muse-optimized/muse.exe --help
     & ./artifacts/muse-optimized/muse-bench.exe --help

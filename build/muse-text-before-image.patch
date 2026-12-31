@@ -1,0 +1,22 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -666,15 +666,16 @@
+     int last_rows = 0;
+     // Replay the question and every chunk needed to rebuild the drafter.
+     // Image placeholders alone cannot identify an embedding.
+-    const bool cache = m.elastic && (!images || images->empty()) && !std::getenv("FORJA_MUSE_NO_PREFIX");
++    const int64_t span = ram::text_span(n, images);
++    const bool cache = m.elastic && span > 0 && !std::getenv("FORJA_MUSE_NO_PREFIX");
+     const int64_t tail = std::max<int64_t>(1024, m.draft_ring_cap);
+     const bool snapshot = cache && m.has_drafter && m.draft_ring_buf && n >= 8192 &&
+                           !std::getenv("FORJA_MUSE_REPLAY_DRAFT");
+     const int64_t replay = snapshot ? 768 : tail + 1024;
+-    const int64_t checkpoint = cache ? (n - replay) / m.prompt_chunk * m.prompt_chunk : 0;
++    const int64_t checkpoint = cache ? (span - replay) / m.prompt_chunk * m.prompt_chunk : 0;
+     ram::make_room(prefixes, prefix_bytes, ram::allowance(ram::text_cap, prefix_bytes), 0, 33);
+     if (cache) {
+-        auto hit = ram::longest(prefixes, tokens, n, tail);
++        auto hit = ram::longest(prefixes, tokens, span, tail);
+         if (hit != prefixes.end() && hit->bytes == snapshot_size(m, hit->ids.size(), hit->draft)) {
+             if (!transfer_prefix(*hit, true, err)) return false;
+             off = draft_end = (int64_t)hit->ids.size();

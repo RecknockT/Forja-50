@@ -18,6 +18,20 @@ inline uint64_t limit(uint64_t cap, uint64_t live, uint64_t physical, uint64_t c
 
 uint64_t allowance(uint64_t cap, uint64_t live);
 
+// Only the text before the earliest embedding is identified by token IDs alone.
+template<class Images>
+int64_t text_span(int64_t n, const Images* images) {
+    int64_t end = n;
+    if (images) {
+        for (const auto& image : *images) {
+            if (image.start < 1 || image.start >= n || image.n_rows <= 0 || image.n_rows > n - image.start)
+                return 0;
+            end = std::min<int64_t>(end, image.start - 1);
+        }
+    }
+    return end;
+}
+
 template<class List>
 bool make_room(List& entries, size_t& live, uint64_t limit, uint64_t bytes, size_t max_count) {
     const auto room = bytes > limit ? limit : limit - bytes;
