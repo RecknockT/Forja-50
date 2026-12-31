@@ -348,6 +348,32 @@ function memoryReading(action){
     host(action,id);
   });
 }
+// Never replace the original. Only remove perfectly uniform outer margins
+// from an enlargement, leaving all differing pixels and a guard band.
+function regionBounds(pixels,w,h){
+  const bg=pixels[0];
+  let left=w,right=-1,top=h,bottom=-1;
+  for(let y=0;y<h;y++){
+    const start=y*w;
+    let x=0;
+    while(x<w && pixels[start+x]===bg)x++;
+    if(x===w)continue;
+    left=Math.min(left,x);
+    x=w-1;
+    while(pixels[start+x]===bg)x--;
+    right=Math.max(right,x);
+    if(top===h)top=y;
+    bottom=y;
+  }
+  if(right<0)return null;
+  function span(a,b,n,min){
+    const size=Math.min(n,Math.max(min,b-a+1+128));
+    const pos=Math.max(0,Math.min(n-size,Math.floor((a+b+1-size)/2)));
+    return [pos,size];
+  }
+  const [x,width]=span(left,right,w,560),[y,height]=span(top,bottom,h,280);
+  return width*height<=w*h/2 ? {x,y,width,height} : null;
+}
 async function visualRegions(file){
   const image=new Image();
   image.src=file.uri;
@@ -361,7 +387,15 @@ async function visualRegions(file){
       const x=i%2 ? Math.floor(w/2)-32 : 0,y=i>=2 ? Math.floor(h/2)-32 : 0;
       canvas.width=(i%2 ? w : Math.ceil(w/2)+32)-x;
       canvas.height=(i>=2 ? h : Math.ceil(h/2)+32)-y;
-      canvas.getContext("2d").drawImage(image,-x,-y);
+      const ctx=canvas.getContext("2d",{willReadFrequently:true});
+      ctx.drawImage(image,-x,-y);
+      const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      const crop=regionBounds(new Uint32Array(data.buffer,data.byteOffset,data.length/4),canvas.width,canvas.height);
+      if(crop){
+        canvas.width=crop.width;
+        canvas.height=crop.height;
+        ctx.drawImage(image,-x-crop.x,-y-crop.y);
+      }
       const uri=canvas.toDataURL("image/png");
       total+=uri.length;
       if(!uri.startsWith("data:image/png;base64,") || uri.length>13981012 || total>27962000){

@@ -1,0 +1,91 @@
+--- a/src/session.hpp
++++ b/src/session.hpp
+@@ -53,7 +53,9 @@
+     std::vector<int32_t> alternate_ids;
+     std::unique_ptr<uint8_t[]> alternate_kv;
+     size_t prefix_bytes = 0, alternate_bytes = 0;
++    bool prefix_draft = false, alternate_draft = false;
+     void swap_prefixes() {
++        std::swap(prefix_draft, alternate_draft);
+         prefix_ids.swap(alternate_ids);
+         prefix_kv.swap(alternate_kv);
+         std::swap(prefix_bytes, alternate_bytes);
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -37,6 +37,7 @@
+     alternate_ids.clear();
+     alternate_kv.reset();
+     prefix_bytes = alternate_bytes = 0;
++    prefix_draft = alternate_draft = false;
+     prefix_ids.clear();
+     prefix_kv.reset();
+     if (stream) { cudaStreamSynchronize(stream); cudaStreamDestroy(stream); stream = nullptr; }
+@@ -596,6 +597,11 @@
+     size_t bytes = 0;
+     for (const auto& c : m.kv)
+         bytes += (size_t) std::min(pos, c.cap) * (c.cs + c.vcs);
++    if (prefix_draft) bytes += m.draft_ring_bytes;
++    if (restore && bytes != prefix_bytes) {
++        err = "incompatible prefix layout";
++        return false;
++    }
+     if (!restore) {
+         prefix_ids.clear();
+         prefix_kv.reset();
+@@ -605,6 +611,7 @@
+             alternate_kv.reset();
+             alternate_ids.clear();
+             alternate_bytes = 0;
++            alternate_draft = false;
+         }
+         try {
+             prefix_ids.reserve(pos);
+@@ -631,6 +638,7 @@
+         copy(c.k, rows * c.cs);
+         copy(c.v, rows * c.vcs);
+     }
++    if (prefix_draft) copy(m.draft_ring_buf, m.draft_ring_bytes);
+     if (status == cudaSuccess) status = cudaDeviceSynchronize();
+     if (status != cudaSuccess) {
+         prefix_ids.clear();
+@@ -653,13 +661,19 @@
+     const bool cache = m.elastic && (!images || images->empty()) && !std::getenv("FORJA_MUSE_NO_PREFIX");
+     const int64_t tail = std::max<int64_t>(1024, m.draft_ring_cap);
+     // A shorter follow-up must still cover the entire drafter ring.
+-    const int64_t checkpoint = cache ? (n - tail - 1024) / m.prompt_chunk * m.prompt_chunk : 0;
++    // Preserve the short-tool policy. Long prompts can resume from the exact
++    // draft ring instead of replaying thousands of rows to reconstruct it.
++    const bool snapshot = cache && m.has_drafter && m.draft_ring_buf && n >= 65536 && n <= 98304 &&
++                          !std::getenv("FORJA_MUSE_REPLAY_DRAFT");
++    const int64_t replay = snapshot ? 768 : tail + 1024;
++    const int64_t checkpoint = cache ? (n - replay) / m.prompt_chunk * m.prompt_chunk : 0;
+     if (cache && !alternate_ids.empty() && (int64_t) alternate_ids.size() + tail <= n &&
+         std::equal(alternate_ids.begin(), alternate_ids.end(), tokens)) swap_prefixes();
+     const int64_t saved = (int64_t) prefix_ids.size();
+-    if (cache && saved && saved + tail <= n && std::equal(prefix_ids.begin(), prefix_ids.end(), tokens)) {
++    if (cache && saved && saved + (prefix_draft ? 1 : tail) <= n && std::equal(prefix_ids.begin(), prefix_ids.end(), tokens)) {
+         if (!transfer_prefix(saved, true, err)) return false;
+-        off = draft_from = draft_end = saved;
++        off = draft_end = saved;
++        draft_from = prefix_draft ? std::max<int64_t>(0, saved - m.draft_ring_cap) : saved;
+     }
+     // Short tool reads may recur after a small request. Keep a long snapshot if present.
+     const bool small = checkpoint >= 2048 && checkpoint < 8192 && saved < 8192;
+@@ -668,7 +682,8 @@
+         const int rows = (int) std::min<int64_t>(m.prompt_chunk, n - off);
+         // A prompt chunk that ends a drafter ring's cells or more before the end cannot be reached by any future
+         // draft block; its taps and drafter K/V are never read. Target attention still writes its KV cache.
+-        const bool taps = !m.has_drafter || off + rows + m.draft_ring_cap > n;
++        const int64_t need_ring_at = snapshot && save ? checkpoint : n;
++        const bool taps = !m.has_drafter || off + rows + m.draft_ring_cap > need_ring_at;
+         if (!forward_prompt_chunk(tokens + off, rows, off, err, images, off + rows >= n, taps)) return false;
+         if (m.has_drafter) {
+             if (taps) {
+@@ -681,6 +696,7 @@
+         off += rows;
+         if (save && off == checkpoint) {
+             if (small && saved) swap_prefixes();
++            prefix_draft = snapshot;
+             if (!transfer_prefix(off, false, err)) return false;
+             if (prefix_kv) prefix_ids.assign(tokens, tokens + off);
+         }

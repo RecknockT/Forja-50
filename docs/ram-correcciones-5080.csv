@@ -1,0 +1,28 @@
+modelo,k,tarea,motor_s,test_s,turnos,llamadas,errores,entrada,salida,fin,pruebas,fallos_test,exito,diagnostico,intento,acumulado_s
+qwen,96,historial,3.8911,0.0619,3,2,0,,518,stop,6,0,1,,1,3.953
+qwen,96,velocidad,4.0733,0.0506,3,2,0,,1381,stop,19,0,1,,1,4.1239
+qwen,96,formatos,6.279,1.8537,3,2,0,,2556,stop,28,0,1,,1,8.1327
+qwen,96,marcador,5.8396,1.4627,4,6,0,,1913,stop,32,1,0,enum,1,7.3023
+qwen,96,marcador,7.4146,1.0645,3,2,0,,2574,stop,32,0,1,,2,15.7814
+qwen,96,largo,19.8679,0.0567,1,0,0,91571,4387,stop,19,0,0,campo 4,1,19.9246
+qwen,96,largo,16.8226,0.0464,1,0,0,91589,4408,stop,19,0,0,campo 4,2,36.7936
+qwen,96,largo,10.8542,0,1,0,0,91589,4386,stop,0,0,0,campo 3 | campo 4 | campo 5 | Se requieren seis elementos y la función en el sexto,3,47.6478
+qwen,128,historial,3.859,0.0562,3,2,0,,431,stop,6,0,1,,1,3.9152
+qwen,128,velocidad,3.7324,0.0424,3,2,0,,1230,stop,19,0,1,,1,3.7748
+qwen,128,formatos,5.4055,1.463,3,2,0,,2309,stop,28,0,1,,1,6.8685
+qwen,128,marcador,6.4404,1.0545,3,5,0,,2219,stop,32,1,0,enum,1,7.4949
+qwen,128,marcador,4.1728,1.0572,3,3,0,,1261,stop,32,1,0,enum,2,12.7249
+qwen,128,marcador,3.9521,1.0433,3,2,0,,1268,stop,32,1,0,enum,3,17.7203
+qwen,128,largo,21.9231,0.0578,1,0,0,91571,4412,stop,19,0,0,campo 4,1,21.9809
+qwen,128,largo,16.8212,0,1,0,0,91589,4409,stop,0,0,0,campo 1 | campo 2 | campo 3 | campo 4 | campo 5 | Se requieren seis elementos y la función en el sexto,2,38.8021
+qwen,128,largo,16.6894,0.0525,1,0,0,91616,4387,stop,19,0,0,campo 4,3,55.544
+glimmer,96,historial,7.7072,0.0408,3,2,0,,855,stop,6,0,1,,1,7.748
+glimmer,96,velocidad,11.5788,0.0427,3,2,0,,1719,stop,19,0,1,,1,11.6215
+glimmer,96,formatos,8.8661,2.1044,3,2,0,,2148,stop,28,0,1,,1,10.9705
+glimmer,96,marcador,45.5135,0.9657,7,6,0,,8189,stop,32,0,1,,1,46.4792
+glimmer,96,largo,54.5256,0.0426,1,0,0,83517,4563,stop,19,0,1,,1,54.5682
+glimmer,128,historial,7.7065,0.0415,3,2,0,,855,stop,6,0,1,,1,7.748
+glimmer,128,velocidad,11.556,0.0434,3,2,0,,1719,stop,19,0,1,,1,11.5994
+glimmer,128,formatos,8.8661,1.1603,3,2,0,,2148,stop,28,0,1,,1,10.0264
+glimmer,128,marcador,45.4558,1.0229,7,6,0,,8189,stop,32,0,1,,1,46.4787
+glimmer,128,largo,54.5107,0.0434,1,0,0,83517,4563,stop,19,0,1,,1,54.5541

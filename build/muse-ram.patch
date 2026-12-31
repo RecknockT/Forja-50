@@ -1,0 +1,256 @@
+--- a/src/session.hpp
++++ b/src/session.hpp
+@@ -7,6 +7,7 @@
+ #include "vision.hpp"
+ 
+ #include <functional>
++#include <list>
+ #include <memory>
+ #include <string>
+ #include <vector>
+@@ -47,20 +48,17 @@
+ 
+     int64_t draft_from = 0, draft_end = 0;
+     std::unique_ptr<VisionCpu> vision;
+-    // One long or two short text checkpoints per serialized engine. Never retain device allocations.
+-    std::vector<int32_t> prefix_ids;
+-    std::unique_ptr<uint8_t[]> prefix_kv;
+-    std::vector<int32_t> alternate_ids;
+-    std::unique_ptr<uint8_t[]> alternate_kv;
+-    size_t prefix_bytes = 0, alternate_bytes = 0;
+-    bool prefix_draft = false, alternate_draft = false;
+-    void swap_prefixes() {
+-        std::swap(prefix_draft, alternate_draft);
+-        prefix_ids.swap(alternate_ids);
+-        prefix_kv.swap(alternate_kv);
+-        std::swap(prefix_bytes, alternate_bytes);
+-    }
+-    bool transfer_prefix(int64_t pos, bool restore, std::string& err);
++    struct Prefix {
++        std::vector<int32_t> ids;
++        std::unique_ptr<uint8_t[]> kv;
++        size_t bytes = 0;
++        bool draft = false;
++        size_t size() const { return bytes + ids.capacity() * sizeof(int32_t); }
++    };
++    std::list<Prefix> prefixes;
++    size_t prefix_bytes = 0;
++    bool transfer_prefix(Prefix& entry, bool restore, std::string& err);
++    bool save_prefix(const int32_t* tokens, int64_t pos, bool draft, std::string& err);
+ 
+     ~Engine() { cleanup(); }
+     void cleanup();
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -22,6 +22,11 @@
+ #include <set>
+ #include <stdexcept>
+ #include <tuple>
++#include "muse-ram.hpp"
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
+ 
+ namespace muse {
+ 
+@@ -34,12 +39,8 @@
+ }
+ 
+ void Engine::cleanup() {
+-    alternate_ids.clear();
+-    alternate_kv.reset();
+-    prefix_bytes = alternate_bytes = 0;
+-    prefix_draft = alternate_draft = false;
+-    prefix_ids.clear();
+-    prefix_kv.reset();
++    prefixes.clear();
++    prefix_bytes = 0;
+     if (stream) { cudaStreamSynchronize(stream); cudaStreamDestroy(stream); stream = nullptr; }
+     vision.reset();
+     m.destroy();
+@@ -591,37 +592,46 @@
+     return true;
+ }
+ 
+-bool Engine::transfer_prefix(int64_t pos, bool restore, std::string& err) {
+-    // Store complete sliding rings and just the populated rows of full layers.
+-    // The next request may have a different KV capacity or output budget.
+-    size_t bytes = 0;
+-    for (const auto& c : m.kv)
++uint64_t ram::allowance(uint64_t cap, uint64_t live) {
++    MEMORYSTATUSEX status{};
++    status.dwLength = sizeof(status);
++    if (!GlobalMemoryStatusEx(&status)) return 0;
++    return limit(cap, live, status.ullAvailPhys, status.ullAvailPageFile);
++}
++
++static size_t snapshot_size(const Model& model, int64_t pos, bool draft) {
++    size_t bytes = draft ? model.draft_ring_bytes : 0;
++    for (const auto& c : model.kv)
+         bytes += (size_t) std::min(pos, c.cap) * (c.cs + c.vcs);
+-    if (prefix_draft) bytes += m.draft_ring_bytes;
+-    if (restore && bytes != prefix_bytes) {
+-        err = "incompatible prefix layout";
+-        return false;
+-    }
+-    if (!restore) {
+-        prefix_ids.clear();
+-        prefix_kv.reset();
+-        prefix_bytes = 0;
+-        if (bytes > (512ull << 20)) return true;
+-        if (pos >= 8192 || bytes + alternate_bytes > (512ull << 20)) {
+-            alternate_kv.reset();
+-            alternate_ids.clear();
+-            alternate_bytes = 0;
+-            alternate_draft = false;
+-        }
+-        try {
+-            prefix_ids.reserve(pos);
+-            prefix_kv.reset(new uint8_t[bytes]);
+-            prefix_bytes = bytes;
+-        } catch (const std::bad_alloc&) { return true; }
+-    }
++    return bytes;
++}
++
++bool Engine::save_prefix(const int32_t* tokens, int64_t pos, bool draft, std::string& err) {
++    Prefix entry;
++    entry.draft = draft;
++    entry.bytes = snapshot_size(m, pos, draft);
++    const auto limit = ram::allowance(ram::text_cap, prefix_bytes);
++    try {
++        entry.ids.assign(tokens, tokens + pos);
++        if (!ram::make_room(prefixes, prefix_bytes, limit, entry.size(), 32)) return true;
++        entry.kv.reset(new uint8_t[entry.bytes]);
++        if (!transfer_prefix(entry, false, err)) return false;
++        prefixes.push_front(std::move(entry));
++        prefix_bytes += prefixes.front().size();
++    } catch (const std::bad_alloc&) {
++        // Optional host storage must never prevent the current answer.
++        return true;
++    }
++    std::fprintf(stderr, "[muse] RAM text entries=%zu bytes=%zu\n", prefixes.size(), prefix_bytes);
++    return true;
++}
++
++bool Engine::transfer_prefix(Prefix& entry, bool restore, std::string& err) {
++    const int64_t pos = (int64_t)entry.ids.size();
++    const size_t bytes = entry.bytes;
+     // Order the default-stream allocation memset and the nonblocking compute stream.
+     auto status = cudaDeviceSynchronize();
+-    auto* host = prefix_kv.get();
++    auto* host = entry.kv.get();
+     auto copy = [&](void* device, size_t length) {
+         if (m.kv_mapped && (uintptr_t)device >= (uintptr_t)m.kv_mapped &&
+             (uintptr_t)device - (uintptr_t)m.kv_mapped < 2*m.plane*m.streamed.size()) {
+@@ -638,11 +648,9 @@
+         copy(c.k, rows * c.cs);
+         copy(c.v, rows * c.vcs);
+     }
+-    if (prefix_draft) copy(m.draft_ring_buf, m.draft_ring_bytes);
++    if (entry.draft) copy(m.draft_ring_buf, m.draft_ring_bytes);
+     if (status == cudaSuccess) status = cudaDeviceSynchronize();
+     if (status != cudaSuccess) {
+-        prefix_ids.clear();
+-        prefix_kv.reset();
+         err = cudaGetErrorString(status);
+         return false;
+     }
+@@ -660,24 +668,24 @@
+     // Image placeholders alone cannot identify an embedding.
+     const bool cache = m.elastic && (!images || images->empty()) && !std::getenv("FORJA_MUSE_NO_PREFIX");
+     const int64_t tail = std::max<int64_t>(1024, m.draft_ring_cap);
+-    // A shorter follow-up must still cover the entire drafter ring.
+-    // Preserve the short-tool policy. Long prompts can resume from the exact
+-    // draft ring instead of replaying thousands of rows to reconstruct it.
+-    const bool snapshot = cache && m.has_drafter && m.draft_ring_buf && n >= 65536 && n <= 98304 &&
++    const bool snapshot = cache && m.has_drafter && m.draft_ring_buf && n >= 8192 &&
+                           !std::getenv("FORJA_MUSE_REPLAY_DRAFT");
+     const int64_t replay = snapshot ? 768 : tail + 1024;
+     const int64_t checkpoint = cache ? (n - replay) / m.prompt_chunk * m.prompt_chunk : 0;
+-    if (cache && !alternate_ids.empty() && (int64_t) alternate_ids.size() + tail <= n &&
+-        std::equal(alternate_ids.begin(), alternate_ids.end(), tokens)) swap_prefixes();
+-    const int64_t saved = (int64_t) prefix_ids.size();
+-    if (cache && saved && saved + (prefix_draft ? 1 : tail) <= n && std::equal(prefix_ids.begin(), prefix_ids.end(), tokens)) {
+-        if (!transfer_prefix(saved, true, err)) return false;
+-        off = draft_end = saved;
+-        draft_from = prefix_draft ? std::max<int64_t>(0, saved - m.draft_ring_cap) : saved;
+-    }
+-    // Short tool reads may recur after a small request. Keep a long snapshot if present.
+-    const bool small = checkpoint >= 2048 && checkpoint < 8192 && saved < 8192;
+-    const bool save = (small && !off) || (checkpoint >= 8192 && (!off || checkpoint >= off + 8192));
++    ram::make_room(prefixes, prefix_bytes, ram::allowance(ram::text_cap, prefix_bytes), 0, 33);
++    if (cache) {
++        auto hit = ram::longest(prefixes, tokens, n, tail);
++        if (hit != prefixes.end() && hit->bytes == snapshot_size(m, hit->ids.size(), hit->draft)) {
++            if (!transfer_prefix(*hit, true, err)) return false;
++            off = draft_end = (int64_t)hit->ids.size();
++            draft_from = hit->draft ? std::max<int64_t>(0, off - m.draft_ring_cap) : off;
++            prefixes.splice(prefixes.begin(), prefixes, hit);
++        }
++    }
++    // Intermediate snapshots restore target KV only. Replay enough rows to
++    // reconstruct the drafter. Only the last snapshot includes the ring.
++    const bool save = checkpoint >= 2048 && checkpoint >= off + 2048;
++    const int64_t step = std::max<int64_t>(1, 16384 / m.prompt_chunk) * m.prompt_chunk;
+     while (off < n) {
+         const int rows = (int) std::min<int64_t>(m.prompt_chunk, n - off);
+         // A prompt chunk that ends a drafter ring's cells or more before the end cannot be reached by any future
+@@ -695,10 +703,9 @@
+         last_rows = rows;
+         off += rows;
+         if (save && off == checkpoint) {
+-            if (small && saved) swap_prefixes();
+-            prefix_draft = snapshot;
+-            if (!transfer_prefix(off, false, err)) return false;
+-            if (prefix_kv) prefix_ids.assign(tokens, tokens + off);
++            if (!save_prefix(tokens, off, snapshot, err)) return false;
++        } else if (save && off % step == 0 && off + 8192 <= checkpoint) {
++            if (!save_prefix(tokens, off, false, err)) return false;
+         }
+     }
+     // logits of the last prompt token from the last chunk's residual
+--- a/src/server.cpp
++++ b/src/server.cpp
+@@ -1,4 +1,5 @@
+ #include "server.hpp"
++#include "muse-ram.hpp"
+ 
+ #include "chat.hpp"
+ 
+@@ -787,6 +788,7 @@
+             VisionCpu& encoder;
+             ~ReleaseRegion() { encoder.release_region(); }
+         } release{*vision};
++        ram::make_room(st.cache, st.cache_bytes, ram::allowance(ram::image_cap, st.cache_bytes), 0, 65);
+         for (auto& bytes : pictures) {
+             auto it = std::find_if(st.cache.begin(), st.cache.end(),
+                                    [&](const auto& e) { return e.bytes == bytes; });
+@@ -814,15 +816,21 @@
+                         !vision->encode_bytes(bytes.data(), bytes.size(), im.rows, im.n_rows, err))
+                         return false;
+                 }
+-                st.cache.push_front({std::move(bytes), im});
+-                st.cache_bytes += st.cache.front().size();
+-                while (st.cache_bytes > (48u << 20) || st.cache.size() > 12) {
+-                    st.cache_bytes -= st.cache.back().size();
+-                    st.cache.pop_back();
++                const auto limit = ram::allowance(ram::image_cap, st.cache_bytes);
++                const size_t need = bytes.capacity() + im.rows.size() * sizeof(float);
++                if (ram::make_room(st.cache, st.cache_bytes, limit, need, 64)) {
++                    try {
++                        st.cache.push_front({std::move(bytes), im});
++                        st.cache_bytes += st.cache.front().size();
++                        ram::make_room(st.cache, st.cache_bytes, limit, 0, 65);
++                    } catch (const std::bad_alloc&) {
++                        // The current request already owns its embedding.
++                    }
+                 }
+             }
+             budget -= setup.images.back().n_rows + 1;
+         }
++        std::fprintf(stderr, "[muse] RAM image entries=%zu bytes=%zu\n", st.cache.size(), st.cache_bytes);
+         const auto elapsed = std::chrono::steady_clock::now() - start;
+         std::fprintf(stderr, "[muse] images=%zu hits=%zu cells=%lld media_ms=%.1f\n",
+                      pictures.size(), hits, static_cast<long long>(st.eng->m.context - budget - pictures.size()),

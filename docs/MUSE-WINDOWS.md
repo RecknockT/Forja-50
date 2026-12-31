@@ -1,5 +1,9 @@
 # Glimmer 1.5 en Windows nativo
 
+El port local conserva [varios puntos de recuperación y conversaciones en RAM](GLIMMER-RAM.md). Las cachés de texto e imágenes se vacían al detener el motor.
+
+El [ensayo de reutilización](GLIMMER-REUTILIZACION.md) documenta el guardado adicional en RAM para entradas de texto de 65 536 a 98 304 tokens y la reducción de márgenes uniformes en las ampliaciones 4K. El archivo original se conserva.
+
 ## Visión adaptativa
 
 El perfil optimizado de desarrollo elige el detalle por imagen en el servidor. En capturas con fondos uniformes y bordes de texto puede usar hasta 1536 celdas. Para imágenes grandes con pocos bordes definidos o fondos complejos reduce el presupuesto a 384. Es una heurística y puede perder letras sobre fondos fotográficos. El límite explícito `--image-max-tokens 1536` fuerza el presupuesto alto, sin obligar a ampliar imágenes pequeñas.

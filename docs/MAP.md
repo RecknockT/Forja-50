@@ -1,5 +1,11 @@
 # Forja 50 · Mapa del repositorio
 
+**Comparación en alto** · [Glimmer con RAM y Qwen4](GLIMMER-QWEN-RAM.md) · [Correcciones](ram-correcciones-5080.csv) · [Texto](ram-texto-5080.csv) · [Herramientas](ram-herramientas-5080.csv) · [Visión](ram-vision-5080.csv) · [Regiones](ram-regiones-5080.csv) · [Frío](ram-frio-5080.csv)
+
+**RAM de Glimmer** · [Checkpoints, conversaciones e imágenes](GLIMMER-RAM.md) · [Mediciones por turno](glimmer-ram.csv)
+
+**Glimmer tras 0.5.37** · [Reutilización de código y regiones 4K](GLIMMER-REUTILIZACION.md) · [Tiempos de código](glimmer-reutilizacion.csv) · [Tiempos 4K](glimmer-regiones.csv)
+
 **Visión adaptativa** · [Glimmer con 1536 celdas y Qwen4](VISION-ADAPTATIVA.md) · [VRAM y precisión por caso](vision-adaptativa.csv)
 
 **Lectura de imágenes** · [Interpretación, prefijos y texto pequeño](VISION-LECTURA.md) · [Resultados por pedido](vision-lectura.csv)
