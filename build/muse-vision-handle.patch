@@ -1,0 +1,41 @@
+--- a/src/models/museglimmer/vision/encoder.cpp
++++ b/src/models/museglimmer/vision/encoder.cpp
+@@ -187,6 +187,10 @@
+ void ImageEncoder::release() {
+     if (!impl_) return;
+     impl_->drop();
++    if (impl_->blas) {
++        cublasDestroy(impl_->blas);
++        impl_->blas = nullptr;
++    }
+     if (impl_->lent) {
+         impl_->lent = false;
+         if (impl_->lender.give_back) impl_->lender.give_back();
+@@ -322,10 +326,7 @@
+     for (int i = 0; ok && i < 2; ++i)
+         ok = cuda_ok(cudaEventCreateWithFlags(&m->ready[i], cudaEventDisableTiming), "event", err) &&
+              cuda_ok(cudaEventCreateWithFlags(&m->freed[i], cudaEventDisableTiming), "event", err);
+-    ok = ok && blas_ok(cublasCreate(&m->blas), "cublasCreate", err);
+     if (!ok) return false;
+-    cublasSetStream(m->blas, m->s);
+-    cublasSetMathMode(m->blas, CUBLAS_DEFAULT_MATH);
+     impl_ = std::move(m);
+     return true;
+ }
+@@ -400,6 +401,16 @@
+     if (n > g.max_patches()) {
+         err = "a picture past the encoder's largest";
+         return false;
++    }
++    if (!m.blas) {
++        cublasHandle_t handle = nullptr;
++        if (!blas_ok(cublasCreate(&handle), "cublasCreate", err)) return false;
++        if (!blas_ok(cublasSetStream(handle, m.s), "cublasSetStream", err) ||
++            !blas_ok(cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH), "cublasSetMathMode", err)) {
++            cublasDestroy(handle);
++            return false;
++        }
++        m.blas = handle;
+     }
+     if (!m.open(n, err)) return false;
+     const Impl::Region r = m.carve(m.base, m.region_patches);

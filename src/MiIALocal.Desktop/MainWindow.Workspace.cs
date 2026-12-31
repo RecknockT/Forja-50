@@ -60,8 +60,10 @@ public partial class MainWindow
         WorkspaceDocument.Attach(browser, () => runtime.AgentPort, () => new
         {
             fontSize = Math.Clamp(settings.ChatFontSize, 13, 21), engine = ChatEngine.Text, gpu = hardware?.SelectedGpu?.Profile, limit = settings.ContextTokens,
-            reasoning = settings.EngineMode == EngineMode.Basalt ? (int?)settings.ReasoningLevel : null,
-            browsing = runtime.Browsing, permission = PermissionChoice.SelectedIndex, voice = !runtime.Browsing && VoiceAllowed, vision = settings.EngineMode == EngineMode.Basalt
+            reasoning = settings.EngineMode == EngineMode.Basalt && runtime.Glimmer == null ? (int?)settings.ReasoningLevel : null,
+            browsing = runtime.Browsing, permission = PermissionChoice.SelectedIndex, voice = !runtime.Browsing && VoiceAllowed,
+            prepareVision = runtime.Glimmer != null && !runtime.Browsing,
+            vision = settings.EngineMode == EngineMode.Basalt, pdf = settings.EngineMode == EngineMode.Basalt && runtime.Glimmer == null
         });
         browser.WebMessageReceived += WorkspaceMessage;
         voiceSync.Tick -= SyncVoice;
@@ -101,7 +103,10 @@ public partial class MainWindow
             var ct = memoryLifetime.Token;
             switch (action)
             {
-                case "reasoning" when settings.EngineMode == EngineMode.Basalt && value.ValueKind == JsonValueKind.Number
+                case "prepareVision" when runtime.Glimmer != null:
+                    await runtime.PrepareGlimmerVisionAsync(ct);
+                    return;
+                case "reasoning" when settings.EngineMode == EngineMode.Basalt && runtime.Glimmer == null && value.ValueKind == JsonValueKind.Number
                     && value.TryGetInt32(out var level) && Enum.IsDefined((QwenReasoning)level):
                     SetReasoning((QwenReasoning)level);
                     return;
@@ -188,7 +193,7 @@ public partial class MainWindow
                     }
                     return;
                 case "ready":
-                    if (settings.EngineMode == EngineMode.Basalt) runtime.PrepareChat(sid, settings.ContextTokens);
+                    if (settings.EngineMode == EngineMode.Basalt && runtime.Glimmer == null) runtime.PrepareChat(sid, settings.ContextTokens);
                     lastVoiceState = "";
                     var rules = File.Exists(ruleFile) ? await File.ReadAllTextAsync(ruleFile, ct) : "";
                     Send(new { sid, type = "ready", rules });

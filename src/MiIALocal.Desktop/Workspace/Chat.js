@@ -360,6 +360,9 @@ async function addContext(payload,previous){
   const needsMemory=system||topic.test(text)||(previous?.metadata?.forjaMemory && followUp.test(text));
   const metadata={forjaTextLength:text.length};
   // Keep the stable prefix intact for the engine. Append only this turn's live data.
+  if(cfg.prepareVision && payload.files?.some(f=>/^data:image\/(png|jpeg|webp);/i.test(f.uri))){
+    payload.text+="\n\n[Forja · Lectura visual] Al transcribir identificadores o modelos, conservá las letras, prefijos, espacios y cifras visibles salvo que se pida omitirlos. Respetá el formato solicitado.";
+  }
   if(projectRules){
     metadata.forjaRules=true;
     payload.text+="\n\n[Preferencias del proyecto]\n"+projectRules;
@@ -665,15 +668,20 @@ function renderFiles(){
   controls();
 }
 async function addFiles(list) {
+  let prepare=cfg.prepareVision;
   for(const f of Array.from(list)){
     if(f.size>10*1024*1024 || attached.length>=6 || attached.reduce((a,b)=>a+b.uri.length,0)+f.size*1.34>28e6){
       notice("Límite de 6 archivos, 10 MiB por archivo y 20 MiB en total.");break;
     }
     const visual=/^(image\/(png|jpeg|webp)|application\/pdf)$/.test(f.type);
+    if(cfg.pdf===false && (f.type==="application/pdf" || /\.pdf$/i.test(f.name))){
+      notice(cfg.vision ? "Este perfil no admite PDF. Podés adjuntar capturas PNG, JPG o WebP." : "Este perfil no admite PDF.");continue;
+    }
     if(visual&&!cfg.vision){notice("Este perfil no admite visión.");continue;}
     if(!visual && !f.type.startsWith("text/") && !/\.(json|js|ts|tsx|py|cs|ps1|md|yaml|yml|xml|toml|log|sql|rs|go|java|cpp|h|kt|css|html)$/i.test(f.name)){
       notice("Formato no admitido. Usá texto, código, PNG, JPG, WebP o PDF.");continue;
     }
+    if(prepare && visual && f.type.startsWith("image/")){host("prepareVision");prepare=false;}
     const reader=new FileReader();
     const uri=await new Promise((ok,fail)=>{reader.onload=()=>ok(reader.result);reader.onerror=()=>fail(reader.error);reader.readAsDataURL(f);});
     attached.push({name:f.name,uri:visual?uri:uri.replace(/^data:[^;]*;/,"data:text/plain;")});

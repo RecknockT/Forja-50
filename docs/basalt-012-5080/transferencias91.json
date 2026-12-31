@@ -1,0 +1,131 @@
+{
+  "engine": {
+    "sha": "029c7aa33c0e100e9cf1571c6728d4547f7698a4816631b5b0aed6f0a697b17d",
+    "pack": "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0",
+    "context": 131072,
+    "overrides": {
+      "adapt-swaps": 24
+    }
+  },
+  "intervals": [
+    {
+      "pinned": 10,
+      "staged": 1,
+      "over": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 0,
+      "bytes": 1769488
+    },
+    {
+      "pinned": 0,
+      "staged": 9,
+      "over": 7,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 222955488,
+      "bytes": 180487776
+    },
+    {
+      "pinned": 2,
+      "staged": 126,
+      "over": 1,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 31850784,
+      "bytes": 1811955712
+    },
+    {
+      "pinned": 0,
+      "staged": 16,
+      "over": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 0,
+      "bytes": 299043472
+    },
+    {
+      "pinned": 5,
+      "staged": 197,
+      "over": 3,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 95552352,
+      "bytes": 2487900128
+    },
+    {
+      "pinned": 0,
+      "staged": 13,
+      "over": 1,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 31850784,
+      "bytes": 251267296
+    },
+    {
+      "pinned": 0,
+      "staged": 152,
+      "over": 3,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 95552352,
+      "bytes": 1663318720
+    },
+    {
+      "pinned": 0,
+      "staged": 27,
+      "over": 1,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 31850784,
+      "bytes": 509612544
+    },
+    {
+      "pinned": 18,
+      "staged": 230,
+      "over": 1,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 31850784,
+      "bytes": 1472214016
+    },
+    {
+      "pinned": 0,
+      "staged": 31,
+      "over": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 0,
+      "bytes": 521998960
+    },
+    {
+      "pinned": 0,
+      "staged": 32,
+      "over": 2,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 63701568,
+      "bytes": 378670432
+    },
+    {
+      "pinned": 0,
+      "staged": 32,
+      "over": 0,
+      "unavailable": 0,
+      "missing": 0,
+      "partial": 0,
+      "bytes": 325585792
+    }
+  ],
+  "rounds": 920,
+  "totals": {
+    "pinned": 35,
+    "staged": 866,
+    "over": 19,
+    "unavailable": 0,
+    "missing": 0,
+    "partial": 605164896,
+    "bytes": 9903824336
+  },
+  "over_pct": 2.065
+}

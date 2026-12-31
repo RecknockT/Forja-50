@@ -1,0 +1,4 @@
+motor,contexto_k,expertos_gib,herramientas_sha256,operaciones,lectura_ms,vision_ms,campos,codigo_ms,campos_codigo,total_ms,vram_libre_mib,ram_libre_mib,compromiso_libre_mib,motor_rss_mib,rechazo_memoria,cargas,carga_ms,liberaciones,preparacion_ms,imagenes_segunda,preparacion_codigo_ms,entrada_codigo,kv_codigo,expertos_ssd,ssd_codigo_pct
+basalt12,128,7,d223bb172241e8b38f6767d8208f68d2b7e265329e3bbad0f340e73f865f6ad3,2,3737,4942,14,,,,1108,,,14266.9,1,1,876.7,1,1641.0,,,,,,
+basalt10,128,8,d223bb172241e8b38f6767d8208f68d2b7e265329e3bbad0f340e73f865f6ad3,2,2910,3524,16,3999,9,10433,1049,8622,289,13854.1,0,0,0,0,266.0,6,1703.0,11947,5628,,
+basalt12,128,6,d223bb172241e8b38f6767d8208f68d2b7e265329e3bbad0f340e73f865f6ad3,2,3325,4973,16,4393,9,12691,1105,8288,2223,14128.1,0,1,864.2,0,1641.0,6,2000.0,11994,5675,307,0.2

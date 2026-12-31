@@ -46,7 +46,7 @@ foreach ($requiredLicense in @('NOTICE.md','Apache-2.0.txt','ComfyUI-GPL-3.0.txt
 }
 if (!(Test-Path -LiteralPath (Join-Path $appDirectory 'qwen_voice.py'))) { throw 'Falta el motor de voz de Qwen3-TTS.' }
 if (!(Test-Path -LiteralPath (Join-Path $appDirectory 'basalt_chat.py'))) { throw 'Falta el adaptador de precarga del chat.' }
-if (Get-ChildItem -LiteralPath $appDirectory -Recurse -File | Where-Object { $_.Extension -in '.ninfer','.part','.safetensors','.gguf','.onnx' -or $_.Name -like '*.onnx.data' -or $_.Name -like 'ggml-*.bin' }) { throw 'El paquete contiene archivos de modelo inesperados.' }
+if (Get-ChildItem -LiteralPath $appDirectory -Recurse -File | Where-Object { $_.Extension -in '.ninfer','.muse','.basalt','.part','.safetensors','.gguf','.onnx' -or $_.Name -like '*.onnx.data' -or $_.Name -like 'ggml-*.bin' }) { throw 'El paquete contiene archivos de modelo inesperados.' }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\PRIMEROS-PASOS.md') -Destination $appDirectory
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\HIDREAM-MIGRACION.md') -Destination $appDirectory
 [IO.File]::WriteAllText((Join-Path $appDirectory 'portable.flag'), 'Los datos se guardan en la carpeta datos junto al ejecutable.')

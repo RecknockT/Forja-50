@@ -1,5 +1,7 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+# Los diffs unificados usan un espacio para las líneas de contexto vacías.
+build/*.patch text eol=lf whitespace=-blank-at-eol
 *.png binary
 *.ico binary
 *.zip binary

@@ -1,0 +1,4 @@
+motor,contexto_k,expertos_gib,herramientas_sha256,operaciones,lectura_ms,vision_ms,campos,codigo_ms,campos_codigo,total_ms,vram_libre_mib,ram_libre_mib,compromiso_libre_mib,motor_rss_mib,preparacion_ms,preparacion_codigo_ms,imagenes_segunda,reutilizadas,celdas_primera,celdas_segunda,carga_visual_ms,inicio_hasta_chat_ms
+glimmer,128,,2f9c652316ecdade72a4e2a9702f84954c6056a8936d89b00deb79591b5c7d46,1,4265,17292,16,3489,9,25046,1018,19800,9988,3408.8,13659.6,390.0,6,3,935,2027,13126.9,92810
+anillos,128,,2f9c652316ecdade72a4e2a9702f84954c6056a8936d89b00deb79591b5c7d46,1,4283,4451,16,3447,9,12181,1060,19732,10273,3402.9,860.6,389.5,6,3,935,2027,416.4,18911
+directos,128,,d223bb172241e8b38f6767d8208f68d2b7e265329e3bbad0f340e73f865f6ad3,2,5494,8941,16,3827,9,18262,1037,19572,10086,3403.5,793.5,391.1,6,3,935,2027,370.4,17943

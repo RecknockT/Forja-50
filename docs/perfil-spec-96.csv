@@ -1,0 +1,16 @@
+serie,contexto,perfil,orden,basalt_entrada,basalt_cache,basalt_lectura_ms,basalt_generacion_ms,dflash_aceptados,dflash_propuestos,checkpoints_final,refuerzo_json_lecturas,clase_explicita,spec_explicito,tarea,segundos,turnos,llamadas,errores,salida,fin,json_ok,posible_recorte,aciertos,posibles,vram_libre_min_mib,rss_max_mib,imagenes_reutilizadas,procesamiento_visual_ms,cuda_libre_mib,motor
+spec-b12-96,98304,qwen,1,7113,423,1284,1051,411,562,2,0,1,1,memoria,2.391,2,2,0,523,stop,0,0,1,1,1163,14480.7,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+spec-b12-96,98304,qwen,2,7097,415,772,389,179,222,2,0,1,1,perfiles,1.218,2,2,0,218,stop,0,0,0,1,1163,14604.2,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+spec-b12-96,98304,qwen,3,7113,849,540,832,322,467,3,0,1,1,memoria,1.422,2,2,0,421,stop,0,0,0,1,1163,15105.9,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+spec-b12-96,98304,qwen,4,1295,0,525,989,373,568,3,0,1,1,vision,2.125,1,0,0,496,stop,0,0,1,3,1161,15229.3,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+spec-b12-96,98304,qwen,5,1295,1291,4,961,473,650,4,0,1,1,vision,1.0,1,0,0,602,stop,0,0,2,3,1209,15284.1,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+spec-b10-96,98304,qwen,1,7113,423,1330,1174,434,580,2,0,1,1,memoria,2.594,2,2,0,542,stop,0,0,1,1,1155,14324.6,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+spec-b10-96,98304,qwen,2,7097,415,615,461,173,232,2,0,1,1,perfiles,1.125,2,2,0,216,stop,0,0,0,1,1163,14469.6,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+spec-b10-96,98304,qwen,3,7113,849,479,945,395,514,3,0,1,1,memoria,1.5,2,2,0,501,stop,0,0,1,1,1163,14873.1,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+spec-b10-96,98304,qwen,4,1295,0,464,1357,473,701,3,0,1,1,vision,2.187,1,0,0,630,stop,1,0,3,3,1211,14919.2,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+spec-b10-96,98304,qwen,5,1295,1291,3,1364,519,757,4,0,1,1,vision,1.422,1,0,0,694,stop,1,0,3,3,1211,14910.8,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+spec-vreuse-96,98304,glimmer,1,,,,,,,,0,1,1,memoria,3.89,2,2,0,608,stop,1,0,1,1,1279,1244.6,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+spec-vreuse-96,98304,glimmer,2,,,,,,,,0,1,1,perfiles,4.219,2,2,0,685,stop,1,0,1,1,1279,1244.7,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+spec-vreuse-96,98304,glimmer,3,,,,,,,,0,1,1,memoria,3.922,2,2,0,608,stop,1,0,1,1,1279,1244.7,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+spec-vreuse-96,98304,glimmer,4,,,,,,,,0,1,1,vision,8.531,1,0,0,1832,stop,1,0,3,3,1137,3364.2,0,726.8,1045.4,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+spec-vreuse-96,98304,glimmer,5,,,,,,,,0,1,1,vision,7.828,1,0,0,1832,stop,1,0,3,3,1261,3364.2,3,2.2,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a

@@ -1,0 +1,11 @@
+serie,contexto,perfil,orden,basalt_entrada,basalt_cache,basalt_lectura_ms,basalt_generacion_ms,dflash_aceptados,dflash_propuestos,checkpoints_final,clase_explicita,spec_explicito,tarea,segundos,turnos,llamadas,errores,salida,fin,json_ok,posible_recorte,aciertos,posibles,vram_libre_min_mib,rss_max_mib,imagenes_reutilizadas,procesamiento_visual_ms,cuda_libre_mib,motor
+clase-v512ws8-96,98304,glimmer,1,,,,,,,,1,0,memoria,3.922,2,2,0,608,stop,1,0,1,1,1224,1243.9,,,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-96,98304,glimmer,2,,,,,,,,1,0,perfiles,4.453,2,2,0,702,stop,1,0,1,1,1224,1243.9,,,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-96,98304,glimmer,3,,,,,,,,1,0,memoria,3.891,2,2,0,608,stop,1,0,1,1,1209,1243.9,,,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-96,98304,glimmer,4,,,,,,,,1,0,vision,8.844,1,0,0,1832,stop,1,0,3,3,1045,3363.3,0,1009.8,1026.9,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-96,98304,glimmer,5,,,,,,,,1,0,vision,7.843,1,0,0,1832,stop,1,0,3,3,1191,3363.3,3,3.7,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-vreuse-96,98304,glimmer,1,,,,,,,,1,0,memoria,3.907,2,2,0,608,stop,1,0,1,1,1279,1244.2,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-96,98304,glimmer,2,,,,,,,,1,0,perfiles,4.406,2,2,0,702,stop,1,0,1,1,1279,1244.3,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-96,98304,glimmer,3,,,,,,,,1,0,memoria,3.875,2,2,0,608,stop,1,0,1,1,1279,1244.3,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-96,98304,glimmer,4,,,,,,,,1,0,vision,8.516,1,0,0,1832,stop,1,0,3,3,1261,3363.4,0,731.2,1045.4,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-96,98304,glimmer,5,,,,,,,,1,0,vision,7.781,1,0,0,1832,stop,1,0,3,3,1261,3363.4,3,2.4,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a

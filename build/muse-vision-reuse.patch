@@ -1,0 +1,51 @@
+--- a/src/models/museglimmer/vision/encoder.cpp
++++ b/src/models/museglimmer/vision/encoder.cpp
+@@ -21,9 +21,9 @@
+ 
+ constexpr int kTypeF32 = 0, kTypeBF16 = 30, kTypeNvfp4 = 45, kTypeMxfp8 = 46;
+ constexpr int kPatchRow = 2 * 3 * 14 * 14;
+-constexpr int kChunk = 2048;                    // rows of a product's chunk
++constexpr int kChunk = 512;                    // rows of a product's chunk
+ constexpr int kWindow = 32;                      // patches a window side
+-constexpr uint64_t kCublasWorkspace = 32ull << 20;
++constexpr uint64_t kCublasWorkspace = 8ull << 20;
+ 
+ uint64_t align(uint64_t v) { return (v + 255) & ~255ull; }
+ uint64_t mx8_bytes(int64_t rows, int64_t K) { return (uint64_t) rows * (K / 128) * 132; }
+@@ -82,7 +82,7 @@
+         uint8_t* big2;           // the attention's rows fp32 [n][W]; the raster embedding; the adapter's products
+         float* cbuf;             // [kChunk][max(3W, F)]
+         uint8_t* act;            // MXFP8 planes [kChunk][max(W, F)]
+-        uint16_t* hb;            // [kChunk][max(W, F)] bf16
++        uint16_t* hb;            // [kChunk][W] bf16
+         uint8_t* rgb;            // two frames
+         int32_t* order;          // [n] the window order's raster patches
+         int32_t* at;             // [n] each raster patch's place in it
+@@ -107,18 +107,21 @@
+         r.globals = take(g_bytes);
+         r.layer[0] = take(ls.bytes);
+         r.layer[1] = take(ls.bytes);
+-        r.fc1w = (uint16_t*) take((uint64_t) F * W * 2);
+         r.x = (float*) take((uint64_t) n * W * 4);
+         r.big1_bytes = std::max({(uint64_t) 3 * n * W * 2, (uint64_t) n * kPatchRow * 4, (uint64_t) m * E * 4,
+                                  (uint64_t) m * 4 * W * 2});
+-        r.big1 = take(r.big1_bytes);
++        // Stream s consumes QKV before the MLP and finishes the MLP before the next QKV.
++        r.big1 = take(std::max<uint64_t>(r.big1_bytes, (uint64_t) F * W * 2));
++        r.fc1w = reinterpret_cast<uint16_t*>(r.big1);
+         r.big2_bytes = std::max({(uint64_t) n * W * 4, (uint64_t) m * P * 4});
+         r.big2 = take(r.big2_bytes);
+         const int wide = std::max(3 * W, F);
+-        r.cbuf = (float*) take((uint64_t) kChunk * wide * 4);
+-        r.act = take(mx::act_bytes(kChunk, std::max(W, F)));
+-        r.hb = (uint16_t*) take((uint64_t) kChunk * std::max(W, F) * 2);
+-        r.rgb = take((uint64_t) 2 * n * 14 * 14 * 3);
++        // Patch extraction consumes RGB before the first product on stream s.
++        r.rgb = take(std::max<uint64_t>((uint64_t) kChunk * wide * 4, (uint64_t) 2 * n * 14 * 14 * 3));
++        r.cbuf = reinterpret_cast<float*>(r.rgb);
++        // The BF16 input is consumed by the GEMM before MXFP8 packing on the same stream.
++        r.act = take(std::max<uint64_t>(mx::act_bytes(kChunk, std::max(W, F)), (uint64_t) kChunk * W * 2));
++        r.hb = reinterpret_cast<uint16_t*>(r.act);
+         r.order = (int32_t*) take((uint64_t) n * 4);
+         r.at = (int32_t*) take((uint64_t) n * 4);
+         r.blocks = (AttnBlock*) take((uint64_t) 2 * max_blocks(n) * sizeof(AttnBlock));

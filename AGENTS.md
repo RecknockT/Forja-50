@@ -1,5 +1,7 @@
 # Forja 50
 
+Leé [la guía para agentes](CLAUDE.md) al empezar. Para ubicar código, pruebas e informes, abrí el [mapa del repositorio](docs/MAP.md). Las reglas de este archivo se aplican a todo el proyecto.
+
 Aplicación Windows para RTX 5070 Ti / RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM. Ningún otro hardware está dentro del alcance actual. La 3090 requiere KVMem sm86; nunca el motor nativo sm120a.
 
 - No incluir "codex" en nombres de ramas.

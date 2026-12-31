@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.35-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.36-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -404,6 +404,31 @@
                     <TextBlock x:Name="ReasoningHint" TextWrapping="Wrap" Foreground="#BABCBE" FontSize="12" Margin="0,8,0,0"/>
                   </StackPanel>
                   <TextBlock x:Name="ContextHint" TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12" Margin="0,8,0,0"/>
+                  <StackPanel x:Name="LocalEnginePanel" Visibility="Collapsed" Margin="0,16,0,0">
+                    <TextBlock Text="Motor del chat · Desarrollo" FontWeight="SemiBold" FontSize="14"/>
+                    <ComboBox x:Name="LocalEngine" SelectedIndex="0" Margin="0,8,0,6" Padding="8"
+                              SelectionChanged="LocalEngine_Changed" AutomationProperties.Name="Motor local de desarrollo">
+                      <ComboBoxItem Content="Qwen4 · Basalt 0.10 · Predeterminado"/>
+                      <ComboBoxItem x:Name="CandidateChoice" Content="Qwen4 · Basalt 0.12 · Visión bajo demanda"/>
+                      <ComboBoxItem x:Name="GlimmerChoice" Content="Glimmer 1.5 · Optimizado · Alto"/>
+                    </ComboBox>
+                    <TextBlock TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12"
+                               Text="Solo para esta sesión en 96K o 128K. Detené la IA para cambiar de motor. Al volver a abrir Forja se usa Qwen4 con Basalt 0.10."/>
+                  </StackPanel>
+                  <StackPanel x:Name="GlimmerPanel" Visibility="Collapsed" Margin="0,20,0,0">
+                    <TextBlock Text="Glimmer 1.5 · Consola independiente" FontWeight="SemiBold" FontSize="14"/>
+                    <WrapPanel Margin="0,10,0,6">
+                      <ComboBox x:Name="GlimmerContext" SelectedIndex="1" MinWidth="285" Padding="8" AutomationProperties.Name="Contexto de Glimmer">
+                        <ComboBoxItem Tag="96K" Content="96K · Priorizar memoria libre"/>
+                        <ComboBoxItem Tag="128K" Content="128K · Predeterminado"/>
+                        <ComboBoxItem Tag="192K" Content="192K · Contexto ampliado"/>
+                        <ComboBoxItem Tag="256K" Content="256K · Experimental"/>
+                        <ComboBoxItem Tag="auto" Content="Automático · 96K o 128K"/>
+                      </ComboBox>
+                      <Button x:Name="GlimmerLaunch" Content="Abrir Glimmer" Click="GlimmerLaunch_Click" Margin="10,0,0,0" Padding="13,7"/>
+                    </WrapPanel>
+                    <TextBlock TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12" Text="Detené la IA actual antes de abrir Glimmer. Usa razonamiento alto y una ventana independiente. Automático evalúa la RAM y la VRAM libres al cargar. Escribí /exit para cerrar el chat."/>
+                  </StackPanel>
                 </StackPanel>
               </Border>
               <Expander x:Name="PreparationSection" IsExpanded="True" Foreground="#ECEEF0">

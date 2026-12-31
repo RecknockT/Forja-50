@@ -1,0 +1,22 @@
+--- a/src/model.cpp
++++ b/src/model.cpp
+@@ -253,7 +253,7 @@
+ bool Model::rebalance_kv(int64_t pos, std::string& err) {
+     if (streamed.size() < 6 || decode_kv) return true;
+     if (!kv_ok(cudaDeviceSynchronize(), err)) return false;
+-    const size_t pairs = std::min<size_t>(streamed.size() / 2, (190ull << 20) / (2*plane));
++    const size_t pairs = std::min<size_t>(streamed.size() / 2, (144ull << 20) / (2*plane));
+     if (!pairs) return true;
+     auto rc = cudaMalloc(&decode_kv, 2*pairs*plane);
+     if (rc == cudaErrorMemoryAllocation) { cudaGetLastError(); return true; }
+--- a/third_party/basalt/src/models/museglimmer/kernels/attn_prompt.cu
++++ b/third_party/basalt/src/models/museglimmer/kernels/attn_prompt.cu
+@@ -560,7 +560,7 @@
+ // Allocate a temporary stream-ordered fp16 staging buffer for one global layer's K and V cells; returns null if
+ // unsupported, capturing, or insufficient free device memory so the caller falls back to inline conversion.
+ void* alloc_stage_async(size_t need, cudaStream_t st) {
+-    constexpr size_t kMaxStageBytes = 512ull << 20;
++    constexpr size_t kMaxStageBytes = 96ull << 20;
+     constexpr size_t kMinFreeHeadroom = 128ull << 20;
+     if (need == 0 || need > kMaxStageBytes) return nullptr;
+     cudaStreamCaptureStatus cap_status = cudaStreamCaptureStatusNone;

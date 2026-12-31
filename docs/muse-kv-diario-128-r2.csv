@@ -1,0 +1,5 @@
+contexto_k,variante,fase,origen_estimado,lectura_mib,generacion_mib,entrada,salida,primer_token_s,total_s,reuso,respuesta_identica,campos,js,kv_extra_mib,libre_listo_mib,libre_min_serie_mib,caida_mib,rss_max_mib,motor
+128,kv144,edicion-high-inicial,False,1134.0,1150.0,114219,4764,48.4716,74.7304,0,1,5,19,144.0,1454.0,1134.0,320.0,2202.2,91b4c35c021a37ebce2f637acedb65cb89acc02fa571e0f71985406ed556e023
+128,kv144,edicion-high-repetida,False,1294.0,1150.0,114219,4764,2.0557,28.3325,110848,1,5,19,144.0,1454.0,1134.0,320.0,2202.2,91b4c35c021a37ebce2f637acedb65cb89acc02fa571e0f71985406ed556e023
+128,stage96,edicion-high-inicial,False,1114.0,1114.0,114219,4764,48.4385,74.3894,0,1,5,19,180.0,1454.0,1114.0,340.0,2202.8,efb52a4d98c823b771800a4fa013449df96a1c6dec5562a52f8c577d66b0fa70
+128,stage96,edicion-high-repetida,False,1294.0,1114.0,114219,4764,2.0245,28.1128,110848,1,5,19,180.0,1454.0,1114.0,340.0,2202.8,efb52a4d98c823b771800a4fa013449df96a1c6dec5562a52f8c577d66b0fa70

@@ -1,0 +1,93 @@
+--- a/src/vision.hpp
++++ b/src/vision.hpp
+@@ -19,7 +19,7 @@
+     VisionCpu(const VisionCpu&) = delete;
+     VisionCpu& operator=(const VisionCpu&) = delete;
+ 
+-    bool load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu = false);
++    bool load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu = false, bool staging_only = false);
+     bool gpu_ready() const;
+     void release_region();
+     bool loaded() const { return loaded_; }
+--- a/src/vision.cpp
++++ b/src/vision.cpp
+@@ -160,7 +160,7 @@
+     if (gpu_ready()) impl_->gpu.release();
+ }
+ 
+-bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu) {
++bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu, bool staging_only) {
+     // Release pinned weights before switching to the larger CPU representation.
+     loaded_ = false;
+     impl_.reset();
+@@ -234,6 +234,7 @@
+         err.clear();
+     }
+ 
++    if (staging_only) { close_fds(); return false; }
+     auto read_raw = [&](const std::string& name, int want_type, size_t want_bytes) -> std::vector<uint8_t> {
+         auto it = man.cpu_tensors.find(name);
+         if (it == man.cpu_tensors.end()) {
+--- a/src/server.cpp
++++ b/src/server.cpp
+@@ -13,6 +13,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <memory>
++#include <future>
+ #include <mutex>
+ #include <list>
+ #include <string_view>
+@@ -214,6 +215,7 @@
+     std::list<CachedImage> cache;
+     size_t cache_bytes = 0;
+     std::mutex engine_mu;
++    std::future<std::unique_ptr<VisionCpu>> staging;
+     std::mutex active_mu;
+     std::condition_variable active_cv;
+     int active = 0;
+@@ -773,6 +775,12 @@
+         const auto start = std::chrono::steady_clock::now();
+         size_t hits = 0;
+         auto& vision = st.eng->vision;
++        if (st.staging.valid()) {
++            const auto wait = std::chrono::steady_clock::now();
++            try { vision = st.staging.get(); } catch (...) { vision.reset(); }
++            std::fprintf(stderr, "[muse] vision prefetch ready=%d wait_ms=%.1f\n", int(bool(vision)),
++                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-wait).count());
++        }
+         if (!vision) vision = std::make_unique<VisionCpu>();
+         struct ReleaseRegion {
+             VisionCpu& encoder;
+@@ -1269,6 +1277,22 @@
+         if (!allowed(req)) { res.status(401).json(error_obj("unauthorized")); return; }
+         res.json(glz::generic{{"status", "ok"}});
+     });
++    // Only the manifest is shared with the worker. Publish the encoder on first use.
++    server.post("/vision/prepare", [st, allowed](const glz::request& req, glz::response& res) {
++        if (!allowed(req)) { res.status(401).json(error_obj("unauthorized")); return; }
++        std::unique_lock<std::mutex> lock(st->engine_mu, std::try_to_lock);
++        if (lock && !st->staging.valid() && !st->eng->vision && !std::getenv("FORJA_MUSE_CPU_VISION")) {
++            try {
++                st->staging = std::async(std::launch::async, [engine=st->eng, limit=st->opts.image_limit]() {
++                    auto encoder = std::make_unique<VisionCpu>();
++                    std::string error;
++                    if (!encoder->load(engine->m.man, limit, error, true, true)) encoder.reset();
++                    return encoder;
++                });
++            } catch (...) { /* Optional warmup. Normal loading remains available. */ }
++        }
++        res.json(glz::generic{{"status", "ok"}});
++    });
+     server.get("/v1/models", get_models);
+     server.get("/models", get_models);
+     server.get("/v1/models/:id", get_model);
+@@ -1290,7 +1314,8 @@
+         std::unique_lock<std::mutex> lk(st->active_mu);
+         st->active_cv.wait(lk, [&] { return st->active == 0; });
+     }
++    if (st->staging.valid()) st->staging.wait();
+     return true;
+ }
+ 
+ }  // namespace muse

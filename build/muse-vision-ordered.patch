@@ -1,0 +1,78 @@
+--- a/src/models/museglimmer/vision/encoder.cpp
++++ b/src/models/museglimmer/vision/encoder.cpp
+@@ -269,7 +269,9 @@
+     m->host_bytes = m->g_bytes + (uint64_t) g.layers * ls.bytes;
+     if (!cuda_ok(cudaHostAlloc((void**) &m->host, m->host_bytes, cudaHostAllocPortable), "pinning the encoder's weights", err))
+         return false;
+-    std::vector<uint16_t> tmp;
++    // Resolve destinations first. The pack is ordered by tensor name, not layer number.
++    struct Transfer { uint64_t offset, bytes; uint8_t* dst; bool widen; std::string name; };
++    std::vector<Transfer> plan;
+     auto read = [&](const std::string& name, int type, uint64_t bytes, uint8_t* dst, bool widen) {
+         int t = 0;
+         uint64_t off = 0, n = 0;
+@@ -277,19 +279,7 @@
+             err = name + ": missing or not of the tower's shape";
+             return false;
+         }
+-        uint8_t* into = dst;
+-        if (widen) {
+-            tmp.resize(bytes / 2);
+-            into = (uint8_t*) tmp.data();
+-        }
+-        if (!platform::pread_all(fd, into, bytes, off)) {
+-            err = "reading " + name + " failed";
+-            return false;
+-        }
+-        if (widen) {
+-            float* f = (float*) dst;
+-            for (size_t i = 0; i < tmp.size(); ++i) f[i] = bf16f(tmp[i]);
+-        }
++        plan.push_back({off, bytes, dst, widen, name});
+         return true;
+     };
+     for (const Want& w : globals)
+@@ -298,7 +288,7 @@
+     for (int l = 0; l < g.layers; ++l) {
+         uint8_t* b = m->host + m->g_bytes + (uint64_t) l * ls.bytes;
+         const std::string p = "v.blk." + std::to_string(l) + ".";
+-        float s2 = 0.f;
++        float& s2 = m->up_scale[(size_t) l];
+         if (!read(p + "ln1.weight", kTypeBF16, (uint64_t) W * 2, b + ls.ln1w, true) ||
+             !read(p + "ln1.bias", kTypeBF16, (uint64_t) W * 2, b + ls.ln1b, true) ||
+             !read(p + "ln2.weight", kTypeBF16, (uint64_t) W * 2, b + ls.ln2w, true) ||
+@@ -313,11 +303,30 @@
+             !read(p + "ffn_down.weight", kTypeMxfp8, mx8_bytes(W, F), b + ls.down, false) ||
+             !read(p + "ffn_down.bias", kTypeBF16, (uint64_t) W * 2, b + ls.down_b, true))
+             return false;
++    }
++    std::sort(plan.begin(), plan.end(), [](const auto& a, const auto& b) { return a.offset < b.offset; });
++    std::vector<uint16_t> tmp;
++    for (const auto& [off, bytes, dst, widen, name] : plan) {
++        uint8_t* into = dst;
++        if (widen) {
++            tmp.resize(bytes / 2);
++            into = (uint8_t*) tmp.data();
++        }
++        if (!platform::pread_all(fd, into, bytes, off)) {
++            err = "reading " + name + " failed";
++            return false;
++        }
++        if (widen) {
++            float* f = (float*) dst;
++            for (size_t i = 0; i < tmp.size(); ++i) f[i] = bf16f(tmp[i]);
++        }
++    }
++    for (size_t l = 0; l < m->up_scale.size(); ++l) {
++        float s2 = m->up_scale[l];
+         if (!std::isfinite(s2) || s2 <= 0.f) {
+-            err = p + "ffn_up.scale is not a positive number";
+-            return false;
+-        }
+-        m->up_scale[(size_t) l] = s2;
++            err = "v.blk." + std::to_string(l) + ".ffn_up.scale is not a positive number";
++            return false;
++        }
+     }
+     // the rotary frequencies as the reference makes them in float: 1 / theta^(2j / 48)
+     for (int j = 0; j < 24; ++j) m->inv_freq[j] = 1.0f / std::pow(g.theta, (float) (2 * j) / 48.0f);

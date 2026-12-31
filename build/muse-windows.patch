@@ -1,0 +1,1655 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3b92f6b..9d9f612 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,6 +1,10 @@
+ cmake_minimum_required(VERSION 3.24)
+ project(muse LANGUAGES CXX CUDA)
+
++if(MSVC)
++  # Match the static host runtime used by the pinned Basalt libraries.
++  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
++endif()
+ set(CMAKE_CXX_STANDARD 20)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ set(CMAKE_CUDA_STANDARD 20)
+@@ -90,7 +94,7 @@ set(BASALT_LIBS
+   core
+   model_file
+   platform
+-  museglimmer_vision_prep
++  museglimmer_vision
+   vision_core
+ )
+
+@@ -102,10 +106,20 @@ target_include_directories(muse_core PUBLIC
+   ${BASALT_SOURCE_DIR}/include ${BASALT_SOURCE_DIR}/src src ${CUDAToolkit_INCLUDE_DIRS})
+ # Basalt targets x86-64 AVX2+FMA as its CPU floor (AVX-512 paths are compiled
+ # separately and runtime-probed). Muse's own host TUs only need that baseline.
+-target_compile_options(muse_core PUBLIC -O3 -g -mavx2 -mfma)
++if(MSVC)
++  target_sources(muse_core PRIVATE src/vision_tiles.cpp)
++  set_source_files_properties(src/vision_tiles.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX512")
++  target_compile_definitions(muse_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 _CRT_SECURE_NO_WARNINGS)
++  target_compile_options(muse_core PUBLIC
++    "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2;/Zc:__cplusplus;/Zc:preprocessor;/utf-8;/bigobj;/permissive->"
++    "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/Zc:__cplusplus,/Zc:preprocessor,/arch:AVX2,/utf-8,/bigobj>")
++  target_link_libraries(muse_core PUBLIC ws2_32 mswsock)
++else()
++  target_compile_options(muse_core PUBLIC -O3 -g -mavx2 -mfma)
++endif()
+ target_link_libraries(muse_core PUBLIC
+   ${BASALT_LIBS}
+-  CUDA::cudart CUDA::cuda_driver Threads::Threads
++  CUDA::cudart_static CUDA::cuda_driver Threads::Threads
+ )
+
+ add_executable(muse src/main.cpp src/chat.cpp src/server.cpp)
+diff --git a/src/bench.cpp b/src/bench.cpp
+index 6f4bc0c..9f818c7 100644
+--- a/src/bench.cpp
++++ b/src/bench.cpp
+@@ -67,7 +67,11 @@ double median(std::vector<double> v) {
+ std::string utc_now() {
+     std::time_t t = std::time(nullptr);
+     std::tm tm{};
++    #ifdef _WIN32
++    gmtime_s(&tm, &t);
++#else
+     gmtime_r(&t, &tm);
++#endif
+     char b[32];
+     std::strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%SZ", &tm);
+     return b;
+diff --git a/src/chat.cpp b/src/chat.cpp
+index ac6a899..83d2862 100644
+--- a/src/chat.cpp
++++ b/src/chat.cpp
+@@ -75,7 +75,11 @@ std::string unattr(std::string s) {
+ std::string current_date() {
+     std::time_t t = std::time(nullptr);
+     std::tm tm{};
++    #ifdef _WIN32
++    localtime_s(&tm, &t);
++#else
+     localtime_r(&t, &tm);
++#endif
+     char b[32];
+     std::strftime(b, sizeof b, "%Y-%m-%d", &tm);
+     return b;
+@@ -553,7 +557,13 @@ std::string render_chat_prompt(const std::vector<ChatMessage>& messages, const s
+         if (m.role == "system" || m.role == "developer") {
+             out += "<|start|>system<|message|>" + escape_content(m.content) + "<|eot|>";
+         } else if (m.role == "user") {
+-            out += "<|start|>user<|message|>" + escape_content(m.content) + "<|eot|>";
++            out += "<|start|>user<|message|>";
++            size_t pos = 0;
++            for (size_t offset : m.image_offsets) {
++                out += escape_content(m.content.substr(pos, offset - pos)) + "<|patch|>";
++                pos = offset;
++            }
++            out += escape_content(m.content.substr(pos)) + "<|eot|>";
+         } else if (m.role == "tool") {
+             out += "<|start|>tool " + escape_header(m.name) + "<|message|><tool_output name=\"" +
+                    escape_attr(m.name) + "\">\n" + escape_content(m.content) + "\n</tool_output><|eot|>";
+diff --git a/src/chat.hpp b/src/chat.hpp
+index e03120e..397375c 100644
+--- a/src/chat.hpp
++++ b/src/chat.hpp
+@@ -11,6 +11,8 @@
+
+ namespace muse {
+
++inline constexpr char kDefaultEffort[] = "high";
++
+ struct ChatToolCall {
+     std::string id;
+     std::string name;
+@@ -35,12 +37,13 @@ struct ChatMessage {
+     std::string name;
+     std::string tool_call_id;
+     std::vector<ChatToolCall> tool_calls;
++    std::vector<size_t> image_offsets;
+ };
+
+ // Formats a Muse Glimmer chat prompt exactly in the release chat-template shape,
+ // including the default system block and the `<|start|>assistant` generation prompt.
+ std::string render_chat_prompt(const std::vector<ChatMessage>& messages,
+-                               const std::string& reasoning_effort = "xhigh",
++                               const std::string& reasoning_effort = kDefaultEffort,
+                                const std::vector<ChatToolDef>& tools = {});
+
+ // Encodes render_chat_prompt(), trimming oldest non-system turns when needed so that
+diff --git a/src/engine.cpp b/src/engine.cpp
+index df4c15d..6bab4d0 100644
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -17,6 +17,7 @@
+ #include <chrono>
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <set>
+ #include <stdexcept>
+@@ -33,6 +34,8 @@ static void pretok_museglimmer(const char* text, size_t size, std::vector<size_t
+ }
+
+ void Engine::cleanup() {
++    prefix_ids.clear();
++    prefix_kv.reset();
+     if (stream) { cudaStreamSynchronize(stream); cudaStreamDestroy(stream); stream = nullptr; }
+     vision.reset();
+     m.destroy();
+@@ -46,6 +49,15 @@ bool Engine::encode_image(const std::string& path, int max_image_tokens, std::ve
+ }
+
+ bool Engine::init(const std::string& manifest_path, int64_t ctx, int spec_drafts, int prompt_chunk, std::string& err) {
++    int device = 0;
++    cudaDeviceProp info{};
++    if (cudaGetDevice(&device) != cudaSuccess || cudaGetDeviceProperties(&info, device) != cudaSuccess ||
++        info.major != 12 || info.minor != 0 || info.totalGlobalMem < (15ull << 30) ||
++        (std::string(info.name) != "NVIDIA GeForce RTX 5080" &&
++         std::string(info.name) != "NVIDIA GeForce RTX 5070 Ti")) {
++        err = "Forja 50 requires a desktop RTX 5080 or RTX 5070 Ti with 16 GB";
++        return false;
++    }
+     if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess) { err = "cannot create CUDA stream"; return false; }
+     if (!m.load(manifest_path, ctx, spec_drafts > 0, prompt_chunk, err)) return false;
+
+@@ -220,6 +232,8 @@ bool Engine::forward_prompt_chunk(const int32_t* tokens, int rows, int64_t pos0,
+         }
+     }
+
++    size_t page = 0;
++    if (!m.prime_kv(pos0, stream, err)) return false;
+     for (int l = 0; l < g.n_layers; ++l) {
+         const Layer& L = m.layers[(size_t) l];
+
+@@ -241,6 +255,7 @@ bool Engine::forward_prompt_chunk(const int32_t* tokens, int rows, int64_t pos0,
+         p.q_out = S.qp;
+         p.kv.at.n = 0;
+         p.kv.c[0] = seg_of(l);
++        if (!m.get_kv(page, l, p.kv.c[0], stream, err)) return false;
+         p.tree = nullptr;
+         p.warm_keys = 0;
+         mm::attn_prep(p, rows, stream);
+@@ -249,7 +264,10 @@ bool Engine::forward_prompt_chunk(const int32_t* tokens, int rows, int64_t pos0,
+         // A non-final prompt chunk only feeds the KV cache of its last layer; its
+         // residual is never read.  A final chunk only needs the final row's
+         // residual from the last layer for the LM head.
+-        if (last_layer && !last_chunk) break;
++        if (last_layer && !last_chunk) {
++            if (!m.put_kv(page, l, pos0, rows, stream, err)) return false;
++            break;
++        }
+         const bool tail_row = last_layer && rows > 1;
+
+         mm::AttnPrompt a;
+@@ -259,10 +277,11 @@ bool Engine::forward_prompt_chunk(const int32_t* tokens, int rows, int64_t pos0,
+         a.ld_gate = QG;
+         a.sh = L.sh;
+         a.kv_type = L.kv_type;
+-        a.kv = seg_of(l);
++        a.kv = p.kv.c[0];
+         a.out = S.att;
+         const int ar = tail_row ? 1 : rows;
+         mm::attn_prompt(a, ar, stream);
++        if (!m.put_kv(page, l, pos0, rows, stream, err)) return false;
+
+         fp4d::quantize(S.att, ar, qd, qd, S.a4, S.gs, stream);
+         fp4d::product(L.o.w, L.o.scale, E, qd, S.a4, S.gs, ar, S.tmp, E, false, stream);
+@@ -352,6 +371,8 @@ bool Engine::forward_decode(const int32_t* tokens, int rows, int64_t pos0, std::
+     const int64_t full_keys = full_keys_of(pos0 + rows - 1);
+     bool act_is_attn_norm = false;
+
++    size_t page = 0;
++    if (!m.prime_kv(pos0, stream, err)) return false;
+     for (int l = 0; l < g.n_layers; ++l) {
+         const Layer& L = m.layers[(size_t) l];
+
+@@ -381,6 +402,7 @@ bool Engine::forward_decode(const int32_t* tokens, int rows, int64_t pos0, std::
+         p.q_out = S.qp;
+         p.kv.at.n = 0;
+         p.kv.c[0] = seg_of(l);
++        if (!m.get_kv(page, l, p.kv.c[0], stream, err)) return false;
+         p.tree = tree ? S.tree_tab : nullptr;
+         p.warm_keys = 8192;
+         mm::attn_prep(p, rows, stream);
+@@ -394,7 +416,7 @@ bool Engine::forward_decode(const int32_t* tokens, int rows, int64_t pos0, std::
+         a.kv_type = L.kv_type;
+         mm::KvSegs kvs;
+         kvs.at.n = 0;
+-        kvs.c[0] = seg_of(l);
++        kvs.c[0] = p.kv.c[0];
+         a.kv = kvs;
+         const int64_t last_pos1 = pos0 + rows;
+         a.max_keys = L.sh.window > 0 ? std::min<int64_t>(L.sh.window, last_pos1) : last_pos1;
+@@ -402,6 +424,7 @@ bool Engine::forward_decode(const int32_t* tokens, int rows, int64_t pos0, std::
+         a.act = S.act;
+         a.tree = tree ? S.tree_tab : nullptr;
+         mm::attn_decode(a, rows, stream);
++        if (!m.put_kv(page, l, pos0, rows, stream, err)) return false;
+         {
+             wg::Call c;
+             c.fmt = wg::Format::Nvfp4;
+@@ -564,10 +587,69 @@ bool Engine::head_from_x(const float* x_rows, int rows, bool softcap) {
+     return true;
+ }
+
++bool Engine::transfer_prefix(int64_t pos, bool restore, std::string& err) {
++    // Store complete sliding rings and just the populated rows of full layers.
++    // The next request may have a different KV capacity or output budget.
++    size_t bytes = 0;
++    for (const auto& c : m.kv)
++        bytes += (size_t) std::min(pos, c.cap) * (c.cs + c.vcs);
++    if (!restore) {
++        prefix_ids.clear();
++        prefix_kv.reset();
++        if (bytes > (512ull << 20)) return true;
++        try {
++            prefix_ids.reserve(pos);
++            prefix_kv.reset(new uint8_t[bytes]);
++        } catch (const std::bad_alloc&) { return true; }
++    }
++    // Order the default-stream allocation memset and the nonblocking compute stream.
++    auto status = cudaDeviceSynchronize();
++    auto* host = prefix_kv.get();
++    auto copy = [&](void* device, size_t length) {
++        if (m.kv_mapped && (uintptr_t)device >= (uintptr_t)m.kv_mapped &&
++            (uintptr_t)device - (uintptr_t)m.kv_mapped < 2*m.plane*m.streamed.size()) {
++            auto* ptr = m.kv_host + ((uintptr_t)device - (uintptr_t)m.kv_mapped);
++            if (restore) std::memcpy(ptr, host, length);
++            else std::memcpy(host, ptr, length);
++        } else if (status == cudaSuccess)
++            status = restore ? cudaMemcpy(device, host, length, cudaMemcpyHostToDevice)
++                             : cudaMemcpy(host, device, length, cudaMemcpyDeviceToHost);
++        host += length;
++    };
++    for (const auto& c : m.kv) {
++        const size_t rows = (size_t) std::min(pos, c.cap);
++        copy(c.k, rows * c.cs);
++        copy(c.v, rows * c.vcs);
++    }
++    if (status == cudaSuccess) status = cudaDeviceSynchronize();
++    if (status != cudaSuccess) {
++        prefix_ids.clear();
++        prefix_kv.reset();
++        err = cudaGetErrorString(status);
++        return false;
++    }
++    std::fprintf(stderr, "[muse] prefix %s tokens=%lld bytes=%zu\n",
++                 restore ? "hit" : "save", (long long) pos, bytes);
++    std::fflush(stderr);
++    return true;
++}
++
+ bool Engine::prefill(const int32_t* tokens, int64_t n, std::string& err, const std::vector<ImageEmbedding>* images) {
+     if (n <= 0) { err = "empty prompt"; return false; }
+     int64_t off = 0;
+     int last_rows = 0;
++    // Replay the question and every chunk needed to rebuild the drafter.
++    // Image placeholders alone cannot identify an embedding.
++    const bool cache = m.elastic && (!images || images->empty()) && !std::getenv("FORJA_MUSE_NO_PREFIX");
++    const int64_t tail = std::max<int64_t>(1024, m.draft_ring_cap);
++    // A shorter follow-up must still cover the entire drafter ring.
++    const int64_t checkpoint = cache ? (n - tail - 1024) / m.prompt_chunk * m.prompt_chunk : 0;
++    const int64_t saved = (int64_t) prefix_ids.size();
++    if (cache && saved && saved + tail <= n && std::equal(prefix_ids.begin(), prefix_ids.end(), tokens)) {
++        if (!transfer_prefix(saved, true, err)) return false;
++        off = draft_from = draft_end = saved;
++    }
++    const bool save = checkpoint >= 8192 && (!off || checkpoint >= off + 8192);
+     while (off < n) {
+         const int rows = (int) std::min<int64_t>(m.prompt_chunk, n - off);
+         // A prompt chunk that ends a drafter ring's cells or more before the end cannot be reached by any future
+@@ -583,6 +665,10 @@ bool Engine::prefill(const int32_t* tokens, int64_t n, std::string& err, const s
+         }
+         last_rows = rows;
+         off += rows;
++        if (save && off == checkpoint) {
++            if (!transfer_prefix(off, false, err)) return false;
++            if (prefix_kv) prefix_ids.assign(tokens, tokens + off);
++        }
+     }
+     // logits of the last prompt token from the last chunk's residual
+     const int E = m.cfg.n_embd;
+@@ -869,10 +955,23 @@ bool Engine::generate(const std::vector<int32_t>& prompt, int max_new, int spec_
+     if (prompt.empty()) { err = "empty prompt"; return false; }
+     if ((int64_t) prompt.size() + 1 > m.context) { err = "prompt does not fit in context"; return false; }
+     if (max_new < 0) max_new = 0;  // <= 0 means uncapped (bounded only by stop/context)
++    // Reserve room for the full prompt, decode and speculative verification block.
++    if (m.elastic) {
++        const int64_t need = max_new ? int64_t(prompt.size()) + max_new + 16 : m.context;
++        constexpr int64_t granularity = 1024;
++        const int64_t capacity = std::min(m.context, ((need + granularity - 1) / granularity) * granularity);
++        if (!m.resize_kv(capacity, err)) return false;
++    }
++    // Only the host checkpoint survives a request, never the decoded device state.
++    struct RequestKv {
++        Model& model;
++        ~RequestKv() { if (model.elastic) model.discard_kv(); }
++    } request_kv{m};
+
+     auto t0 = std::chrono::steady_clock::now();
+     if (!prefill(prompt.data(), (int64_t) prompt.size(), err, images)) return false;
+
++    if (!m.rebalance_kv(prompt.size(), err)) return false;
+     uint64_t sample_counter = 0;
+     std::vector<int32_t> picks;
+     if (!sample_rows(m.S.logits, 1, opt, sample_counter++, picks, err)) return false;
+diff --git a/src/main.cpp b/src/main.cpp
+index c472211..b54ea45 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -4,6 +4,7 @@
+
+ #include <algorithm>
+ #include <chrono>
++#include <charconv>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+@@ -12,7 +13,7 @@
+ #include <sstream>
+ #include <string>
+ #include <thread>
+-#include <unistd.h>
++#include "muse_io.hpp"
+ #include <vector>
+
+ using namespace muse;
+@@ -26,6 +27,15 @@ static std::string slurp(const std::string& path, bool& ok) {
+     return ss.str();
+ }
+
++// Post-load thresholds for the 16 GiB desktop profile. Larger windows are opt-in.
++static constexpr int64_t automatic_context(size_t gpu, uint64_t ram, uint64_t commit) {
++    return gpu >= 1440 && ram >= 6144 && commit >= 2048 ? 131072 : 98304;
++}
++static_assert(automatic_context(1440, 6144, 2048) == 131072);
++static_assert(automatic_context(1439, 6144, 2048) == 98304);
++static_assert(automatic_context(1440, 6143, 2048) == 98304);
++static_assert(automatic_context(1440, 6144, 2047) == 98304);
++
+ static void print_usage(const char* argv0) {
+     std::fprintf(stderr,
+         "usage: %s MODEL.muse [options]\n"
+@@ -37,15 +47,15 @@ static void print_usage(const char* argv0) {
+         "\n"
+         "Options:\n"
+         "  --model FILE           model pack path (positional MODEL.muse is equivalent; required)\n"
+-        "  --ctx N                context length (default 262144)\n"
++        "  --ctx SIZE             96K, 128K (default), 192K, 256K (experimental), auto or token count\n"
+         "  --spec N               max speculative draft tokens, 0 disables (default 15)\n"
+         "  --max-tokens N         max tokens per response (default: uncapped; 0 = uncapped)\n"
+-        "  --prompt-chunk N       prompt chunk size (default 896)\n"
++        "  --prompt-chunk N       prompt chunk size (default 256)\n"
+         "  --temp T --top-p P --top-k K --seed S   sampling (default greedy)\n"
+         "  --image FILE           image for one-shot --prompt (repeatable)\n"
+-        "  --image-max-tokens N   max image cells (default: uncapped; 0 = uncapped)\n"
++        "  --image-max-tokens N   image cells (CLI default uncapped; HTTP default 384, maximum 1536)\n"
+         "  --system TEXT          default system instructions for interactive chat\n"
+-        "  --reasoning-effort E   low | medium | high | xhigh (default xhigh)\n"
++        "  --reasoning-effort E   low | medium | high | xhigh (default high)\n"
+         "  --hide-reasoning       do not display the model's thinking in interactive chat\n"
+         "  --host ADDR            server bind address (default 127.0.0.1)\n"
+         "  --port N               server port (default 8080)\n"
+@@ -185,10 +195,11 @@ int main(int argc, char** argv) {
+     std::string prompt_text, prompt_file, tokens_arg, score_file;
+     std::vector<std::string> image_paths;
+     int image_max_tokens = 0;
+-    int64_t ctx = 262144;
++    int64_t ctx = 131072;
++    bool auto_ctx = false;
+     int spec = 15;
+     int max_new = 0;
+-    int prompt_chunk = 896;
++    int prompt_chunk = 256;
+     bool stop_eos = true;
+     bool print_text = true;
+     bool print_ids = false;
+@@ -197,7 +208,7 @@ int main(int argc, char** argv) {
+     std::string host = "127.0.0.1";
+     int port = 8080;
+     std::string model_id = "muse-glimmer-1.5-30b";
+-    std::string reasoning_effort = "xhigh";
++    std::string reasoning_effort = kDefaultEffort;
+     bool show_reasoning = true;
+     std::string system_text;
+     SampleOptions opt;
+@@ -214,7 +225,23 @@ int main(int argc, char** argv) {
+             model_path = need("--model");
+             model_set = true;
+         }
+-        else if (a == "--ctx") ctx = std::stoll(need("--ctx"));
++        else if (a == "--ctx") {
++            const std::string value = need("--ctx");
++            auto_ctx = value == "auto";
++            if (auto_ctx) ctx = 131072;
++            else if (value == "96K" || value == "96k") ctx = 98304;
++            else if (value == "128K" || value == "128k") ctx = 131072;
++            else if (value == "192K" || value == "192k") ctx = 196608;
++            else if (value == "256K" || value == "256k") ctx = 262144;
++            else {
++                const auto end = value.data() + value.size();
++                const auto r = std::from_chars(value.data(), end, ctx);
++                if (r.ec != std::errc{} || r.ptr != end || ctx < 1024 || ctx > 262144) {
++                    std::fprintf(stderr, "invalid --ctx: use 96K, 128K, 192K, 256K, auto or 1024..262144 tokens\n");
++                    return 2;
++                }
++            }
++        }
+         else if (a == "--spec" || a == "--spec-n") spec = std::stoi(need("--spec"));
+         else if (a == "--max-tokens" || a == "-n") max_new = std::stoi(need("--max-tokens"));
+         else if (a == "--prompt" || a == "-p") prompt_text = need("--prompt");
+@@ -266,20 +293,46 @@ int main(int argc, char** argv) {
+         if (!ok) { std::fprintf(stderr, "cannot read %s\n", prompt_file.c_str()); return 1; }
+     }
+
++    if (auto_ctx && !score_file.empty()) {
++        std::fprintf(stderr, "--score-file requires a numeric or fixed context\n");
++        return 2;
++    }
+     Engine eng;
++    // Scoring walks the full input directly, outside the generation request lifecycle.
++    eng.m.elastic = score_file.empty();
+     std::string err;
+     if (!eng.init(model_path, ctx, spec, prompt_chunk, err)) {
+         std::fprintf(stderr, "init failed: %s\n", err.c_str());
+         return 1;
+     }
+
++    if (auto_ctx) {
++        // RoPE covers 128K. Shrinking the logical limit after warmup is safe.
++        eng.m.discard_kv();
++        size_t available = 0, total = 0;
++        MEMORYSTATUSEX mem{};
++        mem.dwLength = sizeof(mem);
++        if (!GlobalMemoryStatusEx(&mem) || cudaMemGetInfo(&available, &total) != cudaSuccess) {
++            std::fprintf(stderr, "cannot measure free memory for --ctx auto\n");
++            return 1;
++        }
++        const auto gpu = available >> 20;
++        const auto ram = mem.ullAvailPhys >> 20;
++        const auto commit = mem.ullAvailPageFile >> 20;
++        eng.m.context = automatic_context(gpu, ram, commit);
++        std::fprintf(stderr, "[muse] auto free_MiB gpu=%zu ram=%llu commit=%llu\n", gpu, ram, commit);
++    }
++    std::fprintf(stderr, "[muse] context=%lld mode=%s\n", (long long)eng.m.context, auto_ctx ? "auto" : "manual");
+     const bool one_shot = !prompt_text.empty() || !prompt_file.empty() || !tokens_arg.empty() || !score_file.empty();
+     if (serve && one_shot) {
+         std::fprintf(stderr, "error: --serve cannot be combined with --prompt/--prompt-file/--tokens/--score-file\n");
+         return 2;
+     }
+     if (serve) {
++        if (eng.m.elastic) eng.m.discard_kv();
+         ServerOptions so;
++        so.default_effort = reasoning_effort;
++        so.image_limit = image_max_tokens > 0 ? std::min(image_max_tokens, 1536) : 384;
+         so.host = host;
+         so.port = port;
+         so.model_id = model_id;
+@@ -289,7 +342,6 @@ int main(int argc, char** argv) {
+             std::fprintf(stderr, "server failed: %s\n", err.c_str());
+             return 1;
+         }
+-        (void) reasoning_effort;
+         return 0;
+     }
+
+diff --git a/src/manifest.cpp b/src/manifest.cpp
+index bcc0826..5cde2eb 100644
+--- a/src/manifest.cpp
++++ b/src/manifest.cpp
+@@ -8,7 +8,7 @@
+ #include <sstream>
+ #include <stdexcept>
+ #include <sys/stat.h>
+-#include <unistd.h>
++#include "muse_io.hpp"
+
+ namespace muse {
+
+@@ -174,12 +174,12 @@ bool read_blob(const Manifest& man, const std::string& name, std::string& out, s
+     if (it == man.blobs.end()) { err = "manifest has no blob " + name; return false; }
+     const BlobDesc& b = it->second;
+     if (b.file < 0 || b.file >= (int) man.files.size()) { err = "bad blob file"; return false; }
+-    int fd = ::open(man.files[b.file].c_str(), O_RDONLY);
++    int fd = muse_open(man.files[b.file].c_str());
+     if (fd < 0) { err = "cannot open " + man.files[b.file]; return false; }
+     out.resize(b.bytes);
+     size_t got = 0;
+     while (got < b.bytes) {
+-        ssize_t n = ::pread(fd, out.data() + got, b.bytes - got, (off_t) (b.offset + got));
++        auto n = muse_read_at(fd, out.data() + got, b.bytes - got, (b.offset + got));
+         if (n <= 0) { ::close(fd); err = "pread failed on " + man.files[b.file]; return false; }
+         got += (size_t) n;
+     }
+diff --git a/src/model.cpp b/src/model.cpp
+index 6ee296c..ee635a0 100644
+--- a/src/model.cpp
++++ b/src/model.cpp
+@@ -10,12 +10,13 @@
+ #include <algorithm>
+ #include <cerrno>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <fcntl.h>
+ #include <set>
+ #include <stdexcept>
+ #include <sys/stat.h>
+-#include <unistd.h>
++#include "muse_io.hpp"
+
+ namespace muse {
+
+@@ -44,7 +45,7 @@ static bool pread_all(int fd, void* dst, size_t bytes, uint64_t off, const char*
+     uint8_t* p = static_cast<uint8_t*>(dst);
+     size_t got = 0;
+     while (got < bytes) {
+-        ssize_t n = ::pread(fd, p + got, bytes - got, (off_t) (off + got));
++        auto n = muse_read_at(fd, p + got, bytes - got, (off + got));
+         if (n <= 0) {
+             err = std::string("pread failed for ") + what + ": " + std::strerror(errno);
+             return false;
+@@ -153,7 +154,7 @@ void Model::destroy() {
+     if (mmq_ctx) { delete static_cast<prefill::mmq::Context*>(mmq_ctx); mmq_ctx = nullptr; }
+     if (scratch_buf) cudaFree(scratch_buf);
+     if (draft_ring_buf) cudaFree(draft_ring_buf);
+-    if (kv_buf) cudaFree(kv_buf);
++    discard_kv();
+     if (rope_lo) cudaFree(rope_lo);
+     if (rope_hi) cudaFree(rope_hi);
+     if (norms_dev) cudaFree(norms_dev);
+@@ -169,7 +170,7 @@ void Model::print_memory(const char* what) const {
+     size_t free_b = 0, total_b = 0;
+     cudaMemGetInfo(&free_b, &total_b);
+     if (embed_host_bytes)
+-        std::fprintf(stderr, "[muse] %s: weights=%.1f MiB kv=%.1f MiB draft_rings=%.1f MiB scratch=%.1f MiB host_embed=%.1f MiB | gpu free=%.1f MiB total=%.1f MiB\n",
++        std::fprintf(stderr, "[muse] %s: weights=%.1f MiB kv=%.1f MiB draft_rings=%.1f MiB scratch=%.1f MiB host_tables=%.1f MiB | gpu free=%.1f MiB total=%.1f MiB\n",
+                      what, (double) weights_bytes / 1048576.0, (double) kv_bytes / 1048576.0,
+                      (double) draft_ring_bytes / 1048576.0, (double) scratch_bytes / 1048576.0,
+                      (double) embed_host_bytes / 1048576.0, (double) free_b / 1048576.0, (double) total_b / 1048576.0);
+@@ -209,6 +210,165 @@ static Linear make_linear(const TensorDesc& d, const TensorData& td, bool allow_
+     return l;
+ }
+
++static bool kv_ok(cudaError_t rc, std::string& err) {
++    if (rc == cudaSuccess) return true;
++    err = std::string("KV transfer: ") + cudaGetErrorString(rc);
++    return false;
++}
++
++bool Model::queue_kv(size_t i, int64_t pos, std::string& err) {
++    if (i >= streamed.size()) return true;
++    const int j = i % 2;
++    if (!kv_ok(cudaStreamWaitEvent(fetch, done[j], 0), err)) return false;
++    if (pos && !kv_ok(cudaMemcpy2DAsync(kv_buf + 2*j*plane, plane, kv_host + 2*i*plane, plane,
++                pos * kv[streamed[i]].cs, 2, cudaMemcpyHostToDevice, fetch), err)) return false;
++    return kv_ok(cudaEventRecord(ready[j], fetch), err);
++}
++
++bool Model::prime_kv(int64_t pos, cudaStream_t st, std::string& err) {
++    if (streamed.empty()) return true;
++    return kv_ok(cudaEventRecord(prior, st), err) && kv_ok(cudaStreamWaitEvent(fetch, prior, 0), err) &&
++           queue_kv(0, pos, err) && queue_kv(1, pos, err);
++}
++
++bool Model::get_kv(size_t i, int l, mm::SegKv& seg, cudaStream_t st, std::string& err) {
++    if (i >= streamed.size() || streamed[i] != l) return true;
++    seg.k = kv_buf + 2*(i%2)*plane;
++    seg.v = static_cast<uint8_t*>(seg.k) + plane;
++    return kv_ok(cudaStreamWaitEvent(st, ready[i%2], 0), err);
++}
++
++bool Model::put_kv(size_t& i, int l, int64_t pos, int rows, cudaStream_t st, std::string& err) {
++    if (i >= streamed.size() || streamed[i] != l) return true;
++    const size_t j = i % 2, offset = pos * kv[l].cs;
++    if (!kv_ok(cudaMemcpy2DAsync(kv_host + 2*i*plane + offset, plane, kv_buf + 2*j*plane + offset, plane,
++                    rows * kv[l].cs, 2, cudaMemcpyDeviceToHost, st), err) ||
++        !kv_ok(cudaEventRecord(done[j], st), err)) return false;
++    ++i;
++    return queue_kv(i+1, pos, err);
++}
++
++// Prompt attention releases its expanded FP16 tiles before decode. Reuse that
++// headroom for alternating global layers, keeping the two transfer slots busy.
++bool Model::rebalance_kv(int64_t pos, std::string& err) {
++    if (streamed.size() < 6 || decode_kv) return true;
++    if (!kv_ok(cudaDeviceSynchronize(), err)) return false;
++    const size_t pairs = std::min<size_t>(streamed.size() / 2, (190ull << 20) / (2*plane));
++    if (!pairs) return true;
++    auto rc = cudaMalloc(&decode_kv, 2*pairs*plane);
++    if (rc == cudaErrorMemoryAllocation) { cudaGetLastError(); return true; }
++    if (!kv_ok(rc, err)) return false;
++    size_t kept = 0, moved = 0;
++    for (size_t i = 0; i < streamed.size(); ++i) {
++        const int l = streamed[i];
++        auto& c = kv[l];
++        auto* src = kv_host + 2*i*plane;
++        if (i%2 == 0 && moved < pairs) {
++            auto* dst = decode_kv + 2*moved++*plane;
++            if (!kv_ok(cudaMemcpy2D(dst, plane, src, plane, pos*c.cs, 2, cudaMemcpyHostToDevice), err)) return false;
++            c.k = dst;
++            c.v = dst + plane;
++        } else {
++            auto* dst = kv_host + 2*kept*plane;
++            if (src != dst) {
++                std::memcpy(dst, src, pos*c.cs);
++                std::memcpy(dst + plane, src + plane, pos*c.cs);
++            }
++            c.k = kv_mapped + 2*kept*plane;
++            c.v = kv_mapped + (2*kept+1)*plane;
++            streamed[kept++] = l;
++        }
++    }
++    streamed.resize(kept);
++    std::fprintf(stderr, "[muse] decode KV resident extra MiB=%.1f\n", 2*moved*plane/1048576.0);
++    return true;
++}
++
++void Model::discard_kv() {
++    if (decode_kv) { cudaFree(decode_kv); decode_kv = nullptr; }
++    if (fetch) { cudaDeviceSynchronize(); cudaStreamDestroy(fetch); fetch = nullptr; }
++    for (auto& e : ready) if (e) { cudaEventDestroy(e); e = nullptr; }
++    for (auto& e : done) if (e) { cudaEventDestroy(e); e = nullptr; }
++    if (prior) { cudaEventDestroy(prior); prior = nullptr; }
++    if (kv_host) { cudaFreeHost(kv_host); kv_host = kv_mapped = nullptr; }
++    streamed.clear();
++    if (kv_buf) cudaFree(kv_buf);
++    kv_buf = nullptr;
++    kv_capacity = 0;
++    kv_bytes = 0;
++    kv.clear();
++}
++
++bool Model::resize_kv(int64_t capacity, std::string& err) {
++    if (kv_buf && kv_capacity == capacity) return true;
++    discard_kv();
++    kv.assign((size_t) cfg.n_layers, KvLayer{});
++    kv_bytes = 0;
++    const int64_t ring_cap = ring_cells();
++    // Keep short requests on device. At 64K and above, stream global KV only.
++    const int count = elastic && capacity >= 65536 ? 13 : 0;
++    for (int l = cfg.n_layers - 1; l >= 0 && (int)streamed.size() < count; --l)
++        if (!cfg.swa[l]) streamed.push_back(l);
++    std::reverse(streamed.begin(), streamed.end());
++    if (streamed.size() <= 2) streamed.clear();
++    if (!streamed.empty()) {
++        plane = align_up(capacity * mm::kv_cell_bytes(mm::KvType::N4, cfg.n_kv, cfg.hd), 256);
++        const size_t bytes = 2*plane*streamed.size();
++        if (!kv_ok(cudaHostAlloc(&kv_host, bytes, cudaHostAllocMapped), err) ||
++            !kv_ok(cudaHostGetDevicePointer(&kv_mapped, kv_host, 0), err) ||
++            !kv_ok(cudaStreamCreateWithFlags(&fetch, cudaStreamNonBlocking), err) ||
++            !kv_ok(cudaEventCreateWithFlags(&prior, cudaEventDisableTiming), err)) return false;
++        for (int j = 0; j < 2; ++j)
++            if (!kv_ok(cudaEventCreateWithFlags(&ready[j], cudaEventDisableTiming), err) ||
++                !kv_ok(cudaEventCreateWithFlags(&done[j], cudaEventDisableTiming), err)) return false;
++        kv_bytes = 4*plane;
++        std::fprintf(stderr, "[muse] KV host layers=%zu MiB=%.1f\n", streamed.size(), bytes/1048576.0);
++    }
++    for (int l = 0; l < cfg.n_layers; ++l) {
++        KvLayer& c = kv[(size_t) l];
++        const bool w = cfg.swa[(size_t) l] != 0;
++        c.type = w ? mm::KvType::F16 : mm::KvType::N4;
++        c.cap = w ? ring_cap : capacity;
++        const size_t cell = (size_t) mm::kv_cell_bytes(c.type, cfg.n_kv, cfg.hd);
++        c.cs = c.vcs = (int64_t) cell;
++        if (std::binary_search(streamed.begin(), streamed.end(), l)) continue;
++        kv_bytes = align_up(kv_bytes, 256); c.k = (void*) kv_bytes; kv_bytes += align_up(cell * (size_t) c.cap, 256);
++        kv_bytes = align_up(kv_bytes, 256); c.v = (void*) kv_bytes; kv_bytes += align_up(cell * (size_t) c.cap, 256);
++    }
++    // relayout with base pointer after allocation (store offsets temporarily in pointers)
++    kv_bytes = align_up(kv_bytes, 256);
++    cudaError_t e = cudaMalloc((void**) &kv_buf, kv_bytes ? kv_bytes : 1);
++    if (e != cudaSuccess) {
++        size_t free_b = 0, total_b = 0;
++        cudaMemGetInfo(&free_b, &total_b);
++        err = "out of GPU memory for KV cache at context " + std::to_string(capacity) + " (" + std::to_string(kv_bytes >> 20) +
++              " MiB needed, " + std::to_string(free_b >> 20) + " MiB free): " + cudaGetErrorString(e);
++        return false;
++    }
++    for (int l = 0; l < cfg.n_layers; ++l) {
++        KvLayer& c = kv[(size_t) l];
++        c.k = kv_buf + (uintptr_t) c.k;
++        c.v = kv_buf + (uintptr_t) c.v;
++    }
++    for (size_t i = 0; i < streamed.size(); ++i) {
++        auto& c = kv[streamed[i]];
++        c.k = kv_mapped + 2*i*plane;
++        c.v = kv_mapped + (2*i+1)*plane;
++    }
++    e = cudaMemset(kv_buf, 0, kv_bytes);
++    if (e != cudaSuccess) {
++        err = std::string("KV initialization: ") + cudaGetErrorString(e);
++        discard_kv();
++        return false;
++    }
++    kv_capacity = capacity;
++    size_t free_b = 0, total_b = 0;
++    if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess)
++        std::fprintf(stderr, "[muse] KV rows=%lld MiB=%.1f free_MiB=%.1f\n",
++                     (long long) capacity, kv_bytes / 1048576.0, free_b / 1048576.0);
++    return true;
++}
++
+ bool Model::load(const std::string& manifest_path, int64_t ctx, bool load_drafter, int pchunk, std::string& err) {
+     if (!load_manifest(manifest_path, man, err)) return false;
+     cfg = man.cfg;
+@@ -219,7 +379,7 @@ bool Model::load(const std::string& manifest_path, int64_t ctx, bool load_drafte
+     // open files
+     std::vector<int> fds(man.files.size(), -1);
+     for (size_t i = 0; i < man.files.size(); ++i) {
+-        fds[i] = ::open(man.files[i].c_str(), O_RDONLY);
++        fds[i] = muse_open(man.files[i].c_str());
+         if (fds[i] < 0) {
+             err = "cannot open " + man.files[i] + ": " + std::strerror(errno);
+             return false;
+@@ -233,19 +393,33 @@ bool Model::load(const std::string& manifest_path, int64_t ctx, bool load_drafte
+     const auto skip_tensor = [&](const TensorDesc& d) {
+         return !load_drafter && d.key.rfind("dflash.", 0) == 0;
+     };
+-    // The token embedding is only read a row or a few rows at a time; keep it in mapped
+-    // page-locked host memory instead of VRAM, freeing ~0.7 GiB for the KV cache.
+-    bool embed_on_host = false;
+-    for (const TensorDesc& d : man.tensors) {
+-        if (skip_tensor(d) || d.key != "embed.weight") continue;
++    // Only selected rows of the embedding and the two candidate tables are read.
++    // Keep dense projections on the device. Retry with just the embedding if pinning fails.
++    std::vector<size_t> host_off(man.tensors.size(), SIZE_MAX);
++    auto map_tables = [&](bool selector) {
++        size_t bytes = 0, selector_bytes = 0;
++        std::fill(host_off.begin(), host_off.end(), SIZE_MAX);
++        for (size_t i = 0; i < man.tensors.size(); ++i) {
++            const auto& d = man.tensors[i];
++            if (skip_tensor(d)) continue;
++            const bool table = selector && d.kind == TensorKind::Bf16Raw &&
++                (d.key == "dflash.selector.pred" || d.key == "dflash.selector.succ");
++            if (!table && d.key != "embed.weight") continue;
++            if (d.bytes > SIZE_MAX - bytes - 255) return false;
++            host_off[i] = bytes;
++            bytes += align_up((size_t) d.bytes, 256);
++            if (table) selector_bytes += (size_t) d.bytes;
++        }
++        if (!bytes) return false;
+         void* h = nullptr;
+-        if (cudaHostAlloc(&h, (size_t) d.bytes, cudaHostAllocMapped) == cudaSuccess) {
++        if (cudaHostAlloc(&h, bytes, cudaHostAllocMapped) == cudaSuccess) {
+             void* devp = nullptr;
+             if (cudaHostGetDevicePointer(&devp, h, 0) == cudaSuccess) {
+                 embed_host = h;
+                 embed_dev = devp;
+-                embed_host_bytes = (size_t) d.bytes;
+-                embed_on_host = true;
++                embed_host_bytes = bytes;
++                std::fprintf(stderr, "[muse] mapped selector MiB=%.1f\n", selector_bytes / 1048576.0);
++                return true;
+             } else {
+                 cudaGetLastError();
+                 cudaFreeHost(h);
+@@ -253,13 +427,16 @@ bool Model::load(const std::string& manifest_path, int64_t ctx, bool load_drafte
+         } else {
+             cudaGetLastError();
+         }
+-        break;
+-    }
++        return false;
++    };
++    const bool use_selector = load_drafter && !std::getenv("FORJA_MUSE_GPU_SELECTOR");
++    if (!(use_selector && map_tables(true)) && !map_tables(false))
++        std::fill(host_off.begin(), host_off.end(), SIZE_MAX);
+     for (size_t i = 0; i < man.tensors.size(); ++i) {
+         const TensorDesc& d = man.tensors[i];
+         if (skip_tensor(d)) continue;
+         if (d.kind == TensorKind::Nvfp4 || d.kind == TensorKind::Ggml || d.kind == TensorKind::Bf16Raw) {
+-            if (embed_on_host && d.key == "embed.weight") {
++            if (host_off[i] != SIZE_MAX) {
+                 dev_off[i] = SIZE_MAX;
+             } else {
+                 arena_need = align_up(arena_need, 256);
+@@ -317,9 +494,10 @@ bool Model::load(const std::string& manifest_path, int64_t ctx, bool load_drafte
+             for (int z = 0; z < 16; ++z) norms_host.push_back(0.0f);
+             norm_at += (size_t) d.cols + 16;
+         } else {
+-            if (embed_on_host && d.key == "embed.weight") {
+-                if (!pread_all(fd, embed_host, (size_t) d.bytes, d.offset, d.key.c_str(), err)) { close_all(); return false; }
+-                t.ptr = static_cast<const uint8_t*>(embed_dev);
++            if (host_off[i] != SIZE_MAX) {
++                auto* dst = static_cast<uint8_t*>(embed_host) + host_off[i];
++                if (!pread_all(fd, dst, (size_t) d.bytes, d.offset, d.key.c_str(), err)) { close_all(); return false; }
++                t.ptr = static_cast<const uint8_t*>(embed_dev) + host_off[i];
+             } else {
+                 uint8_t* dst = weights_arena + dev_off[i];
+                 t.ptr = dst;
+@@ -499,40 +677,8 @@ bool Model::load(const std::string& manifest_path, int64_t ctx, bool load_drafte
+         has_drafter = true;
+     }
+
+-    // KV cache allocation
+-    {
+-        draft_ring_cap = has_drafter ? (int64_t) cfg.d_window + 64 : 0;
+-        kv.clear();
+-        kv.assign((size_t) cfg.n_layers, KvLayer{});
+-        kv_bytes = 0;
+-        const int64_t ring_cap = ring_cells();
+-        for (int l = 0; l < cfg.n_layers; ++l) {
+-            KvLayer& c = kv[(size_t) l];
+-            const bool w = cfg.swa[(size_t) l] != 0;
+-            c.type = w ? mm::KvType::F16 : mm::KvType::N4;
+-            c.cap = w ? ring_cap : context;
+-            const size_t cell = (size_t) mm::kv_cell_bytes(c.type, cfg.n_kv, cfg.hd);
+-            c.cs = c.vcs = (int64_t) cell;
+-            kv_bytes = align_up(kv_bytes, 256); c.k = (void*) kv_bytes; kv_bytes += align_up(cell * (size_t) c.cap, 256);
+-            kv_bytes = align_up(kv_bytes, 256); c.v = (void*) kv_bytes; kv_bytes += align_up(cell * (size_t) c.cap, 256);
+-        }
+-        // relayout with base pointer after allocation (store offsets temporarily in pointers)
+-        kv_bytes = align_up(kv_bytes, 256);
+-        cudaError_t e = cudaMalloc((void**) &kv_buf, kv_bytes ? kv_bytes : 1);
+-        if (e != cudaSuccess) {
+-            size_t free_b = 0, total_b = 0;
+-            cudaMemGetInfo(&free_b, &total_b);
+-            err = "out of GPU memory for KV cache at context " + std::to_string(context) + " (" + std::to_string(kv_bytes >> 20) +
+-                  " MiB needed, " + std::to_string(free_b >> 20) + " MiB free): " + cudaGetErrorString(e);
+-            return false;
+-        }
+-        for (int l = 0; l < cfg.n_layers; ++l) {
+-            KvLayer& c = kv[(size_t) l];
+-            c.k = kv_buf + (uintptr_t) c.k;
+-            c.v = kv_buf + (uintptr_t) c.v;
+-        }
+-        cudaMemset(kv_buf, 0, kv_bytes);
+-    }
++    draft_ring_cap = has_drafter ? (int64_t) cfg.d_window + 64 : 0;
++    if (!resize_kv(elastic ? std::min<int64_t>(8192, context) : context, err)) return false;
+
+     // drafter rings
+     if (has_drafter) {
+@@ -572,23 +718,29 @@ bool Model::load(const std::string& manifest_path, int64_t ctx, bool load_drafte
+             S.qd = qd; S.kd = kd; S.QG = QG;
+             S.x = cv.take<float>((size_t) maxR * E);
+             S.tmp = cv.take<float>((size_t) maxR * E);
+-            S.qg = cv.take<float>((size_t) maxR * QG);
+-            S.qp = cv.take<float>((size_t) maxR * qd);
+-            S.att = cv.take<float>((size_t) maxR * qd);
+-            S.gate = cv.take<float>((size_t) maxR * F);
+-            S.up = cv.take<float>((size_t) maxR * F);
++            // Attention, MLP and vocabulary projections run sequentially on the same stream.
++            // Keep the residual, drafter taps and GEMM workspace outside this shared region.
++            Carve attention = cv, mlp = cv, head = cv;
++            S.qg = attention.take<float>((size_t) maxR * QG);
++            S.qp = attention.take<float>((size_t) maxR * qd);
++            S.att = attention.take<float>((size_t) maxR * qd);
++            S.gate = mlp.take<float>((size_t) maxR * F);
++            S.up = mlp.take<float>((size_t) maxR * F);
++            S.hraw = head.take<float>((size_t) 16 * cfg.vocab_rows);
++            S.logits = head.take<float>((size_t) 16 * cfg.n_vocab);
++            cv.at = std::max({attention.at, mlp.at, head.at});
+             S.dacc = cv.take<float>((size_t) maxR * E);
+-            S.act = cv.take<uint16_t>((size_t) maxR * maxK);
+-            S.a4 = cv.take<uint8_t>(prefill::fp4_dense::act_bytes(maxR, std::max(E, qd)));
+-            S.a4d = cv.take<uint8_t>(prefill::fp4_dense::act_bytes(maxR, F));
++            // Each product consumes one activation format on the compute stream.
++            // The packed BF16, prompt NVFP4 and MMQ Q8 inputs never overlap.
++            Carve packed = cv, fp4 = cv, q8 = cv;
++            S.act = packed.take<uint16_t>((size_t) maxR * maxK);
++            S.a4 = fp4.take<uint8_t>(prefill::fp4_dense::act_bytes(maxR, std::max(E, qd)));
++            S.xq = q8.take<uint8_t>(prefill::mmq::q8_bytes(maxR, std::max(E, F)));
++            cv.at = std::max({packed.at, fp4.at, q8.at});
+             S.gs = cv.take<float>((size_t) maxR);
+-            S.gsd = cv.take<float>((size_t) maxR);
+-            S.xq = cv.take<uint8_t>(prefill::mmq::q8_bytes(maxR, std::max(E, F)));
+             S.xq_dec_e = cv.take<uint8_t>((size_t) 16 * (E / 32) * 36);
+             S.xq_dec_h = cv.take<uint8_t>((size_t) 16 * (F / 32) * 36);
+             S.attn_scratch = cv.take<float>(mm::attn_scratch_floats(16, cfg.n_head, cfg.hd));
+-            S.hraw = cv.take<float>((size_t) 16 * cfg.vocab_rows);
+-            S.logits = cv.take<float>((size_t) 16 * cfg.n_vocab);
+             // drafter block scratch (fixed 16 rows)
+             S.dx = cv.take<float>((size_t) 16 * E);
+             S.dxn = cv.take<float>((size_t) 16 * E);
+diff --git a/src/model.hpp b/src/model.hpp
+index 7b7b205..7825777 100644
+--- a/src/model.hpp
++++ b/src/model.hpp
+@@ -127,6 +127,22 @@ public:
+     int64_t context = 0;
+     int prompt_chunk = 256;
+     uint8_t* kv_buf = nullptr;
++    uint8_t* decode_kv = nullptr;
++    bool rebalance_kv(int64_t pos, std::string& err);
++    uint8_t* kv_host = nullptr;
++    uint8_t* kv_mapped = nullptr;
++    std::vector<int> streamed;
++    size_t plane = 0;
++    cudaStream_t fetch = nullptr;
++    cudaEvent_t ready[2]{}, done[2]{}, prior{};
++    bool queue_kv(size_t i, int64_t pos, std::string& err);
++    bool prime_kv(int64_t pos, cudaStream_t st, std::string& err);
++    bool get_kv(size_t i, int l, mm::SegKv& seg, cudaStream_t st, std::string& err);
++    bool put_kv(size_t& i, int l, int64_t pos, int rows, cudaStream_t st, std::string& err);
++    bool elastic = false;
++    int64_t kv_capacity = 0;
++    bool resize_kv(int64_t capacity, std::string& err);
++    void discard_kv();
+     size_t kv_bytes = 0;
+     std::vector<KvLayer> kv;
+     // contiguous slices of kv_buf for each layer's K and V
+diff --git a/src/muse_io.hpp b/src/muse_io.hpp
+new file mode 100644
+index 0000000..fe1cdd8
+--- /dev/null
++++ b/src/muse_io.hpp
+@@ -0,0 +1,35 @@
++#pragma once
++#ifdef _WIN32
++#include <io.h>
++#include <fcntl.h>
++#include <windows.h>
++#include <cerrno>
++#include <cstdint>
++#include <algorithm>
++
++// Keep tensor offsets 64-bit even with the LLP64 ABI. Positional reads must
++// never depend on the shared file cursor (pipelined weight uploads).
++inline int muse_open(const char* path) {
++    return _open(path, _O_RDONLY | _O_BINARY | _O_NOINHERIT);
++}
++inline std::int64_t muse_read_at(int fd, void* dst, size_t count, std::uint64_t offset) {
++    OVERLAPPED at{};
++    at.Offset = static_cast<DWORD>(offset);
++    at.OffsetHigh = static_cast<DWORD>(offset >> 32);
++    DWORD got = 0;
++    const auto length = static_cast<DWORD>((std::min)(count, size_t{64} << 20));
++    if (!ReadFile(reinterpret_cast<HANDLE>(_get_osfhandle(fd)), dst, length, &got, &at)) {
++        if (GetLastError() == ERROR_HANDLE_EOF) return 0;
++        errno = EIO;
++        return -1;
++    }
++    return got;
++}
++#else
++#include <fcntl.h>
++#include <unistd.h>
++inline int muse_open(const char* path) { return ::open(path, O_RDONLY); }
++inline auto muse_read_at(int fd, void* dst, size_t n, uint64_t offset) {
++    return ::pread(fd, dst, n, offset);
++}
++#endif
+diff --git a/src/server.cpp b/src/server.cpp
+index 72ebc11..a47d62e 100644
+--- a/src/server.cpp
++++ b/src/server.cpp
+@@ -10,9 +10,12 @@
+ #include <chrono>
+ #include <condition_variable>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <memory>
+ #include <mutex>
++#include <list>
++#include <string_view>
+ #include <optional>
+ #include <string>
+ #include <thread>
+@@ -53,7 +56,7 @@ struct ApiModelArchitecture {
+
+ struct ApiModelReasoning {
+     std::vector<std::string> supported_efforts = {"xhigh", "high", "medium", "low", "none"};
+-    std::string default_effort = "xhigh";
++    std::string default_effort = kDefaultEffort;
+ };
+
+ struct ApiModelBasalt {
+@@ -70,7 +73,7 @@ struct ApiModel {
+     ApiModelStatus status;
+     bool asleep = false;
+     ApiModelMeta meta;
+-    ApiModelArchitecture architecture = {{"text"}, {"text"}};
++    ApiModelArchitecture architecture = {{"text", "image"}, {"text"}};
+     ApiModelReasoning reasoning;
+     MuseApiModelKv kv;
+     ApiModelBasalt basalt;
+@@ -203,6 +206,13 @@ struct ServerState {
+     ServerOptions opts;
+     long long created = 0;
+     std::vector<int32_t> stop_ids;
++    struct CachedImage {
++        std::vector<uint8_t> bytes;
++        ImageEmbedding embedding;
++        size_t size() const { return bytes.capacity() + embedding.rows.capacity() * sizeof(float); }
++    };
++    std::list<CachedImage> cache;
++    size_t cache_bytes = 0;
+     std::mutex engine_mu;
+     std::mutex active_mu;
+     std::condition_variable active_cv;
+@@ -251,6 +261,7 @@ std::string write_json_omit_null(const T& value) {
+
+ ApiModel model_obj(const ServerOptions& opts, long long created, long long context) {
+     ApiModel m;
++    m.reasoning.default_effort = opts.default_effort;
+     m.id = opts.model_id;
+     m.created = created;
+     m.meta.n_ctx = context;
+@@ -300,7 +311,38 @@ bool read_json_body(const std::string& body, Json& root, std::string& err) {
+     return true;
+ }
+
+-bool extract_message_content(const Json* c, std::string& out, std::string& err) {
++using Pictures = std::vector<std::vector<uint8_t>>;
++
++bool inline_picture(std::string_view url, std::vector<uint8_t>& bytes) {
++    const auto comma = url.find(',');
++    const auto header = url.substr(0, comma);
++    if (comma == url.npos || (header != "data:image/png;base64" &&
++        header != "data:image/jpeg;base64")) return false;
++    url.remove_prefix(comma + 1);
++    if (url.empty() || url.size() % 4 || url.size() > (16u << 20)) return false;
++    bytes.reserve(url.size() / 4 * 3);
++    size_t padding = 0;
++    while (!url.empty() && url.back() == '=') { ++padding; url.remove_suffix(1); }
++    if (padding > 2) return false;
++    unsigned acc = 0, bits = 0;
++    for (unsigned char c : url) {
++        unsigned v = c >= 'A' && c <= 'Z' ? c - 'A' :
++                     c >= 'a' && c <= 'z' ? c - 'a' + 26 :
++                     c >= '0' && c <= '9' ? c - '0' + 52 :
++                     c == '+' ? 62 : c == '/' ? 63 : 64;
++        if (v == 64) return false;
++        acc = (acc << 6) | v;
++        bits += 6;
++        if (bits >= 8) { bits -= 8; bytes.push_back(uint8_t(acc >> bits)); }
++    }
++    if (acc & ((1u << bits) - 1) || bytes.size() < 12) return false;
++    const auto* b = bytes.data();
++    if (header == "data:image/png;base64") return !std::memcmp(b, "\x89PNG\r\n\x1a\n", 8);
++    return b[0] == 255 && b[1] == 216 && b[2] == 255;
++}
++
++bool extract_message_content(const Json* c, ChatMessage& msg, Pictures& pictures, std::string& err) {
++    auto& out = msg.content;
+     out.clear();
+     if (!c || c->is_null()) return true;
+     if (c->is_string()) { out = c->get_string(); return true; }
+@@ -313,8 +355,14 @@ bool extract_message_content(const Json* c, std::string& out, std::string& err)
+                 std::string tx;
+                 if (get_string(field(part, "text"), tx)) out += tx;
+             } else if (t == "image_url" || t == "input_image") {
+-                err = "image content parts are not supported by the server endpoint";
+-                return false;
++                const Json* url = field(part, "image_url");
++                if (url && url->is_object()) url = field(*url, "url");
++                if (msg.role != "user" || pictures.size() >= 6 || !url || !url->is_string() ||
++                    !inline_picture(url->get_string(), pictures.emplace_back())) {
++                    err = "expected up to six inline user images (PNG/JPEG base64, 12 MiB each)";
++                    return false;
++                }
++                msg.image_offsets.push_back(out.size());
+             }
+         }
+         return true;
+@@ -417,7 +465,7 @@ bool parse_tool_def(const Json& jt, ChatToolDef& out, std::string& err) {
+     return parse_tool_fn(*jf, out, err);
+ }
+
+-bool parse_chat_messages(const Json& root, std::vector<ChatMessage>& msgs, std::string& err) {
++bool parse_chat_messages(const Json& root, Pictures& pictures, std::vector<ChatMessage>& msgs, std::string& err) {
+     const Json* m = field(root, "messages");
+     if (!m || !m->is_array() || m->get_array().empty()) {
+         err = "messages must be a non-empty array";
+@@ -431,7 +479,7 @@ bool parse_chat_messages(const Json& root, std::vector<ChatMessage>& msgs, std::
+         if (role == "developer") role = "system";
+         ChatMessage cm;
+         cm.role = role;
+-        if (!extract_message_content(field(jm, "content"), cm.content, err)) return false;
++        if (!extract_message_content(field(jm, "content"), cm, pictures, err)) return false;
+         std::string reasoning;
+         if (get_string(field(jm, "reasoning_content"), reasoning) || get_string(field(jm, "reasoning"), reasoning))
+             cm.reasoning = reasoning;
+@@ -586,7 +634,6 @@ void parse_sampling(const Json& root, SampleOptions& opt, int& max_new, int defa
+                 if (get_string(&x, s) && !s.empty()) stops.push_back(s);
+             }
+     }
+-    reasoning_effort = "xhigh";
+     std::string re;
+     if (get_string(field(root, "reasoning_effort"), re)) reasoning_effort = re;
+     bool sb = false;
+@@ -685,6 +732,7 @@ void send_stream_error(glz::streaming_response& res, int code, const std::string
+
+ struct ChatSetup {
+     std::vector<ChatMessage> msgs;
++    std::vector<ImageEmbedding> images;
+     std::vector<ChatToolDef> tools;
+     bool has_force = false;
+     std::string force_opening;
+@@ -711,15 +759,84 @@ bool parse_stream_options(const Json& root, bool stream, bool& include_usage, st
+ }
+
+ bool prepare_chat(ServerState& st, const glz::request& req, const Json& root, ChatSetup& setup, std::string& err) {
+-    if (!parse_chat_messages(root, setup.msgs, err)) return false;
++    Pictures pictures;
++    if (!parse_chat_messages(root, pictures, setup.msgs, err)) return false;
+     if (!parse_tools(root, setup.tools, err)) return false;
+     if (!apply_tool_choice(root, setup.tools, setup.has_force, setup.force_opening, setup.forced_tool_name, err))
+         return false;
++    setup.effort = st.opts.default_effort;
+     parse_sampling(root, setup.sopt, setup.max_new, st.opts.max_new_default, setup.stops, setup.effort, setup.stream);
+     if (!parse_stream_options(root, setup.stream, setup.include_usage, err)) return false;
+-    if (!build_chat_tokens(st.eng->tokenizer, setup.msgs, setup.effort, st.eng->m.context, setup.max_new,
++    int64_t budget = st.eng->m.context;
++    if (!pictures.empty()) {
++        std::lock_guard<std::mutex> lock(st.engine_mu);
++        const auto start = std::chrono::steady_clock::now();
++        size_t hits = 0;
++        auto& vision = st.eng->vision;
++        if (!vision) vision = std::make_unique<VisionCpu>();
++        struct ReleaseRegion {
++            VisionCpu& encoder;
++            ~ReleaseRegion() { encoder.release_region(); }
++        } release{*vision};
++        for (auto& bytes : pictures) {
++            auto it = std::find_if(st.cache.begin(), st.cache.end(),
++                                   [&](const auto& e) { return e.bytes == bytes; });
++            if (it != st.cache.end()) {
++                ++hits;
++                setup.images.push_back(it->embedding);
++                st.cache.splice(st.cache.begin(), st.cache, it);
++            } else {
++                auto& im = setup.images.emplace_back();
++                const bool use_gpu = !std::getenv("FORJA_MUSE_CPU_VISION");
++                if (!vision->loaded() && !vision->load(st.eng->m.man, st.opts.image_limit, err, use_gpu))
++                    return false;
++                if (!vision->encode_bytes(bytes.data(), bytes.size(), im.rows, im.n_rows, err)) {
++                    if (!vision->gpu_ready() || !err.starts_with("no device memory for the image encoder"))
++                        return false;
++                    std::fprintf(stderr, "[muse] vision CPU fallback: %s\n", err.c_str());
++                    vision->release_region();
++                    err.clear();
++                    if (!vision->load(st.eng->m.man, st.opts.image_limit, err, false) ||
++                        !vision->encode_bytes(bytes.data(), bytes.size(), im.rows, im.n_rows, err))
++                        return false;
++                }
++                st.cache.push_front({std::move(bytes), im});
++                st.cache_bytes += st.cache.front().size();
++                while (st.cache_bytes > (48u << 20) || st.cache.size() > 12) {
++                    st.cache_bytes -= st.cache.back().size();
++                    st.cache.pop_back();
++                }
++            }
++            budget -= setup.images.back().n_rows + 1;
++        }
++        const auto elapsed = std::chrono::steady_clock::now() - start;
++        std::fprintf(stderr, "[muse] images=%zu hits=%zu cells=%lld media_ms=%.1f\n",
++                     pictures.size(), hits, static_cast<long long>(st.eng->m.context - budget - pictures.size()),
++                     std::chrono::duration<double, std::milli>(elapsed).count());
++    }
++    if (!build_chat_tokens(st.eng->tokenizer, setup.msgs, setup.effort, budget, setup.max_new,
+                            setup.prompt, nullptr, err, setup.tools, setup.has_force ? setup.force_opening : ""))
+         return false;
++    if (!setup.images.empty()) {
++        const auto pad = st.eng->m.cfg.image_token;
++        if (size_t(std::count(setup.prompt.begin(), setup.prompt.end(), pad)) != setup.images.size()) {
++            err = "image history does not fit in context"; return false;
++        }
++        std::vector<int32_t> open, close, expanded;
++        if (!st.eng->tokenizer.encode("<|image_start|>", true, {}, {}, open, err) ||
++            !st.eng->tokenizer.encode("<|image_end|>", true, {}, {}, close, err) ||
++            open.size() != 1 || close.size() != 1) { err = "missing image delimiters"; return false; }
++        size_t i = 0;
++        for (auto token : setup.prompt) {
++            if (token != pad) { expanded.push_back(token); continue; }
++            auto& im = setup.images[i++];
++            expanded.push_back(open.front());
++            im.start = expanded.size();
++            expanded.insert(expanded.end(), im.n_rows, pad);
++            expanded.push_back(close.front());
++        }
++        setup.prompt.swap(expanded);
++    }
+     const int64_t room = st.eng->m.context - (int64_t) setup.prompt.size();
+     if (room < 1) { err = "prompt leaves no room for generation"; return false; }
+     setup.max_new = setup.max_new > 0 ? (int) std::min<int64_t>(setup.max_new, room) : (int) room;
+@@ -750,7 +867,7 @@ void handle_chat_completions(ServerState& st, const glz::request& req, glz::stre
+             std::vector<int32_t> tokens;
+             GenStats stats;
+             if (!st.eng->generate(setup.prompt, setup.max_new, st.opts.spec_drafts, setup.sopt, false, tokens,
+-                                  stats, err, nullptr, &st.stop_ids)) {
++                                  stats, err, &setup.images, &st.stop_ids)) {
+                 send_stream_error(res, 400, err);
+                 return;
+             }
+@@ -924,7 +1041,7 @@ void handle_chat_completions(ServerState& st, const glz::request& req, glz::stre
+                 send_parser_delta(d);
+             };
+             ok = state.eng->generate(setup.prompt, setup.max_new, state.opts.spec_drafts, setup.sopt, false, tokens,
+-                                     stats, err, nullptr, &state.stop_ids, on_token);
++                                     stats, err, &setup.images, &state.stop_ids, on_token);
+         }
+         if (!ok) {
+             if (stream) {
+@@ -961,7 +1078,7 @@ void handle_completions(ServerState& st, const glz::request& req, glz::streaming
+     SampleOptions sopt;
+     int max_new = st.opts.max_new_default;
+     std::vector<std::string> stops;
+-    std::string effort;
++    std::string effort = st.opts.default_effort;
+     bool stream = false;
+     parse_sampling(root, sopt, max_new, st.opts.max_new_default, stops, effort, stream);
+
+@@ -1114,27 +1231,40 @@ bool run_server(Engine& eng, const ServerOptions& opts, std::string& err) {
+
+     glz::http_server<> server;
+     server.max_request_body_size(64u << 20);
+-    server.enable_cors();
++    const char* key = std::getenv("FORJA_MUSE_KEY");
++    if (opts.host != "127.0.0.1" || !key || !*key) {
++        err = "local server requires 127.0.0.1 and FORJA_MUSE_KEY";
++        return false;
++    }
++    auto allowed = [auth = std::string("Bearer ") + key](const glz::request& req) {
++        auto it = req.headers.find("authorization");
++        return it != req.headers.end() && it->value == auth;
++    };
+
+-    auto get_models = [st](const glz::request&, glz::response& res) {
++    auto get_models = [st, allowed](const glz::request& req, glz::response& res) {
++        if (!allowed(req)) { res.status(401).json(error_obj("unauthorized")); return; }
+         ApiModelList list;
+         list.data.push_back(model_obj(st->opts, st->created, st->eng->m.context));
+         list.models = list.data;
+         res.json(list);
+     };
+-    auto get_model = [st](const glz::request& req, glz::response& res) {
++    auto get_model = [st, allowed](const glz::request& req, glz::response& res) {
++        if (!allowed(req)) { res.status(401).json(error_obj("unauthorized")); return; }
+         const std::string id = req.params.at("id");
+         if (id == st->opts.model_id) res.json(model_obj(st->opts, st->created, st->eng->m.context));
+         else res.status(404).json(error_obj("model not found: " + id));
+     };
+-    auto chat = [st](glz::request& req, glz::streaming_response& res) {
++    auto chat = [st, allowed](glz::request& req, glz::streaming_response& res) {
++        if (!allowed(req)) { send_stream_error(res, 401, "unauthorized"); return; }
+         handle_chat_completions(*st, req, res);
+     };
+-    auto completions = [st](glz::request& req, glz::streaming_response& res) {
++    auto completions = [st, allowed](glz::request& req, glz::streaming_response& res) {
++        if (!allowed(req)) { send_stream_error(res, 401, "unauthorized"); return; }
+         handle_completions(*st, req, res);
+     };
+
+-    server.get("/health", [](const glz::request&, glz::response& res) {
++    server.get("/health", [allowed](const glz::request& req, glz::response& res) {
++        if (!allowed(req)) { res.status(401).json(error_obj("unauthorized")); return; }
+         res.json(glz::generic{{"status", "ok"}});
+     });
+     server.get("/v1/models", get_models);
+diff --git a/src/server.hpp b/src/server.hpp
+index fdc2538..9f3590e 100644
+--- a/src/server.hpp
++++ b/src/server.hpp
+@@ -2,14 +2,17 @@
+ #pragma once
+
+ #include "session.hpp"
++#include "chat.hpp"
+
+ #include <string>
+
+ namespace muse {
+
+ struct ServerOptions {
++    std::string default_effort = kDefaultEffort;
+     std::string host = "127.0.0.1";
+     int port = 8080;
++    int image_limit = 384;
+     std::string model_id = "muse-glimmer-1.5-30b";
+     int spec_drafts = 6;
+     int max_new_default = 0;  // <= 0 means uncapped
+diff --git a/src/session.hpp b/src/session.hpp
+index 0f7a193..4865747 100644
+--- a/src/session.hpp
++++ b/src/session.hpp
+@@ -47,6 +47,10 @@ public:
+
+     int64_t draft_from = 0, draft_end = 0;
+     std::unique_ptr<VisionCpu> vision;
++    // One text checkpoint per serialized engine. Never retain device allocations.
++    std::vector<int32_t> prefix_ids;
++    std::unique_ptr<uint8_t[]> prefix_kv;
++    bool transfer_prefix(int64_t pos, bool restore, std::string& err);
+
+     ~Engine() { cleanup(); }
+     void cleanup();
+diff --git a/src/vision.cpp b/src/vision.cpp
+index 6abc2d4..cad2478 100644
+--- a/src/vision.cpp
++++ b/src/vision.cpp
+@@ -5,6 +5,10 @@
+
+ #include "basalt/vision/preprocess.hpp"
+ #include "models/museglimmer/vision/vision.hpp"
++#include "models/museglimmer/vision/encoder.hpp"
++#include "basalt/platform/cublas_library.hpp"
++#include <cuda_runtime.h>
++#include <chrono>
+
+ #include <algorithm>
+ #include <array>
+@@ -15,12 +19,15 @@
+ #include <limits>
+ #include <stdexcept>
+ #include <thread>
+-#include <unistd.h>
++#include "muse_io.hpp"
+
+ namespace muse {
+
+ namespace mv = basalt::models::museglimmer::vision;
+ namespace bv = basalt::vision;
++#ifdef _MSC_VER
++void vision_tiles(const float*, const uint16_t*, float*, int, int, int, int);
++#endif
+
+ namespace {
+
+@@ -33,7 +40,7 @@ bool pread_all(int fd, void* dst, size_t bytes, uint64_t off, const char* what,
+     uint8_t* p = (uint8_t*) dst;
+     size_t got = 0;
+     while (got < bytes) {
+-        ssize_t n = ::pread(fd, p + got, bytes - got, (off_t) (off + got));
++        auto n = muse_read_at(fd, p + got, bytes - got, (off + got));
+         if (n <= 0) {
+             err = std::string("vision: read failed for ") + what + ": " + std::strerror(errno);
+             return false;
+@@ -114,9 +121,11 @@ struct Matrix {
+ }  // namespace
+
+ struct VisionCpu::Impl {
++    mv::ImageEncoder gpu;
+     mv::Geometry g;
+     int max_tokens = 4096;
+     int threads = 1;
++    bool tiled = false;
+     float text_eps = 1e-5f;
+     std::vector<float> inv_freq;
+
+@@ -145,7 +154,16 @@ struct VisionCpu::Impl {
+ VisionCpu::VisionCpu() = default;
+ VisionCpu::~VisionCpu() = default;
+
+-bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err) {
++bool VisionCpu::gpu_ready() const { return impl_ && impl_->gpu.staged(); }
++
++void VisionCpu::release_region() {
++    if (gpu_ready()) impl_->gpu.release();
++}
++
++bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu) {
++    // Release pinned weights before switching to the larger CPU representation.
++    loaded_ = false;
++    impl_.reset();
+     const Config& c = man.cfg;
+     if (c.v_layers <= 0 || c.v_width <= 0 || c.v_ff <= 0 || c.v_heads <= 0 || c.v_proj_hidden <= 0) {
+         err = "model pack has no vision encoder (mmproj) configuration";
+@@ -184,11 +202,38 @@ bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err
+     // one fd per source file
+     std::vector<int> fds(man.files.size(), -1);
+     for (size_t i = 0; i < man.files.size(); ++i) {
+-        fds[i] = ::open(man.files[i].c_str(), O_RDONLY);
+-        if (fds[i] < 0) { err = "vision: cannot open " + man.files[i]; return false; }
++        fds[i] = muse_open(man.files[i].c_str());
++        if (fds[i] < 0) {
++            for (int fd : fds) if (fd >= 0) ::close(fd);
++            err = "vision: cannot open " + man.files[i]; return false;
++        }
+     }
+     auto close_fds = [&]() { for (int fd : fds) if (fd >= 0) ::close(fd); };
+
++    if (use_gpu && fds.size() == 1 && basalt::platform::cublas_library().loaded) {
++        auto find = [&](const std::string& name, int& type, uint64_t& offset, uint64_t& bytes) {
++            const auto it = man.cpu_tensors.find(name);
++            if (it == man.cpu_tensors.end() || it->second.file != 0) return false;
++            type = it->second.type_id;
++            offset = it->second.offset;
++            bytes = it->second.bytes;
++            return true;
++        };
++        const auto start = std::chrono::steady_clock::now();
++        if (impl->gpu.stage(impl->g, fds.front(), find, err)) {
++            close_fds();
++            std::fprintf(stderr, "[muse] vision CUDA stage_ms=%.1f host_MiB=%.1f region_max_MiB=%.1f\n",
++                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-start).count(),
++                impl->gpu.weights_bytes()/1048576.0, impl->gpu.region_bytes()/1048576.0);
++            impl_ = std::move(impl);
++            loaded_ = true;
++            return true;
++        }
++        std::fprintf(stderr, "[muse] vision CPU fallback: %s\n", err.c_str());
++        cudaGetLastError();
++        err.clear();
++    }
++
+     auto read_raw = [&](const std::string& name, int want_type, size_t want_bytes) -> std::vector<uint8_t> {
+         auto it = man.cpu_tensors.find(name);
+         if (it == man.cpu_tensors.end()) {
+@@ -301,6 +346,20 @@ bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err
+     }
+
+     m.layers.resize((size_t) c.v_layers);
++#ifdef _MSC_VER
++    m.tiled = bv::cpu_has_bf16() && W % 32 == 0 && F % 32 == 0 && !std::getenv("FORJA_MUSE_REFERENCE");
++#endif
++    auto pack = [&](Matrix& matrix, int channels, int depth) {
++        std::vector<uint16_t> dst(matrix.w.size());
++        bv::vision_parallel_for(channels / 32, vthreads, [&](int a, int b) {
++            for (int c = a * 32; c < b * 32; c += 32)
++                for (int k = 0; k < depth; k += 2)
++                    for (int j = 0; j < 32; ++j)
++                        std::memcpy(dst.data() + size_t(c) * depth + k * 32 + 2 * j,
++                                    matrix.w.data() + size_t(c + j) * depth + k, 4);
++        });
++        matrix.w.swap(dst);
++    };
+     for (int l = 0; l < c.v_layers; ++l) {
+         const std::string p = "v.blk." + std::to_string(l) + ".";
+         Impl::Layer& L = m.layers[(size_t) l];
+@@ -328,18 +387,29 @@ bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err
+             close_fds();
+             return false;
+         }
++        if (m.tiled) {
++            pack(L.qkv, 3 * W, W);
++            pack(L.out, W, W);
++            pack(L.up, F, W);
++            pack(L.down, W, F);
++        }
+     }
+     close_fds();
++    std::fprintf(stderr, "[muse] vision CPU: %s\n", m.tiled ? "BF16 tiles" : "reference");
+     impl_ = std::move(impl);
+     loaded_ = true;
+     return true;
+ }
+
+ bool VisionCpu::encode_file(const std::string& path, std::vector<float>& rows, int& n_rows, std::string& err) {
+-    int fd = ::open(path.c_str(), O_RDONLY);
++    int fd = muse_open(path.c_str());
+     if (fd < 0) { err = "cannot open image " + path + ": " + std::strerror(errno); return false; }
+-    off_t sz = ::lseek(fd, 0, SEEK_END);
+-    if (sz <= 0 || ::lseek(fd, 0, SEEK_SET) < 0) { ::close(fd); err = "cannot read image " + path; return false; }
++    #ifdef _WIN32
++    auto sz = _filelengthi64(fd);
++#else
++    auto sz = ::lseek(fd, 0, SEEK_END);
++#endif
++    if (sz <= 0) { ::close(fd); err = "cannot read image " + path; return false; }
+     std::vector<uint8_t> bytes((size_t) sz);
+     if (!pread_all(fd, bytes.data(), bytes.size(), 0, path.c_str(), err)) { ::close(fd); return false; }
+     ::close(fd);
+@@ -362,7 +432,16 @@ bool VisionCpu::encode_bytes(const uint8_t* data, size_t bytes, std::vector<floa
+     src.px = std::move(img.rgb);
+     mv::composite_white(src, alpha);
+     const mv::ImagePlan plan = mv::plan_image(src.w, src.h, m.max_tokens);
++    if (plan.cells() > m.max_tokens) { err = "image exceeds cell budget"; return false; }
+     const mv::Rgb pic = mv::resize_lanczos(src, plan.w(), plan.h());
++    if (m.gpu.staged()) {
++        size_t free = 0, total = 0;
++        if (!m.gpu.run(pic, nullptr, 1, rows, err)) return false;
++        n_rows = plan.cells();
++        if (cudaMemGetInfo(&free, &total) == cudaSuccess)
++            std::fprintf(stderr, "[muse] vision CUDA cells=%d free_MiB=%.1f\n", n_rows, free/1048576.0);
++        return true;
++    }
+     const int gh = pic.h / 14, gw = pic.w / 14, n = gh * gw, nm = n / 4;
+     if (n <= 0 || n % 4) { err = "vision: bad image grid"; return false; }
+
+@@ -427,16 +506,29 @@ bool VisionCpu::encode_bytes(const uint8_t* data, size_t bytes, std::vector<floa
+     };
+
+     const float att_scale = 1.0f / std::sqrt((float) kHeadDim);
++    auto product = [&](const float* x, const uint16_t* w, float* y, int cols, int depth) {
++#ifdef _MSC_VER
++        if (m.tiled) return vision_tiles(x, w, y, n, cols, depth, Tn);
++#endif
++        bv::gemm_bf16w(x, w, y, n, cols, depth, Tn, true);
++    };
++    std::vector<float> sine(n * 48), cosine(n * 48);
++    for (int i = 0; i < n; ++i) {
++        const int r = order[(size_t) i];
++        for (int p = 0; p < 48; ++p) {
++            const float angle = float((p < 24 ? r % gw : r / gw) + 1) * m.inv_freq[p % 24];
++            sine[i * 48 + p] = std::sin(angle);
++            cosine[i * 48 + p] = std::cos(angle);
++        }
++    }
+     for (int l = 0; l < g.layers; ++l) {
+         const Impl::Layer& L = m.layers[(size_t) l];
+
+         // ---- attention
+         layer_norm(x.data(), h.data(), n, L.ln1w, L.ln1b);
+-        bv::gemm_bf16w(h.data(), L.qkv.w.data(), qkv.data(), n, 3 * W, W, Tn, true);
++        product(h.data(), L.qkv.w.data(), qkv.data(), 3 * W, W);
+         bv::vision_parallel_for(n, Tn, [&](int i0, int i1) {
+             for (int i = i0; i < i1; ++i) {
+-                const int r = order[(size_t) i];
+-                const int prow = r / gw, pcol = r % gw;
+                 const float* src = qkv.data() + (size_t) i * 3 * W;
+                 for (int part = 0; part < 2; ++part) {
+                     float* dst_base = (part == 0 ? qh.data() : kh.data());
+@@ -446,8 +538,7 @@ bool VisionCpu::encode_bytes(const uint8_t* data, size_t bytes, std::vector<floa
+                         for (int p = 0; p < 48; ++p) {
+                             const float a = src[base + p] + L.qkv_b[(size_t) (base + p)];
+                             const float bb = src[base + p + 48] + L.qkv_b[(size_t) (base + p + 48)];
+-                            const float ang = (float) (p < 24 ? pcol + 1 : prow + 1) * m.inv_freq[(size_t) (p % 24)];
+-                            const float sn = std::sin(ang), cs = std::cos(ang);
++                            const float sn = sine[i * 48 + p], cs = cosine[i * 48 + p];
+                             dst[p] = a * cs - bb * sn;
+                             dst[p + 48] = bb * cs + a * sn;
+                         }
+@@ -507,7 +598,7 @@ bool VisionCpu::encode_bytes(const uint8_t* data, size_t bytes, std::vector<floa
+             }
+         });
+
+-        bv::gemm_bf16w(att.data(), L.out.w.data(), tmp.data(), n, W, W, Tn, true);
++        product(att.data(), L.out.w.data(), tmp.data(), W, W);
+         bv::vision_parallel_for(n, Tn, [&](int r0, int r1) {
+             for (int r = r0; r < r1; ++r)
+                 for (int c0 = 0; c0 < W; ++c0)
+@@ -516,14 +607,14 @@ bool VisionCpu::encode_bytes(const uint8_t* data, size_t bytes, std::vector<floa
+
+         // ---- MLP: fc1 NVFP4 (unscaled BF16 weights x up_scale) -> GELU -> fc2 MXFP8
+         layer_norm(x.data(), h.data(), n, L.ln2w, L.ln2b);
+-        bv::gemm_bf16w(h.data(), L.up.w.data(), ffn.data(), n, F, W, Tn, true);
++        product(h.data(), L.up.w.data(), ffn.data(), F, W);
+         bv::vision_parallel_for(n, Tn, [&](int r0, int r1) {
+             for (int r = r0; r < r1; ++r) {
+                 float* row = ffn.data() + (size_t) r * F;
+                 for (int c0 = 0; c0 < F; ++c0) row[c0] = gelu_erf(row[c0] * L.up_scale + L.up_b[(size_t) c0]);
+             }
+         });
+-        bv::gemm_bf16w(ffn.data(), L.down.w.data(), tmp.data(), n, W, F, Tn, true);
++        product(ffn.data(), L.down.w.data(), tmp.data(), W, F);
+         bv::vision_parallel_for(n, Tn, [&](int r0, int r1) {
+             for (int r = r0; r < r1; ++r)
+                 for (int c0 = 0; c0 < W; ++c0)
+diff --git a/src/vision.hpp b/src/vision.hpp
+index eb613e6..f76112e 100644
+--- a/src/vision.hpp
++++ b/src/vision.hpp
+@@ -1,6 +1,5 @@
+-// CPU-only Muse Glimmer vision encoder (mmproj): image preprocessing, 50-layer ViT, adapter and projection.
+-// Weights stay compressed in model.muse (MXFP8 / NVFP4_PLANES / BF16) and are expanded once to host BF16
+-// weights for AVX-512 BF16 GEMM; no VRAM is used.
++// Glimmer image encoder. HTTP can stage the compressed tower in host RAM and
++// stream layers to CUDA. CLI and CPU fallback use the BF16 host implementation.
+ #pragma once
+
+ #include "forward.hpp"
+@@ -20,7 +19,9 @@ public:
+     VisionCpu(const VisionCpu&) = delete;
+     VisionCpu& operator=(const VisionCpu&) = delete;
+
+-    bool load(const Manifest& man, int max_image_tokens, std::string& err);
++    bool load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu = false);
++    bool gpu_ready() const;
++    void release_region();
+     bool loaded() const { return loaded_; }
+
+     bool encode_file(const std::string& path, std::vector<float>& rows, int& n_rows, std::string& err);
+diff --git a/src/vision_tiles.cpp b/src/vision_tiles.cpp
+new file mode 100644
+index 0000000..2f9afe1
+--- /dev/null
++++ b/src/vision_tiles.cpp
+@@ -0,0 +1,49 @@
++// Compiled separately. Call only after the OS and CPU BF16 feature probe.
++#include "vision/cpu_pool.hpp"
++#include <immintrin.h>
++#include <algorithm>
++#include <cstdint>
++#include <cstring>
++#include <vector>
++
++namespace muse {
++// Output channels are grouped in blocks of 32. Each vector contains
++// 16 pairs of BF16 weights sharing two consecutive input channels.
++void vision_tiles(const float* x, const uint16_t* packed, float* y,
++                  int rows, int channels, int depth, int threads) {
++    std::vector<uint32_t> pairs(size_t((rows + 7) / 8 * 8) * depth / 2);
++    const int stride = depth / 2;
++    basalt::vision::vision_parallel_for(rows, threads, [&](int a, int b) {
++        for (int r = a; r < b; ++r)
++            for (int k = 0; k < depth; k += 16)
++                _mm256_storeu_si256((__m256i*)(pairs.data() + size_t(r) * stride + k / 2),
++                    (__m256i)_mm512_cvtneps_pbh(_mm512_loadu_ps(x + size_t(r) * depth + k)));
++    });
++    basalt::vision::vision_parallel_for(channels / 32, threads, [&](int a, int b) {
++        for (int c = a * 32; c < b * 32; c += 32) {
++            const auto* block = packed + size_t(c) * depth;
++            for (int r = 0; r < rows; r += 8) {
++                const int count = std::min(rows - r, 8);
++                const auto* p = pairs.data() + size_t(r) * stride;
++                __m512 lo[8], hi[8];
++                for (int j = 0; j < 8; ++j) lo[j] = hi[j] = _mm512_setzero_ps();
++                for (int k = 0; k < stride; ++k) {
++                    const auto* w = block + size_t(k) * 64;
++                    const auto u = (__m512bh)_mm512_loadu_si512(w);
++                    const auto v = (__m512bh)_mm512_loadu_si512(w + 32);
++                    for (int j = 0; j < 8; ++j) {
++                        const auto t = (__m512bh)_mm512_set1_epi32(p[j * stride + k]);
++                        lo[j] = _mm512_dpbf16_ps(lo[j], t, u);
++                        hi[j] = _mm512_dpbf16_ps(hi[j], t, v);
++                    }
++                }
++                for (int j = 0; j < count; ++j) {
++                    auto* dst = y + size_t(r + j) * channels + c;
++                    _mm512_storeu_ps(dst, lo[j]);
++                    _mm512_storeu_ps(dst + 16, hi[j]);
++                }
++            }
++        }
++    });
++}
++} // namespace muse

@@ -138,7 +138,10 @@ public static class BasaltProfile
         _ => ("", 2048) // Conservar la plantilla y el presupuesto originales.
     };
 
-    public static string Configuration(string model, int gpu, int context, long freeMiB, QwenReasoning level = QwenReasoning.Standard)
+    public static string Configuration(string model, int gpu, int context, long freeMiB, QwenReasoning level = QwenReasoning.Standard, bool candidate = false)
+        => BuildConfiguration(model, gpu, context, freeMiB, level, candidate ? 7 : null);
+
+    private static string BuildConfiguration(string model, int gpu, int context, long freeMiB, QwenReasoning level, decimal? expertBudgetGiB)
     {
         Validate(context);
         var minimum = MinimumFreeFor(context);
@@ -150,6 +153,15 @@ public static class BasaltProfile
             ["resident-budget-gib"] = expanded ? 16 : 8, ["vram-reserve-mib"] = ReserveFor(context, freeMiB),
             ["ple-io"] = expanded ? "ram" : "direct", ["drafter"] = "dflash2", ["spec"] = 8
         };
+        if (expertBudgetGiB is decimal budget)
+        {
+            if (expanded) throw new InvalidOperationException("Basalt 0.12 admite pruebas solo en 96K y 128K.");
+            engine["resident-budget-gib"] = budget;
+            engine["conversation-cache-mib"] = 512;
+            engine["conversation-cache-min-tokens"] = 1024;
+            engine["checkpoint-pool-mib"] = 384;
+            engine["prefill"] = "auto:32768";
+        }
         if (expanded) engine["kv-resident"] = QwenPlannerProfile.ExtendedContext;
         return JsonSerializer.Serialize(new
         {
@@ -163,11 +175,11 @@ public static class BasaltProfile
         });
     }
 
-    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, long freeMiB, QwenReasoning level = QwenReasoning.Standard)
+    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, long freeMiB, QwenReasoning level = QwenReasoning.Standard, BasaltCandidate? candidate = null)
     {
-        var config = Path.Combine(paths.Root, "basalt.json");
-        AppPaths.AtomicWrite(config, Configuration(model, gpu, context, freeMiB, level));
-        return ["-B", "-m", "serve.server", "--engine-bin", Binary(paths), "--health-loading", "503",
+        var config = Path.Combine(candidate?.Data ?? paths.Root, "basalt.json");
+        AppPaths.AtomicWrite(config, BuildConfiguration(model, gpu, context, freeMiB, level, candidate?.ExpertBudgetGiB));
+        return ["-B", "-m", "serve.server", "--engine-bin", candidate?.Binary ?? Binary(paths), "--health-loading", "503",
             "--config", config, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key];
     }
 }

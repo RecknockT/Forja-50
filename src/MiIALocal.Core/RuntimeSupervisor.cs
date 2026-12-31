@@ -50,6 +50,27 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             ? BasaltProfile.ReadLoadPercentAsync(client, ModelPort, modelKey, ct)
             : Task.FromResult<double?>(null);
     private bool loadingBasalt;
+    public BasaltCandidate? Candidate { get; set; }
+    public GlimmerProfile? Glimmer { get; set; }
+    private OwnedProcess? preparedVision;
+    public async Task PrepareGlimmerVisionAsync(CancellationToken ct)
+    {
+        if (Glimmer is null || !ProcessesHealthy || activeModel != GlimmerProfile.ModelId ||
+            model is not { } current || preparedVision == current || ct.IsCancellationRequested) return;
+        try
+        {
+            // La torre ocupa unos 1,6 GiB de RAM fijada. El envío normal sigue disponible.
+            if (HardwareDetector.RamSample().Free < 4096) return;
+            preparedVision = current;
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{ModelPort}/vision/prepare");
+            request.Headers.Authorization = new("Bearer", modelKey);
+            using var response = await client.SendAsync(request, ct);
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException or ObjectDisposedException)
+        {
+            if (preparedVision == current) preparedVision = null;
+        }
+    }
     private void SetState(RuntimeState state, string text) { State = state; StateChanged?.Invoke(state, text); }
 
     public bool Browsing => State == RuntimeState.Stopped && History != null && !ModelReady;
@@ -101,23 +122,27 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             if (settings.HardwareProfileId != preset.Id) throw new InvalidOperationException("La placa cambió. Volvé a comprobar el equipo y preparar su motor antes de iniciar.");
             GpuProfiles.ValidateBackend(settings);
             var basalt = settings.EngineMode == EngineMode.Basalt;
+            var glimmer = Glimmer;
+            if (glimmer != null && (!BasaltCandidate.Supports(settings, gpu) || !glimmer.Available))
+                throw new InvalidOperationException("Revisá Glimmer local y el contexto de 96K o 128K antes de iniciar.");
+            var candidate = glimmer == null && BasaltCandidate.Supports(settings, gpu) ? Candidate : null;
             var qwen4 = basalt || settings.EngineMode == EngineMode.Qwen4;
             var inkling = settings.EngineMode == EngineMode.Inkling;
             if (!inkling && !qwen4) { _ = ContextProfile.For(settings.ContextTokens); settings.Tuning.Validate(settings.ContextTokens); }
             var poly = PolyStrataProfile.Active(settings);
             var engineExe = settings.EngineMode switch
             {
-                EngineMode.Basalt => BasaltProfile.Python(paths),
+                EngineMode.Basalt => glimmer?.Binary ?? BasaltProfile.Python(paths),
                 EngineMode.Qwen4 when poly => PolyStrataProfile.Python(paths),
                 EngineMode.Qwen4 => QwenPlannerProfile.EnginePath(paths),
                 EngineMode.Inkling => paths.InklingEngineExe,
                 _ => paths.KvMemEngineExe(settings)
             };
             var draftPath = inkling ? paths.InklingDraftPath(settings) : "";
-            var modelAsset = ReleaseProfile.ModelFor(settings);
-            var modelPath = paths.ActiveModelPath(settings);
+            var modelAsset = glimmer == null ? ReleaseProfile.ModelFor(settings) : GlimmerProfile.Model;
+            var modelPath = glimmer?.Pack ?? paths.ActiveModelPath(settings);
             var context = settings.ContextTokens;
-            var profileKey = string.Join(':', settings.EngineMode, settings.ContextTokens, gpu.Index, modelPath, engineExe,
+            var profileKey = string.Join(':', settings.EngineMode, settings.ContextTokens, gpu.Index, modelPath, engineExe, candidate?.Binary,
                 inkling ? draftPath : qwen4 ? "" : System.Text.Json.JsonSerializer.Serialize(settings.Tuning));
             var mode = permissions ?? settings.Permissions;
             var agentKey = profileKey + ":" + mode + ":" + settings.VerifyChanges;
@@ -132,7 +157,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 Directory.CreateDirectory(workingDirectory);
             }
             if (!new Provisioner(paths, new VerifiedDownloader(client)).IsPrepared(settings)) throw new InvalidOperationException("Primero prepará la IA o importá tu modelo descargado.");
-            var shortName = qwen4 ? "Qwen4" : inkling ? "Inkling" : "Qwen";
+            var shortName = glimmer != null ? "Glimmer 1.5" : candidate != null ? "Qwen4 · Basalt 0.12" : qwen4 ? "Qwen4" : inkling ? "Inkling" : "Qwen";
             loadProgress = new(1, $"Verificando {shortName}", "Comprobando los archivos locales del modelo.");
             SetState(RuntimeState.Loading, loadProgress.Title);
             if (agent is not null) { await agent.DisposeAsync(); agent = null; }
@@ -147,7 +172,9 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 if (!await ModelIntegrity.VerifyAsync(paths, modelPath, modelAsset, ct, progress: (done, total) =>
                     loadProgress = new(1, $"Verificando {shortName}", $"{done / 1073741824d:N1} de {total / 1073741824d:N1} GiB leídos del disco",
                         total > 0 ? 100d * done / total : null)))
-                    throw new InvalidDataException("El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
+                    throw new InvalidDataException(glimmer != null
+                        ? "El paquete local de Glimmer no coincide con la versión verificada."
+                        : "El modelo no coincide con esta versión. Usá Preparar IA para repararlo.");
                 if (qwen4 && !basalt && !await ModelIntegrity.VerifyAsync(paths, QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings, ct))
                     throw new InvalidDataException("Los embeddings de Qwen4 no coinciden con esta versión.");
                 if (inkling && !await ModelIntegrity.VerifyAsync(paths, draftPath, InklingProfile.Draft, ct))
@@ -164,13 +191,15 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                     ? QwenPlannerProfile.CpuExpertLayers(BeforeLoad!.FreeMiB, context)
                     : 0;
                 var modelLog = NewLog("modelo");
-                loadingBasalt = basalt;
+                loadingBasalt = basalt && glimmer == null;
                 loadProgress = new(2, $"Cargando {shortName} en la GPU", $"{gpu.Name} · Contexto de {context / 1024}K");
                 SetState(RuntimeState.Loading, loadProgress.Title);
                 model = settings.EngineMode switch
                 {
+                    EngineMode.Basalt when glimmer != null => glimmer.Launch(paths, gpu, context, ModelPort, modelKey,
+                        modelLog, BeforeLoad?.FreeMiB ?? gpu.FreeMiB),
                     EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog,
-                        BeforeLoad?.FreeMiB ?? gpu.FreeMiB, settings.ReasoningLevel),
+                        BeforeLoad?.FreeMiB ?? gpu.FreeMiB, settings.ReasoningLevel, candidate),
                     EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
                         PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
                         PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
@@ -187,7 +216,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                         }),
                     _ => StartKvMem(paths, settings, EngineArguments(modelPath, gpu.Index, ModelPort, modelKey, settings.ContextTokens, settings.Tuning), modelLog)
                 };
-                if (basalt) await BasaltProfile.WaitForModelAsync(model, client, ModelPort, modelKey, ct);
+                if (loadingBasalt) await BasaltProfile.WaitForModelAsync(model, client, ModelPort, modelKey, ct);
                 else await model.WaitForReadyAsync(client, new($"http://127.0.0.1:{ModelPort}/health"), "Bearer " + modelKey, TimeSpan.FromMinutes(4), ct);
                 if ((inkling || qwen4) && (await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB < QwenPlannerProfile.PlaybackReserveMiB)
                     throw new InvalidOperationException($"La IA se detuvo para dejar {QwenPlannerProfile.PlaybackReserveMiB} MiB de VRAM para otras apps. Liberá memoria y reintentá.");
@@ -201,9 +230,9 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             var instruction = Path.Combine(paths.Root, "instrucciones.md");
             var gitEnvironment = GitHubConnection.GitEnvironment(paths);
             AppPaths.AtomicWrite(instruction, AgentConfiguration.ComposeInstructions(gitEnvironment.Count != 0, settings.CustomInstructions, settings.VerifyChanges && ReleaseProfile.AgentV2));
-            var agentTuning = inkling || qwen4 ? new EngineTuning() : settings.Tuning;
+            var agentTuning = glimmer != null ? new EngineTuning { AgentTemperature = 0, MaxOutput = 16384 } : inkling || qwen4 ? new EngineTuning() : settings.Tuning;
             var agentModelName = basalt ? modelAsset.Name : qwen4 ? QwenPlannerProfile.ModelName : inkling ? InklingProfile.ModelName : "Qwen 27B · Forja 50";
-            var agentModelId = qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
+            var agentModelId = glimmer != null ? GlimmerProfile.ModelId : qwen4 ? QwenPlannerProfile.ModelId : inkling ? InklingProfile.ModelId : "qwen-local";
 
             var v2 = ReleaseProfile.AgentV2;
             var environment = new Dictionary<string, string>
@@ -259,15 +288,20 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
         History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
     }
 
-    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, long freeMiB, QwenReasoning level)
+    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, long freeMiB, QwenReasoning level, BasaltCandidate? candidate = null)
     {
-        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, freeMiB, level);
+        if (candidate != null)
+        {
+            if (!candidate.Available)
+                throw new InvalidOperationException("Falta Basalt 0.12 local. Desmarcá la prueba para volver a 0.10.");
+            Directory.CreateDirectory(candidate.Data);
+        }
+        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, freeMiB, level, candidate);
         var adapter = Path.Combine(AppContext.BaseDirectory, "basalt_chat.py");
         if (!File.Exists(adapter))
             throw new FileNotFoundException("Falta el adaptador de razonamiento de Qwen4.", adapter);
-        args = ["-B", adapter, .. args.Skip(3)];
-        return OwnedProcess.Start(BasaltProfile.Python(paths), args,
-            BasaltProfile.Root(paths), log, new Dictionary<string, string>
+        args = candidate?.AdapterArguments(adapter, args) ?? ["-B", adapter, .. args.Skip(3)];
+        var environment = new Dictionary<string, string>
             {
                 ["FORJA_SETTINGS"] = paths.SettingsFile,
                 ["FORJA_REASONING"] = System.Text.Json.JsonSerializer.Serialize(
@@ -276,10 +310,12 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                         var profile = BasaltProfile.Reasoning(value);
                         return new { profile.Effort, profile.Budget };
                     })),
-                ["FORJA_PREFIX_DIR"] = Path.Combine(paths.Root, "chat-prefix"),
+                ["FORJA_PREFIX_DIR"] = Path.Combine(candidate?.Data ?? paths.Root, "chat-prefix"),
                 ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
                 ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-            });
+            };
+        if (candidate != null) environment["USERPROFILE"] = candidate.Data;
+        return OwnedProcess.Start(BasaltProfile.Python(paths), args, candidate?.Root ?? BasaltProfile.Root(paths), log, environment);
     }
 
     public async Task StopAsync()

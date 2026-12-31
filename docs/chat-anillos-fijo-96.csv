@@ -1,0 +1,3 @@
+motor,contexto_k,lectura_fija,lectura_ms,operaciones,herramientas_sha256,vision_ms,consultas_ms,campos,exacto,lectura_libre_mib,vision_libre_mib,serie_libre_mib,procesamiento_imagen_ms,motor_rss_max_mib,ui_rss_max_mib
+anillos,96,1,5534,2,d223bb172241e8b38f6767d8208f68d2b7e265329e3bbad0f340e73f865f6ad3,9781,15315,15,0,1051,1027,1027,794.1,3355.6,164.5
+glimmer,96,1,4269,1,2f9c652316ecdade72a4e2a9702f84954c6056a8936d89b00deb79591b5c7d46,6102,10371,15,0,1051,1127,1051,815.5,3355.9,164.9

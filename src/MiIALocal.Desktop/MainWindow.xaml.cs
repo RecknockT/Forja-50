@@ -361,6 +361,44 @@ public partial class MainWindow : Window
             if (hardware?.Problem is { } problem) throw new InvalidOperationException(problem);
             var gpu = hardware?.SelectedGpu ?? throw new InvalidOperationException("Falta GPU compatible.");
             if (gpu.FreeMiB < 13000) throw new InvalidOperationException("Falta liberar la GPU antes de la prueba de interfaz.");
+            bool ShowsModel(string text) => runtime.Glimmer != null ? text.Contains("Glimmer")
+                : runtime.Candidate != null ? text.Contains("Qwen4") && ChatEngine.Text.Contains("Basalt 0.12")
+                : text.Contains("Qwen") || text.Contains("Inkling");
+#if FORJA_DEVELOPMENT
+            if (App.Argument("--smoke-engine") is { } engine)
+            {
+                if (App.Argument("--data-root") == null || LocalEnginePanel.Visibility != Visibility.Visible ||
+                    !LocalEngine.IsEnabled || App.Argument("--smoke-preload") != null)
+                    throw new InvalidOperationException("La prueba requiere datos aislados y el selector local disponible.");
+                LocalEngine.SelectedIndex = engine switch
+                {
+                    "glimmer" when GlimmerChoice.IsEnabled => 2,
+                    "basalt12" when CandidateChoice.IsEnabled => 1,
+                    "basalt10" => 0,
+                    _ => throw new InvalidOperationException("Motor de prueba no disponible.")
+                };
+                if ((runtime.Glimmer != null) != (engine == "glimmer") || (runtime.Candidate != null) != (engine == "basalt12"))
+                    throw new InvalidOperationException("No se activó el motor solicitado.");
+                if (!string.IsNullOrWhiteSpace(settings.LastProject) || settings.Permissions != PermissionMode.ReadOnly)
+                    throw new InvalidOperationException("La prueba requiere un perfil de solo lectura sin proyecto previo.");
+                var budget = App.Arguments.Contains("--smoke-experts-625") ? 6.25m :
+                    App.Arguments.Contains("--smoke-experts-6") ? 6m : 7m;
+                if (budget != 7 && (engine != "basalt12" || !App.Arguments.Contains("--smoke-read")))
+                    throw new InvalidOperationException("El presupuesto reducido requiere una lectura con Basalt 0.12.");
+                if (runtime.Candidate != null) runtime.Candidate = new BasaltCandidate(GlimmerArtifacts, paths, budget);
+                if (App.Arguments.Contains("--smoke-draft-vision"))
+                {
+                    if (engine != "glimmer" || !App.Arguments.Contains("--smoke-images") || !App.Arguments.Contains("--smoke-read"))
+                        throw new InvalidOperationException("El ensayo de anillos requiere Glimmer con lectura e imágenes.");
+                    runtime.Glimmer = new GlimmerProfile(GlimmerArtifacts, testDraftVision: true,
+                        testDirectTools: App.Arguments.Contains("--smoke-direct-tools"),
+                        testPrepare: App.Arguments.Contains("--smoke-prepare-vision"));
+                }
+                if (engine == "glimmer" && App.Arguments.Contains("--smoke-cold-pack") && App.Arguments.Contains("--smoke-read"))
+                    runtime.Glimmer = new GlimmerProfile(GlimmerArtifacts, testPackDirectory: paths.ModelDirectoryPath(settings));
+                settings.LastProject = Directory.CreateDirectory(Path.Combine(paths.Root, "workspace")).FullName;
+            }
+#endif
             var url = await runtime.StartAsync(settings, gpu, settings.LastProject, CancellationToken.None);
             if (App.Argument("--smoke-preload") is { } count)
             {
@@ -375,14 +413,21 @@ public partial class MainWindow : Window
                 await Task.Delay(1000);
                 try { body = System.Text.Json.JsonSerializer.Deserialize<string>(await Chat.CoreWebView2.ExecuteScriptAsync("document.body ? document.body.innerText : ''").WaitAsync(TimeSpan.FromSeconds(5))) ?? ""; }
                 catch (TimeoutException) { continue; }
-                if ((body.Contains("Qwen") || body.Contains("Inkling")) && (body.Contains("Nueva sesión") || body.Contains("New session") || body.Contains("Pregunta lo que quieras") || body.Contains("¿En qué trabajamos?"))) break;
+                if (ShowsModel(body) && (body.Contains("Nueva sesión") || body.Contains("New session") || body.Contains("Pregunta lo que quieras") || body.Contains("¿En qué trabajamos?"))) break;
             }
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-visible.txt"), body);
             await File.WriteAllTextAsync(Path.Combine(folder, "chat-location.txt"), Chat.Source?.AbsoluteUri ?? "sin dirección");
             if (!Chat.IsVisible || ChatLanding.IsVisible || CurrentSession() is null)
                 throw new InvalidDataException("El chat está oculto o no tiene sesión activa.");
             await using (var capture = File.Create(Path.Combine(folder, "chat.png"))) await Chat.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, capture).WaitAsync(TimeSpan.FromSeconds(10));
-            if (!(body.Contains("Qwen") || body.Contains("Inkling")) || body.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("El chat no mostró el modelo local autenticado.");
+            if (!ShowsModel(body) || body.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("El chat no mostró el modelo local autenticado.");
+#if FORJA_DEVELOPMENT
+            if (App.Arguments.Contains("--smoke-read"))
+            {
+                await SmokeReadToolAsync(folder);
+                if (App.Arguments.Contains("--smoke-images")) await SmokeVisionAsync(folder);
+            }
+#endif
             AppPaths.AtomicWrite(Path.Combine(folder, "resultado.json"), System.Text.Json.JsonSerializer.Serialize(new { status = "PASS", gpu = gpu.Name, context = settings.ContextTokens, bodyCharacters = body.Length, date = DateTimeOffset.Now }, AppPaths.JsonOptions));
         }
         catch (Exception ex)
@@ -449,8 +494,40 @@ public partial class MainWindow : Window
             {
                 settings.EngineMode = EngineMode.NInfer5080; settings.UseRecommendedEngine = true; settings.UseRecommendedProfile = true; settings.ContextTokens = 65536;
                 settings.AutomaticContext = true;
-                hardware = new([new(0, name, memory, memory, "fixture")], 32) { AvailableRamMiB = name.EndsWith("3090") ? 15000 : 19456 };
+                hardware = new([new(0, name, memory, memory, "fixture", "GPU-fixture")], 32) { AvailableRamMiB = name.EndsWith("3090") ? 15000 : 19456 };
                 ApplyHardwareProfile(); RefreshControls();
+#if FORJA_DEVELOPMENT
+                if (GlimmerContext.SelectedIndex != 1 || !GlimmerContext.Items.Cast<System.Windows.Controls.ComboBoxItem>()
+                    .Select(item => item.Tag as string).SequenceEqual(new[] { "96K", "128K", "192K", "256K", "auto" }))
+                    throw new InvalidDataException("Opciones de contexto de Glimmer incorrectas.");
+                if (name.EndsWith("3090") && GlimmerPanel.Visibility != Visibility.Collapsed)
+                    throw new InvalidDataException("Glimmer no corresponde a la RTX 3090.");
+                if (!name.EndsWith("3090") && File.Exists(GlimmerExe) && File.Exists(GlimmerPack)
+                    && GlimmerPanel.Visibility != Visibility.Visible)
+                    throw new InvalidDataException("Falta el selector local de Glimmer.");
+                if (name.EndsWith("3090") && LocalEnginePanel.Visibility != Visibility.Collapsed)
+                    throw new InvalidDataException("Los motores de desarrollo no corresponden a la RTX 3090.");
+                if (LocalEnginePanel.Visibility == Visibility.Visible)
+                {
+                    if (OptimizedBasalt.Available)
+                    {
+                        LocalEngine.SelectedIndex = 1;
+                        if (runtime.Candidate == null || runtime.Glimmer != null) throw new InvalidDataException("Falta el candidato de Basalt.");
+                    }
+                    if (GlimmerAvailable())
+                    {
+                        LocalEngine.SelectedIndex = 2;
+                        if (runtime.Glimmer == null || runtime.Candidate != null || ReasoningPanel.Visibility != Visibility.Collapsed)
+                            throw new InvalidDataException("Falta Glimmer en alto.");
+                    }
+                    LocalEngine.SelectedIndex = 0;
+                    if (runtime.Candidate != null || runtime.Glimmer != null) throw new InvalidDataException("No se recuperó el motor instalado.");
+                }
+                var beforeGlimmer = settings.ContextTokens;
+                GlimmerContext.SelectedIndex = 3;
+                GlimmerContext.SelectedIndex = 1;
+                if (settings.ContextTokens != beforeGlimmer) throw new InvalidDataException("Glimmer alteró el perfil principal.");
+#endif
                 if (hardware.Problem is not null || !ConfigurationSummary.Text.Contains(hardware.SelectedGpu!.Profile)) throw new InvalidDataException("Falta el perfil detectado.");
                 if (ContextChoice.SelectedIndex != ContextOptions.Length) throw new InvalidDataException("Falta Automático.");
                 ContextChoice.SelectedIndex = 1;
@@ -692,6 +769,7 @@ public partial class MainWindow : Window
         CancelButton.Content = preparing || visualPane.IsPreparing ? "Pausar" : "Cancelar";
         var visual = settings.Mode == AppMode.Visual;
         var bothStopped = runtime.State is RuntimeState.Stopped or RuntimeState.Error && !visualPane.IsActive;
+        RefreshGlimmer(available && compatible && bothStopped && !visual);
         WorkspaceChoice.IsEnabled = available;
         visualPane.SetAvailable(available, compatible);
         if (visual)

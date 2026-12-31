@@ -1,0 +1,264 @@
+--- a/src/vision/mmproj.cpp
++++ b/src/vision/mmproj.cpp
+@@ -107,7 +107,7 @@
+ 
+ Mmproj::~Mmproj() { release(); }
+ 
+-bool Mmproj::open(const core::FileRange& range, std::string& err, const char* projector) {
++bool Mmproj::open(const core::FileRange& range, std::string& err, const char* projector, bool map_only) {
+     release();
+     hp_ = {};
+     projector_.clear();
+@@ -128,7 +128,7 @@
+     size_ = (size_t) file_bytes;
+     // read whole with block-aligned unbuffered reads, so the file cache neither copies nor keeps it; a file system that
+     // refuses them, and a platform with no unbuffered descriptor, is mapped instead
+-    {
++    if (!map_only) {
+         constexpr size_t kAlign = 4096, kChunk = 16u << 20;
+         const int dfd = range.file ? platform::open_unbuffered(range.file->fd()) : platform::open_unbuffered(path);
+         void* mem = nullptr;
+--- a/include/basalt/vision/mmproj.hpp
++++ b/include/basalt/vision/mmproj.hpp
+@@ -41,7 +41,9 @@
+     /// Reads the projector GGUF at `range` in place (a whole file, or the `vision/mmproj` section of a .basalt; mapped
+     /// when the file system refuses unbuffered reads), parses the header and checks it is the `projector` type.  False
+     /// with `err` otherwise.
+-    bool open(const core::FileRange& range, std::string& err, const char* projector = "qwen3vl_merger");
++    /// map_only skips the private copy when the engine is already resident.
++    bool open(const core::FileRange& range, std::string& err, const char* projector = "qwen3vl_merger",
++              bool map_only = false);
+ 
+     /// Drops the file's bytes: tensor pointers are invalid afterwards, hp() stays.  For callers that copied the weights.
+     void release();
+--- a/include/basalt/model/adapter.hpp
++++ b/include/basalt/model/adapter.hpp
+@@ -380,6 +380,8 @@
+     virtual Result prepare();
+     /// Called once on the first session when a request finishes with no slot still decoding.
+     virtual void between_requests() {}
++    /// Called by the command loop without active requests. True asks for another idle check.
++    virtual bool idle_media() { return false; }
+     /// Once on clean serving shutdown, after any split work has drained.
+     virtual void end_serving() {}
+     /// The prompt is read: workspaces a part kept with `more` go back.
+--- a/include/basalt/vision/encoder_cuda.hpp
++++ b/include/basalt/vision/encoder_cuda.hpp
+@@ -17,6 +17,7 @@
+ public:
+     CudaEncoder();
+     ~CudaEncoder();
++    void swap(CudaEncoder& other) noexcept { impl_.swap(other.impl_); }
+     CudaEncoder(const CudaEncoder&) = delete;
+     CudaEncoder& operator=(const CudaEncoder&) = delete;
+ 
+--- a/src/program/serve/commands.cpp
++++ b/src/program/serve/commands.cpp
+@@ -217,12 +217,14 @@
+         // lose goes to disk, then the idle conversations whose time is up leave VRAM, one at a time while no line
+         // waits
+         bool got = try_next_line(line), parking = true;
++        if (!asleep && got) slot_session(0).idle_media();
+         int park_wait_ms = 0;   // >0: the wait is open only until a conversation ripens for parking, and for that long
+         if (!got && !asleep && expire_idle_conversations()) stats_tick(true);   // after the read: a turn already waiting keeps its KV
+         if (!got && !asleep) prefault_during_idle();
+         std::string pe;
+         while (!asleep && !got && (disk.enabled() || parking || park_wait_ms > 0)) {
+-            const int r = next_idle_line(park_wait_ms > 0 ? park_wait_ms : 1000);
++            const int wait_ms = park_wait_ms > 0 ? park_wait_ms : 1000;
++            const int r = next_idle_line(slot_session(0).idle_media() ? std::min(wait_ms, 1000) : wait_ms);
+             if (r < 0) { basalt::log::info("basalt serve", "input pipe closed"); return Flow::quit; }
+             got = r == 1;
+             while (!got && !(got = try_next_line(line)) && disk.enabled()) {
+@@ -248,12 +250,14 @@
+             }
+         }
+         // with --conversation-idle-seconds the wait wakes now and then, so an abandoned conversation expires on a quiet engine
+-        while (!asleep && !got && o.conversation_idle_seconds > 0) {
+-            const int r = next_idle_line(kExpireCheckMs);
++        while (!asleep && !got) {
++            const bool media = slot_session(0).idle_media();
++            if (!media && o.conversation_idle_seconds <= 0) break;
++            const int r = next_idle_line(media ? 1000 : kExpireCheckMs);
+             if (r < 0) { basalt::log::info("basalt serve", "input pipe closed"); return Flow::quit; }
+             if ((got = r == 1 || try_next_line(line))) break;
+             const BusyScope busy_scope("expire idle");
+-            if (expire_idle_conversations()) stats_tick(true);
++            if (o.conversation_idle_seconds > 0 && expire_idle_conversations()) stats_tick(true);
+         }
+         if (!got && next_idle_line(-1) < 0) { basalt::log::info("basalt serve", "input pipe closed"); return Flow::quit; }
+     }
+--- a/src/models/qwen4exp/load/dispatch.cpp
++++ b/src/models/qwen4exp/load/dispatch.cpp
+@@ -188,6 +188,8 @@
+             .main_stream = main_stream,
+             .main_cs = main_cs,
+             .ple_table = ple_table,
++            .deferred_vision = o.vision_in_engine && !multi_gpu && !(context.tp && context.tp->active)
++                                   ? &context.srcs->vision : nullptr,
+             .vis_enc = vis_enc,
+             .aux_vis_enc = context.aux_vis_enc,
+             .stages = stages,
+--- a/src/models/qwen4exp/load/vision.cpp
++++ b/src/models/qwen4exp/load/vision.cpp
+@@ -208,13 +208,19 @@
+         }
+     }
+ 
+-    // Warm the encoder in a temporary arena before sizing the expert cache. A request borrows cache slots
+-    // or, in tensor mode, allocates its own arena on the second card.
++    // Single-card serving defers staging and borrows cache slots on first use.
++    // Keep the original multi-card warmup and paired encoder setup.
+     basalt::vision::CudaEncoder vis_enc;
+     std::unique_ptr<basalt::vision::CudaEncoder> aux_vis_enc;
+     const int vis_max_tokens = vision_geometry().max_tokens;
+     const bool tp_on = context.tp != nullptr && context.tp->active;
+-    if (o.vision_in_engine && o.serve) {
++    if (o.vision_in_engine && o.serve && !multi_gpu && !tp_on) {
++        if (context.srcs->vision.empty()) {
++            basalt::log::error("basalt generate", "missing vision projector");
++            return 1;
++        }
++        basalt::log::info("basalt serve", "vision deferred until first image");
++    } else if (o.vision_in_engine && o.serve) {
+         const auto t0 = Clock::now();
+         const basalt::core::OnDevice on_vis(tp_on ? context.tp->dev : 0);
+         std::string verr;
+--- a/src/models/qwen4exp/serve/engine.hpp
++++ b/src/models/qwen4exp/serve/engine.hpp
+@@ -381,6 +381,8 @@
+     void vis_table_shift(int32_t off);
+     int32_t vis_sel_off_ = 0;          ///< the rows vis_select has moved the table by (0: the identity rows)
+     std::vector<VisImg> vis_head_imgs(int b, int64_t pos) const;
++    bool ensure_vision(std::string& error);
++    Clock::time_point last_image{};
+     void size_vision();   ///< snapshot the room for image encodes after startup allocations
+     bool vis_attach(int64_t tokens, std::string& e);
+     void vis_detach();
+--- a/src/models/qwen4exp/serve/runtime_figures.hpp
++++ b/src/models/qwen4exp/serve/runtime_figures.hpp
+@@ -19,6 +19,7 @@
+ 
+ namespace basalt::core {
+ class ModelFile;
++struct FileRange;
+ class MtpDrafter;
+ }  // namespace basalt::core
+ namespace basalt::kernels { class PleTable; }
+@@ -81,6 +82,7 @@
+     cudaStream_t& main_stream;
+     void* const& main_cs;
+     basalt::kernels::PleTable& ple_table;
++    const basalt::core::FileRange* deferred_vision;
+     basalt::vision::CudaEncoder& vis_enc;
+     basalt::vision::CudaEncoder* aux_vis_enc;
+     std::vector<std::unique_ptr<engine_local::GpuStage>>& stages;
+--- a/src/models/qwen4exp/serve/session.hpp
++++ b/src/models/qwen4exp/serve/session.hpp
+@@ -51,6 +51,7 @@
+     int prefill_mixed_chunk_rows() const override { return (int) std::max<int64_t>(e_.o.prefill_chunk, 0); }
+     basalt::model::Result prepare() override;
+     void between_requests() override;
++    bool idle_media() override;
+     int batch_rows() const override;
+     int batch_capacity() const override;
+     int round_rows(int slots) const override;
+--- a/src/models/qwen4exp/serve/vision.cpp
++++ b/src/models/qwen4exp/serve/vision.cpp
+@@ -15,6 +15,10 @@
+ #include "basalt/models/qwen4exp/vision_geometry.hpp"
+ #include "basalt/platform/clock.hpp"
+ #include "image_refusal.hpp"
++#include "basalt/core/model_file.hpp"
++#include "basalt/vision/mmproj.hpp"
++#include "basalt/vision/encoder_cuda.hpp"
++#include "basalt/platform/memory.hpp"
+ #include "session.hpp"
+ 
+ #include <cmath>
+@@ -271,7 +275,69 @@
+ // ---- the encoder
+ 
+ // Take the limit once so an image keeps its rows across turns, even as the cache lends slots to KV.
++namespace {
++enum class MediaAction { busy, keep, expire, pressure };
++
++constexpr MediaAction media_action(bool attached, std::chrono::steady_clock::duration age, bool has_room) {
++    if (attached) return MediaAction::busy;
++    if (age >= std::chrono::seconds(300)) return MediaAction::expire;
++    return has_room ? MediaAction::keep : MediaAction::pressure;
++}
++
++static_assert(media_action(true, std::chrono::seconds(301), false) == MediaAction::busy);
++static_assert(media_action(false, std::chrono::seconds(299), true) == MediaAction::keep);
++static_assert(media_action(false, std::chrono::seconds(300), true) == MediaAction::expire);
++static_assert(media_action(false, std::chrono::seconds(1), false) == MediaAction::pressure);
++
++bool vision_room(uint64_t extra) {
++    basalt::platform::HostMemory m{};
++    if (!basalt::platform::host_available_memory(m)) return false;
++    const auto room = basalt::platform::ram_guard_reading(m, basalt::platform::ram_reserve(), extra);
++    return room.available >= room.floor;
++}
++}  // namespace
++
++bool Engine::ensure_vision(std::string& error) {
++    if (!deferred_vision || vis_enc.weights_bytes()) return true;
++    const auto start = Clock::now();
++    const basalt::core::OnDevice device(0);
++    if (!device.ok()) { error = "cannot select image device"; return false; }
++    if (!vision_room(deferred_vision->size())) {
++        error = "insufficient RAM or commit for the image encoder";
++        basalt::log::warn("basalt serve", "deferred vision admission refused");
++        return false;
++    }
++    basalt::vision::Mmproj projector;
++    basalt::vision::CudaEncoder candidate;
++    if (!projector.open(*deferred_vision, error, "qwen3vl_merger", true) || !candidate.stage(projector, true, error)) return false;
++    projector.release();
++    if (!candidate.create(error)) return false;
++    if (!vision_room(0)) { error = "image encoder would exceed the RAM reserve"; return false; }
++    vis_enc.swap(candidate);
++    last_image = Clock::now();
++    size_vision();
++    basalt::log::info("basalt serve", "deferred vision ready: %.0f MiB in %.1f ms",
++        vis_enc.weights_bytes() / 1048576.0, std::chrono::duration<double, std::milli>(last_image - start).count());
++    return true;
++}
++
++bool Session::idle_media() {
++    if (!e_.deferred_vision || !e_.vis_enc.weights_bytes()) return false;
++    const auto age = Clock::now() - e_.last_image;
++    const bool busy = e_.vis_attached_tokens || !e_.vis_kv_holds.empty();
++    const auto action = media_action(busy, age, busy || vision_room(0));
++    if (action == MediaAction::busy || action == MediaAction::keep) return true;
++    {
++        basalt::vision::CudaEncoder old;
++        e_.vis_enc.swap(old);
++    }
++    basalt::log::info("basalt serve", "deferred vision released: %s after %.1f s",
++        action == MediaAction::expire ? "idle" : "RAM pressure", std::chrono::duration<double>(age).count());
++    return false;
++}
++
+ void Engine::size_vision() {
++    if (deferred_vision && !vis_enc.weights_bytes()) return;
+     if (!o.vision_in_engine) return;
+     const auto geo = vision_geometry();
+     const auto bytes = [&](int tokens) { return vis_enc.arena_bytes(tokens); };
+@@ -582,6 +648,7 @@
+ }
+ 
+ bool Engine::vis_encode(const std::vector<float>& patches, basalt::vision::Size sz, std::vector<float>& rows, std::string& e) {
++    if (!ensure_vision(e)) return false;
+     if (!vis_attach(std::max<int64_t>((int64_t) (sz.w / 16) * (sz.h / 16) / 4, 1), e)) return false;
+     const basalt::core::OnDevice on_vis(tp.active ? tp.dev : 0);
+     if (!vis_enc.encode(patches, sz, rows)) {
+@@ -819,6 +886,7 @@
+     e_.aux_vis_detach();
+     e_.vis_detach();
+     e_.vis_kv_holds.clear();
++    if (e_.deferred_vision && e_.vis_enc.weights_bytes()) e_.last_image = Clock::now();
+ }
+ 
+ Result Session::prefill_embeddings(const float* rows, int n_rows, int64_t pos, basalt::model::ImageGrid grid,

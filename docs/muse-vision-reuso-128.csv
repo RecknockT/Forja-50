@@ -1,0 +1,11 @@
+serie,contexto,perfil,orden,clase_explicita,spec_explicito,tarea,segundos,turnos,llamadas,errores,salida,fin,json_ok,posible_recorte,aciertos,posibles,vram_libre_min_mib,rss_max_mib,imagenes_reutilizadas,procesamiento_visual_ms,cuda_libre_mib,motor
+clase-v512ws8-128,131072,glimmer,1,1,0,memoria,3.906,2,2,0,608,stop,1,0,1,1,1224,1244.6,,,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-128,131072,glimmer,2,1,0,perfiles,4.422,2,2,0,702,stop,1,0,1,1,1224,1244.7,,,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-128,131072,glimmer,3,1,0,memoria,3.906,2,2,0,608,stop,1,0,1,1,1224,1244.7,,,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-128,131072,glimmer,4,1,0,vision,8.547,1,0,0,1832,stop,1,0,3,3,1206,3363.6,0,724.8,1026.9,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-v512ws8-128,131072,glimmer,5,1,0,vision,7.813,1,0,0,1832,stop,1,0,3,3,1206,3363.6,3,2.1,,8d2fbf381351a471227a74a123e9fac919bf141adc42d5b5a444296e60075c7c
+clase-vreuse-128,131072,glimmer,1,1,0,memoria,3.891,2,2,0,608,stop,1,0,1,1,1279,1244.6,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-128,131072,glimmer,2,1,0,perfiles,4.422,2,2,0,702,stop,1,0,1,1,1279,1244.7,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-128,131072,glimmer,3,1,0,memoria,3.906,2,2,0,608,stop,1,0,1,1,1279,1244.7,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-128,131072,glimmer,4,1,0,vision,8.703,1,0,0,1832,stop,1,0,3,3,1135,3364.7,0,879.2,1045.4,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+clase-vreuse-128,131072,glimmer,5,1,0,vision,7.828,1,0,0,1832,stop,1,0,3,3,1261,3364.7,3,3.7,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a

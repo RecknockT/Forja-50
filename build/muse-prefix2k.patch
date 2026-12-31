@@ -1,0 +1,13 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -649,7 +649,9 @@
+         if (!transfer_prefix(saved, true, err)) return false;
+         off = draft_from = draft_end = saved;
+     }
+-    const bool save = checkpoint >= 8192 && (!off || checkpoint >= off + 8192);
++    // Short tool reads may recur after a small request. Keep a long snapshot if present.
++    const bool small = checkpoint >= 2048 && checkpoint < 8192 && saved < 8192;
++    const bool save = (small && !off) || (checkpoint >= 8192 && (!off || checkpoint >= off + 8192));
+     while (off < n) {
+         const int rows = (int) std::min<int64_t>(m.prompt_chunk, n - off);
+         // A prompt chunk that ends a drafter ring's cells or more before the end cannot be reached by any future

@@ -1,0 +1,14 @@
+{
+  "perfil": {
+    "qwen": {
+      "end": 113028,
+      "sha": "9804c34503e7161d5195d3b2d1e3f48be7eec796a7de039c2d6b92424402a214"
+    }
+  },
+  "edicion": {
+    "qwen": {
+      "end": 72285,
+      "sha": "2890b8666760d2f71ba360742a888ed017a8be2d1c66d2649a3c55fcd587fe3b"
+    }
+  }
+}

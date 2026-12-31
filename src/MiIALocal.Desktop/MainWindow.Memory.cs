@@ -84,7 +84,7 @@ public partial class MainWindow
             StatusPanel.Visibility = Visibility.Visible;
             DetailLabel.Text = "Prueba local · Usá Cancelar para detenerla.";
             var progress = new Progress<string>(message => StatusLabel.Text = message);
-            await Task.Run(() => probe.RunAsync(paths, settings, png, number, progress, ct), ct);
+            await Task.Run(() => probe.RunAsync(paths, settings, png, number, progress, ct, runtime.Candidate), ct);
             if (ct.IsCancellationRequested || closing) return;
             var file = Path.Combine(paths.Logs, $"memoria-{context / 1024}K-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             var report = ReleaseProfile.ModelFor(settings).Name + "\n" + probe.Report(context) + $"\n{hardware?.SelectedGpu?.Profile} · {hardware?.InstalledRamGiB:N0} GB instalados · Forja {ReleaseProfile.Version}";

@@ -1,0 +1,5 @@
+motor,contexto_k,lectura_ms,operaciones,vision_ms,consultas_ms,campos,exacto,lectura_libre_mib,vision_libre_mib,serie_libre_mib,procesamiento_imagen_ms,motor_rss_max_mib,ui_rss_max_mib
+glimmer,96,5498,2,5724,11222,15,0,1083,1017,1017,785.2,3356.1,165.4
+anillos,96,4291,1,5279,9570,15,0,1053,1030,1030,843.1,3355.7,165.7
+anillos,96,4267,1,4456,8723,16,1,1053,1127,1053,831.4,3355.8,163.6
+glimmer,96,4277,1,6089,10366,15,0,1053,984,984,799.6,3356.1,164.3

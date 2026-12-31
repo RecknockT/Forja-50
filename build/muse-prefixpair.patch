@@ -1,0 +1,77 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -34,6 +34,9 @@
+ }
+ 
+ void Engine::cleanup() {
++    alternate_ids.clear();
++    alternate_kv.reset();
++    prefix_bytes = alternate_bytes = 0;
+     prefix_ids.clear();
+     prefix_kv.reset();
+     if (stream) { cudaStreamSynchronize(stream); cudaStreamDestroy(stream); stream = nullptr; }
+@@ -596,10 +599,17 @@
+     if (!restore) {
+         prefix_ids.clear();
+         prefix_kv.reset();
++        prefix_bytes = 0;
+         if (bytes > (512ull << 20)) return true;
++        if (pos >= 8192 || bytes + alternate_bytes > (512ull << 20)) {
++            alternate_kv.reset();
++            alternate_ids.clear();
++            alternate_bytes = 0;
++        }
+         try {
+             prefix_ids.reserve(pos);
+             prefix_kv.reset(new uint8_t[bytes]);
++            prefix_bytes = bytes;
+         } catch (const std::bad_alloc&) { return true; }
+     }
+     // Order the default-stream allocation memset and the nonblocking compute stream.
+@@ -644,12 +654,16 @@
+     const int64_t tail = std::max<int64_t>(1024, m.draft_ring_cap);
+     // A shorter follow-up must still cover the entire drafter ring.
+     const int64_t checkpoint = cache ? (n - tail - 1024) / m.prompt_chunk * m.prompt_chunk : 0;
++    if (cache && !alternate_ids.empty() && (int64_t) alternate_ids.size() + tail <= n &&
++        std::equal(alternate_ids.begin(), alternate_ids.end(), tokens)) swap_prefixes();
+     const int64_t saved = (int64_t) prefix_ids.size();
+     if (cache && saved && saved + tail <= n && std::equal(prefix_ids.begin(), prefix_ids.end(), tokens)) {
+         if (!transfer_prefix(saved, true, err)) return false;
+         off = draft_from = draft_end = saved;
+     }
+-    const bool save = checkpoint >= 8192 && (!off || checkpoint >= off + 8192);
++    // Short tool reads may recur after a small request. Keep a long snapshot if present.
++    const bool small = checkpoint >= 2048 && checkpoint < 8192 && saved < 8192;
++    const bool save = (small && !off) || (checkpoint >= 8192 && (!off || checkpoint >= off + 8192));
+     while (off < n) {
+         const int rows = (int) std::min<int64_t>(m.prompt_chunk, n - off);
+         // A prompt chunk that ends a drafter ring's cells or more before the end cannot be reached by any future
+@@ -666,6 +680,7 @@
+         last_rows = rows;
+         off += rows;
+         if (save && off == checkpoint) {
++            if (small && saved) swap_prefixes();
+             if (!transfer_prefix(off, false, err)) return false;
+             if (prefix_kv) prefix_ids.assign(tokens, tokens + off);
+         }
+--- a/src/session.hpp
++++ b/src/session.hpp
+@@ -47,9 +47,17 @@
+ 
+     int64_t draft_from = 0, draft_end = 0;
+     std::unique_ptr<VisionCpu> vision;
+-    // One text checkpoint per serialized engine. Never retain device allocations.
++    // One long or two short text checkpoints per serialized engine. Never retain device allocations.
+     std::vector<int32_t> prefix_ids;
+     std::unique_ptr<uint8_t[]> prefix_kv;
++    std::vector<int32_t> alternate_ids;
++    std::unique_ptr<uint8_t[]> alternate_kv;
++    size_t prefix_bytes = 0, alternate_bytes = 0;
++    void swap_prefixes() {
++        prefix_ids.swap(alternate_ids);
++        prefix_kv.swap(alternate_kv);
++        std::swap(prefix_bytes, alternate_bytes);
++    }
+     bool transfer_prefix(int64_t pos, bool restore, std::string& err);
+ 
+     ~Engine() { cleanup(); }

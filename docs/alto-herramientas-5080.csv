@@ -1,0 +1,17 @@
+modelo,contexto_k,caso,segundos,turnos,operaciones,errores,secuencia,fin,exito,pruebas,aprobadas,confirmacion,muestras,vram_libre_min_mib,rss_max_mib
+qwen,96,memoria,1.968,2,2,0,leer leer,stop,0,,,,5,1148.0,15006.1
+qwen,96,perfiles,1.375,2,2,0,leer leer,stop,0,,,,3,1180.0,14225.7
+qwen,96,historial,2.5,3,2,0,leer editar,stop,1,6,6,1,7,1164.0,15280.1
+qwen,96,velocidad,3.859,3,2,0,leer editar,stop,1,19,19,1,9,1164.0,15975.9
+qwen,128,memoria,1.61,2,2,0,leer leer,stop,1,,,,4,1180.0,15145.0
+qwen,128,perfiles,1.406,2,2,0,leer leer,stop,0,,,,4,1180.0,15178.7
+qwen,128,historial,2.547,3,2,0,leer editar,stop,1,6,6,1,6,1164.0,15358.5
+qwen,128,velocidad,4.687,3,2,0,leer editar,stop,1,19,19,1,12,1164.0,16167.0
+glimmer,96,memoria,10.64,2,2,0,leer leer,stop,1,,,,27,1242.0,1623.8
+glimmer,96,perfiles,4.5,2,2,0,leer leer,stop,1,,,,11,1242.0,1623.8
+glimmer,96,historial,8.422,3,2,0,leer editar,stop,1,6,6,1,21,1216.0,1623.8
+glimmer,96,velocidad,12.344,3,2,0,leer editar,stop,1,19,19,1,32,1216.0,1377.0
+glimmer,128,memoria,10.703,2,2,0,leer leer,stop,1,,,,27,1276.0,1622.8
+glimmer,128,perfiles,4.547,2,2,0,leer leer,stop,1,,,,11,1276.0,1622.8
+glimmer,128,historial,8.454,3,2,0,leer editar,stop,1,6,6,1,21,1250.0,1622.9
+glimmer,128,velocidad,12.39,3,2,0,leer editar,stop,1,19,19,1,31,1246.0,1376.1

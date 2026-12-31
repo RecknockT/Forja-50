@@ -1,0 +1,28 @@
+--- a/src/chat.cpp
++++ b/src/chat.cpp
+@@ -202,13 +202,20 @@
+     out += fns;
+     out += "\n\n";
+     out += "Here are examples of how to call functions in the tool set. To make parallel tool calls, emit each call as its own message (one tool call per message) in consecutive messages, as shown below:\n";
+-    out += "(If the tool namespace is not specified, invoke the function directly as `example_function_name_1` rather than `example_tool_name_1.example_function_name_1`)\n\n";
+-    out += "to=example_tool_name_1.example_function_name_1\n\n";
+-    out += "<atem:function_calls>\n<atem:invoke name=\"example_tool_name_1.example_function_name_1\">\n";
++    const bool direct = loose && std::none_of(tools.begin(), tools.end(),
++        [](const ChatToolDef& tool) { return tool.is_namespace; });
++    if (direct)
++        out += "Use the exact function name shown in its schema, without a namespace prefix.\n\n";
++    else
++        out += "(If the tool namespace is not specified, invoke the function directly as `example_function_name_1` rather than `example_tool_name_1.example_function_name_1`)\n\n";
++    const auto example = [&](const std::string& name) {
++        out += "to=" + name + "\n\n";
++        out += "<atem:function_calls>\n<atem:invoke name=\"" + name + "\">\n";
++    };
++    example(direct ? "example_function_name_1" : "example_tool_name_1.example_function_name_1");
+     out += "<atem:parameter name=\"example_parameter_1\">value_1</atem:parameter>\n";
+     out += "</atem:invoke>\n</atem:function_calls>\n\n";
+-    out += "to=example_tool_name_2.example_function_name_2\n\n";
+-    out += "<atem:function_calls>\n<atem:invoke name=\"example_tool_name_2.example_function_name_2\">\n";
++    example(direct ? "example_function_name_2" : "example_tool_name_2.example_function_name_2");
+     out += "<atem:parameter name=\"example_parameter_2\">This is the value for the second parameter\nthat can span\n\"multiple\" lines\n</atem:parameter>\n";
+     out += "<atem:parameter name=\"example_parameter_3\">value_3</atem:parameter>\n";
+     out += "</atem:invoke>\n</atem:function_calls>\n\n";

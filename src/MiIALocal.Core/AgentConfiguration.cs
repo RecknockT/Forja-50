@@ -50,7 +50,8 @@ public static class AgentConfiguration
     public static string Build(int modelPort, string apiKey, string instructionFile, int contextTokens = ReleaseProfile.Context, EngineTuning? tuning = null, string modelName = "Qwen 27B · Forja 50", string modelId = "qwen-local", PermissionMode permissions = PermissionMode.Automatic, bool vision = false)
     {
         tuning ??= new();
-        string[] input = vision ? ["text", "image", "pdf"] : ["text"];
+        string[] input = !vision ? ["text"] : modelId == GlimmerProfile.ModelId
+            ? ["text", "image"] : ["text", "image", "pdf"];
         var model = new { name = modelName, tool_call = true, limit = new { context = contextTokens, output = tuning.MaxOutput },
             attachment = vision, modalities = new { input, output = new[] { "text" } } };
         return JsonSerializer.Serialize(new Dictionary<string, object>

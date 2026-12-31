@@ -92,7 +92,7 @@ public sealed class ContextProbe
     }
 
     public async Task RunAsync(AppPaths paths, AppSettings settings, string png, string number,
-        IProgress<string> progress, CancellationToken ct)
+        IProgress<string> progress, CancellationToken ct, BasaltCandidate? candidate = null)
     {
         if (settings.EngineMode != EngineMode.Basalt || !settings.LicenseAccepted)
             throw new InvalidOperationException("Prepará Basalt y aceptá las licencias primero.");
@@ -121,7 +121,7 @@ public sealed class ContextProbe
             progress.Report("Midiendo el arranque de Basalt…");
             await using var model = RuntimeSupervisor.LaunchBasalt(paths, path, gpu.Index, context, port, key,
                 Path.Combine(paths.Logs, $"prueba-{DateTime.Now:yyyyMMdd-HHmmss}"),
-                (await HardwareDetector.ReadMemoryAsync(gpu.Index, token)).FreeMiB, settings.ReasoningLevel);
+                (await HardwareDetector.ReadMemoryAsync(gpu.Index, token)).FreeMiB, settings.ReasoningLevel, BasaltCandidate.Supports(settings, gpu) ? candidate : null);
             await BasaltProfile.WaitForModelAsync(model, client, port, key, token);
             client.DefaultRequestHeaders.Authorization = new("Bearer", key);
             progress.Report($"Probando {context / 1024}K con una imagen y un registro sintético…");

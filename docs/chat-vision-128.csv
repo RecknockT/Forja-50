@@ -1,0 +1,4 @@
+motor,contexto_k,lectura_ms,operaciones,vision_ms,consultas_ms,campos,exacto,lectura_libre_mib,vision_libre_mib,serie_libre_mib,procesamiento_imagen_ms
+glimmer,128,5689,2,16822,22511,16,1,1029,1000,1000,13062.3
+basalt12,128,3330,2,5199,8529,16,1,1108,1107,1107,1594.0
+basalt10,128,3383,2,2687,6070,16,1,1077,1076,1076,312.0

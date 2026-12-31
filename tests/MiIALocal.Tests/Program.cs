@@ -720,6 +720,7 @@ await Test("RTX 50: Qwen4 automático e Inkling disponible con sus tres contexto
         && model.GetProperty("vision").GetString() == "dynamic"
         && model.GetProperty("alias").GetString() == QwenPlannerProfile.ModelId, "Configuración de Basalt inválida.");
     settings.ContextTokens = 98304;
+    DevelopmentEngineTests.Check(paths, settings, rtx5080, rtx5070Ti);
     settings.ImportedBasaltModel = "test.basalt";
     paths.SaveSettings(settings);
     settings = paths.LoadSettings();

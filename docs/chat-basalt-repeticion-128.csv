@@ -1,0 +1,5 @@
+motor,contexto_k,lectura_fija,lectura_ms,operaciones,herramientas_sha256,vision_ms,consultas_ms,campos,exacto,lectura_libre_mib,vision_libre_mib,serie_libre_mib,procesamiento_imagen_ms,motor_rss_max_mib,ui_rss_max_mib
+basalt10,128,0,3383,2,,2687,6070,16,1,1077,1076,1076,312.0,14015.8,164.7
+basalt12,128,0,3330,2,,5199,8529,16,1,1108,1107,1107,1594.0,13772.2,165.0
+basalt12,128,0,2895,2,,4790,7685,16,1,1109,1108,1108,1594.0,13731.3,166.5
+basalt10,128,0,2897,2,,3936,6833,16,1,1091,1091,1091,360.0,14216.9,163.9

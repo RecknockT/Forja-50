@@ -2,6 +2,12 @@
 
 # Forja 50
 
+En desarrollo se pueden probar Glimmer optimizado y Qwen4 con Basalt 0.12 desde el [selector de motores](docs/MUSE-WINDOWS.md#selector-de-desarrollo). Qwen4 con Basalt 0.10 sigue como predeterminado en RTX 50.
+
+[Mapa de código, documentación y pruebas](docs/MAP.md) · [Guía para agentes](AGENTS.md)
+
+[Comparación en el mismo SSD con RTX 5080, 96K y 128K](docs/SSD-5080.md)
+
 [Permisos, proyectos, historial e instrucciones para todos los chats](docs/PRIMEROS-PASOS.md#permisos-proyectos-e-instrucciones)
 
 Aplicación de Windows 11 para trabajar con archivos, terminal y Git usando IA local. RTX 5070 Ti y RTX 5080 de escritorio (16 GB), o RTX 3090 (24 GB), con 32 GB de RAM.

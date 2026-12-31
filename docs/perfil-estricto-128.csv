@@ -1,0 +1,16 @@
+serie,contexto,perfil,orden,solicitudes_identicas,iguales_sin_ids,basalt_entrada,basalt_cache,basalt_lectura_ms,basalt_generacion_ms,dflash_aceptados,dflash_propuestos,checkpoints_final,refuerzo_json_lecturas,clase_explicita,spec_explicito,tarea,segundos,turnos,llamadas,errores,salida,fin,json_ok,posible_recorte,aciertos,posibles,vram_libre_min_mib,rss_max_mib,imagenes_reutilizadas,procesamiento_visual_ms,cuda_libre_mib,motor
+estricto-vreuse-128,131072,glimmer,1,,,,,,,,,,1,1,1,memoria,4.188,2,2,0,674,stop,1,0,1,1,1277,1244.2,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+estricto-vreuse-128,131072,glimmer,2,,,,,,,,,,1,1,1,perfiles,4.344,2,2,0,694,stop,1,0,1,1,1277,1244.3,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+estricto-vreuse-128,131072,glimmer,3,0,1,,,,,,,,1,1,1,memoria,4.187,2,2,0,674,stop,1,0,1,1,1277,1244.3,,,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+estricto-vreuse-128,131072,glimmer,4,,,,,,,,,,1,1,1,vision,8.594,1,0,0,1832,stop,1,0,3,3,1135,3363.6,0,770.9,1048.9,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+estricto-vreuse-128,131072,glimmer,5,,,,,,,,,,1,1,1,vision,7.812,1,0,0,1832,stop,1,0,3,3,1261,3363.6,3,3.1,,439380aeca62e603e33b48d02f674333afc782094fc51c6bacec1bf5bbd9d84a
+estricto-b12-128,131072,qwen,1,,,7201,467,1240,586,190,267,2,1,1,1,memoria,1.891,2,2,0,242,stop,1,0,1,1,1163,14468.5,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+estricto-b12-128,131072,qwen,2,,,7185,459,703,393,157,232,2,1,1,1,perfiles,1.14,2,2,0,201,stop,0,0,0,1,1163,14583.4,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+estricto-b12-128,131072,qwen,3,0,1,7201,937,544,548,257,326,3,1,1,1,memoria,1.125,2,2,0,319,stop,1,0,1,1,1163,14933.0,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+estricto-b12-128,131072,qwen,4,,,1295,0,505,962,364,555,3,1,1,1,vision,2.016,1,0,0,482,stop,0,0,2,3,1163,15007.8,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+estricto-b12-128,131072,qwen,5,,,1295,1291,4,1047,404,599,4,1,1,1,vision,1.078,1,0,0,551,stop,1,0,3,3,1209,14799.8,,,,71fd53d5ac831b597d670aa6fe91fd0760f8335c639d7f27a5afc88a16fcd844
+estricto-b10-128,131072,qwen,1,,,7201,467,1344,704,205,295,2,1,1,1,memoria,2.157,2,2,0,265,stop,1,0,1,1,1149,14352.2,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+estricto-b10-128,131072,qwen,2,,,7185,459,592,387,165,211,2,1,1,1,perfiles,1.031,2,2,0,201,stop,0,0,0,1,1163,14493.4,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+estricto-b10-128,131072,qwen,3,0,1,7201,937,466,617,197,299,3,1,1,1,memoria,1.125,2,2,0,266,stop,1,0,1,1,1163,14843.7,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+estricto-b10-128,131072,qwen,4,,,1295,0,462,1071,303,497,3,1,1,1,vision,1.891,1,0,0,427,stop,1,0,3,3,1211,14866.6,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614
+estricto-b10-128,131072,qwen,5,,,1295,1291,3,675,283,390,4,1,1,1,vision,0.734,1,0,0,371,stop,1,0,3,3,1211,14865.0,,,,b3b6e948514c869d5a371e83a6c89db24ffaf726bd81bbb004ce72ee990db614

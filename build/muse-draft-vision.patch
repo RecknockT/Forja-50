@@ -1,0 +1,121 @@
+--- a/src/model.hpp
++++ b/src/model.hpp
+@@ -147,6 +147,8 @@
+     std::vector<KvLayer> kv;
+     // contiguous slices of kv_buf for each layer's K and V
+ 
++    bool ensure_draft_rings(std::string& err);
++    bool release_draft_rings(std::string& err);
+     uint8_t* draft_ring_buf = nullptr;
+     size_t draft_ring_bytes = 0;
+     int64_t draft_ring_cap = 0;
+--- a/src/model.cpp
++++ b/src/model.cpp
+@@ -281,6 +281,51 @@
+     }
+     streamed.resize(kept);
+     std::fprintf(stderr, "[muse] decode KV resident extra MiB=%.1f\n", 2*moved*plane/1048576.0);
++    return true;
++}
++
++bool Model::release_draft_rings(std::string& err) {
++    if (!elastic || !draft_ring_buf) return true;
++    if (!kv_ok(cudaDeviceSynchronize(), err)) return false;
++    if (!kv_ok(cudaFree(draft_ring_buf), err)) return false;
++    draft_ring_buf = nullptr;
++    draft_ring_k.clear();
++    draft_ring_v.clear();
++    std::fprintf(stderr, "[muse] vision released draft rings MiB=%.1f\n", draft_ring_bytes / 1048576.0);
++    return true;
++}
++
++bool Model::ensure_draft_rings(std::string& err) {
++    // drafter rings
++    if (has_drafter && !draft_ring_buf) {
++        draft_ring_k.assign((size_t) draftw.n_layers, nullptr);
++        draft_ring_v.assign((size_t) draftw.n_layers, nullptr);
++        draft_ring_bytes = 0;
++        const size_t ring = align_up((size_t) draft_ring_cap * draftw.n_kv * draftw.hd * 2, 256);
++        std::vector<size_t> koff(draftw.n_layers), voff(draftw.n_layers);
++        for (int l = 0; l < draftw.n_layers; ++l) {
++            koff[(size_t) l] = draft_ring_bytes; draft_ring_bytes += ring;
++            voff[(size_t) l] = draft_ring_bytes; draft_ring_bytes += ring;
++        }
++        cudaError_t e = cudaMalloc((void**) &draft_ring_buf, draft_ring_bytes);
++        if (e != cudaSuccess) {
++            size_t free_b = 0, total_b = 0;
++            cudaMemGetInfo(&free_b, &total_b);
++            err = "out of GPU memory for drafter rings: " + std::string(cudaGetErrorString(e)) + " free=" + std::to_string(free_b);
++            return false;
++        }
++        for (int l = 0; l < draftw.n_layers; ++l) {
++            draft_ring_k[(size_t) l] = reinterpret_cast<uint16_t*>(draft_ring_buf + koff[(size_t) l]);
++            draft_ring_v[(size_t) l] = reinterpret_cast<uint16_t*>(draft_ring_buf + voff[(size_t) l]);
++        }
++        if (cudaMemset(draft_ring_buf, 0, draft_ring_bytes) != cudaSuccess) {
++            err = "could not initialize draft rings";
++            cudaFree(draft_ring_buf);
++            draft_ring_buf = nullptr;
++            return false;
++        }
++    }
++
+     return true;
+ }
+ 
+@@ -680,30 +725,7 @@
+     draft_ring_cap = has_drafter ? (int64_t) cfg.d_window + 64 : 0;
+     if (!resize_kv(elastic ? std::min<int64_t>(8192, context) : context, err)) return false;
+ 
+-    // drafter rings
+-    if (has_drafter) {
+-        draft_ring_k.assign((size_t) draftw.n_layers, nullptr);
+-        draft_ring_v.assign((size_t) draftw.n_layers, nullptr);
+-        draft_ring_bytes = 0;
+-        const size_t ring = align_up((size_t) draft_ring_cap * draftw.n_kv * draftw.hd * 2, 256);
+-        std::vector<size_t> koff(draftw.n_layers), voff(draftw.n_layers);
+-        for (int l = 0; l < draftw.n_layers; ++l) {
+-            koff[(size_t) l] = draft_ring_bytes; draft_ring_bytes += ring;
+-            voff[(size_t) l] = draft_ring_bytes; draft_ring_bytes += ring;
+-        }
+-        cudaError_t e = cudaMalloc((void**) &draft_ring_buf, draft_ring_bytes);
+-        if (e != cudaSuccess) {
+-            size_t free_b = 0, total_b = 0;
+-            cudaMemGetInfo(&free_b, &total_b);
+-            err = "out of GPU memory for drafter rings: " + std::string(cudaGetErrorString(e)) + " free=" + std::to_string(free_b);
+-            return false;
+-        }
+-        for (int l = 0; l < draftw.n_layers; ++l) {
+-            draft_ring_k[(size_t) l] = reinterpret_cast<uint16_t*>(draft_ring_buf + koff[(size_t) l]);
+-            draft_ring_v[(size_t) l] = reinterpret_cast<uint16_t*>(draft_ring_buf + voff[(size_t) l]);
+-        }
+-        cudaMemset(draft_ring_buf, 0, draft_ring_bytes);
+-    }
++    if (!ensure_draft_rings(err)) return false;
+ 
+     // Scratch layout
+     {
+--- a/src/server.cpp
++++ b/src/server.cpp
+@@ -788,6 +788,8 @@
+             } else {
+                 auto& im = setup.images.emplace_back();
+                 const bool use_gpu = !std::getenv("FORJA_MUSE_CPU_VISION");
++                // The server owns engine_mu. A cache hit never needs this allocation.
++                if (use_gpu && !st.eng->m.release_draft_rings(err)) return false;
+                 if (!vision->loaded() && !vision->load(st.eng->m.man, st.opts.image_limit, err, use_gpu))
+                     return false;
+                 if (!vision->encode_bytes(bytes.data(), bytes.size(), im.rows, im.n_rows, err)) {
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -982,6 +982,10 @@
+         Model& model;
+         ~RequestKv() { if (model.elastic) model.discard_kv(); }
+     } request_kv{m};
++    if (m.has_drafter && !m.draft_ring_buf) {
++        draft_from = draft_end = 0;
++        if (!m.ensure_draft_rings(err)) return false;
++    }
+ 
+     auto t0 = std::chrono::steady_clock::now();
+     if (!prefill(prompt.data(), (int64_t) prompt.size(), err, images)) return false;
