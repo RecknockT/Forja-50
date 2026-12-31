@@ -348,6 +348,31 @@ function memoryReading(action){
     host(action,id);
   });
 }
+async function visualRegions(file){
+  const image=new Image();
+  image.src=file.uri;
+  await image.decode();
+  const w=image.naturalWidth,h=image.naturalHeight;
+  if(Math.max(w,h)<3840 || Math.min(w,h)<1080 || w*h>16777216)return [];
+  const canvas=document.createElement("canvas"),parts=[];
+  let total=file.uri.length;
+  try{
+    for(let i=0;i<4;i++){
+      const x=i%2 ? Math.floor(w/2)-32 : 0,y=i>=2 ? Math.floor(h/2)-32 : 0;
+      canvas.width=(i%2 ? w : Math.ceil(w/2)+32)-x;
+      canvas.height=(i>=2 ? h : Math.ceil(h/2)+32)-y;
+      canvas.getContext("2d").drawImage(image,-x,-y);
+      const uri=canvas.toDataURL("image/png");
+      total+=uri.length;
+      if(!uri.startsWith("data:image/png;base64,") || uri.length>13981012 || total>27962000){
+        notice("Las regiones exceden el límite de adjuntos. Se enviará la imagen completa.");
+        return [];
+      }
+      parts.push({name:"forja-zona-"+(i+1)+".png",uri});
+    }
+    return parts;
+  }finally{canvas.width=canvas.height=0;}
+}
 async function addContext(payload,previous){
   const text=payload.text;
   const topic=/\b(vram|ram|memoria (de video|de la placa|gráfica|gpu|del sistema)|dwm(?:\.exe)?)\b/i;
@@ -361,7 +386,14 @@ async function addContext(payload,previous){
   const metadata={forjaTextLength:text.length};
   // Keep the stable prefix intact for the engine. Append only this turn's live data.
   if(cfg.prepareVision && payload.files?.some(f=>/^data:image\/(png|jpeg|webp);/i.test(f.uri))){
-    payload.text+="\n\n[Forja · Lectura visual] Al transcribir identificadores o modelos, conservá las letras, prefijos, espacios y cifras visibles salvo que se pida omitirlos. Respetá el formato solicitado.";
+    payload.text+="\n\n[Forja · Lectura visual] Transcribí literalmente los identificadores con sus letras, cifras, espacios y signos. Si se pide omitir la marca, quitá solo el fabricante y conservá los prefijos de serie y los sufijos del modelo. Respetá el formato solicitado.";
+    const detail=/\b(por regiones|c[oó]digos?|terminal|consola|tablas?|documentos?|texto peque[nñ]o)\b|transcrib/i.test(text);
+    if(payload.files.length===1 && detail && !/\b(sin regiones|sin recortes|sin dividir)\b/i.test(text)){
+      const regions=await visualRegions(payload.files[0]);
+      if(regions.length)payload.files=[...payload.files,...regions];
+    }
+    if(payload.files.length===5 && payload.files.slice(1).every((f,i)=>f.name==="forja-zona-"+(i+1)+".png"))
+      payload.text+="\nLas cuatro imágenes adicionales amplían la primera por regiones, de izquierda a derecha y de arriba abajo. Evitá duplicar datos del solapamiento.";
   }
   if(projectRules){
     metadata.forjaRules=true;

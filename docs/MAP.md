@@ -1,5 +1,9 @@
 # Forja 50 · Mapa del repositorio
 
+**Visión adaptativa** · [Glimmer con 1536 celdas y Qwen4](VISION-ADAPTATIVA.md) · [VRAM y precisión por caso](vision-adaptativa.csv)
+
+**Lectura de imágenes** · [Interpretación, prefijos y texto pequeño](VISION-LECTURA.md) · [Resultados por pedido](vision-lectura.csv)
+
 **Comparación vigente en RTX 5080** · [Ambos motores en el mismo SSD](SSD-5080.md) · [Frío y visión](ssd-frio-5080.csv) · [Texto y caché](ssd-texto-5080.csv) · [Herramientas](ssd-herramientas-5080.csv) · [Correcciones](ssd-correcciones-5080.csv)
 
 **Visión de Glimmer** · [Preparación al adjuntar y validación del selector](GLIMMER-PREPARACION.md) · [14 sesiones de chat](glimmer-preparacion-5080.csv)

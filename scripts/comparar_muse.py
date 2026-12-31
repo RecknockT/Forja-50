@@ -282,6 +282,8 @@ def run(args, suite=None):
             cwd = binary.parent
             env["FORJA_MUSE_KEY"] = key
             command = [binary, pack, "--serve", "--ctx", str(context), "--spec", "15", *opts]
+            if getattr(args, "image_cells", None):
+                command.extend(["--image-max-tokens", str(args.image_cells)])
             if getattr(args, "paired_high", False):
                 command.extend(["--reasoning-effort", "high"])
             if getattr(args, "prompt_chunk", None):

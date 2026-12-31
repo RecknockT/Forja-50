@@ -23,6 +23,39 @@ async function attach(files, enabled=true, vision=true) {
   return events;
 }
 const png={type:"image/png",name:"a.png",size:20};
+test("Las regiones conservan el original y respetan límites, orientación y reenvíos",async()=>{
+  for(const [w,h,enabled,request,large,expected] of [
+    [3840,2160,true,"Transcribí la tabla",false,5],[3840,2160,true,"Leé el código sin recortes",false,1],
+    [3840,2160,true,true,false,5],[2160,3840,true,true,false,5],
+    [1920,1080,true,true,false,1],[3840,2160,false,true,false,1],
+    [3840,2160,true,false,false,1],[3840,2160,true,true,true,1]
+  ]){
+    const draws=[],canvas={
+      getContext:()=>({drawImage:(_,x,y)=>draws.push([x,y,canvas.width,canvas.height])}),
+      toDataURL:()=>"data:image/png;base64,"+"A".repeat(large?7000000:4)
+    };
+    const context={cfg:{prepareVision:enabled},projectRules:"",notice:()=>{},
+      document:{createElement:()=>canvas},
+      Image:class{naturalWidth=w;naturalHeight=h;async decode(){}}
+    };
+    vm.runInNewContext(chat.slice(chat.indexOf("async function visualRegions("),chat.indexOf("function measurementMs(")),context);
+    const original={name:"test.png",uri:"data:image/png;base64,AAAA"};
+    const text=typeof request==="string"?request:request?"Leé por regiones":"Describí el paisaje";
+    const payload={text,files:[original]};
+    await context.addContext(payload);
+    assert.equal(payload.files.length,expected);
+    assert.equal(payload.files[0],original);
+    assert.equal(payload.text.includes("solapamiento"),expected===5);
+    if(expected===5){
+      assert.deepEqual(draws[3],[32-w/2,32-h/2,w/2+32,h/2+32]);
+      assert.equal(canvas.width,0);
+      const edited={text,files:payload.files};
+      await context.addContext(edited);
+      assert.equal(edited.files.length,5);
+      assert.equal(edited.text,payload.text);
+    }
+  }
+});
 test("La ayuda de transcripción solo se agrega con imágenes de Glimmer",async()=>{
   for(const [enabled,mime,added] of [[true,"image/png",true],[false,"image/jpeg",false],[true,"text/plain",false]]){
     const context={cfg:{prepareVision:enabled},projectRules:""};

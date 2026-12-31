@@ -1,0 +1,174 @@
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -53,7 +53,7 @@
+         "  --prompt-chunk N       prompt chunk size (default 256)\n"
+         "  --temp T --top-p P --top-k K --seed S   sampling (default greedy)\n"
+         "  --image FILE           image for one-shot --prompt (repeatable)\n"
+-        "  --image-max-tokens N   image cells (CLI default uncapped; HTTP default 384, maximum 1536)\n"
++        "  --image-max-tokens N   image cells (CLI default uncapped; HTTP adaptive, maximum 1536)\n"
+         "  --system TEXT          default system instructions for interactive chat\n"
+         "  --reasoning-effort E   low | medium | high | xhigh (default high)\n"
+         "  --hide-reasoning       do not display the model's thinking in interactive chat\n"
+@@ -332,7 +332,8 @@
+         if (eng.m.elastic) eng.m.discard_kv();
+         ServerOptions so;
+         so.default_effort = reasoning_effort;
+-        so.image_limit = image_max_tokens > 0 ? std::min(image_max_tokens, 1536) : 384;
++        so.adaptive = image_max_tokens <= 0;
++        so.image_limit = so.adaptive ? 1536 : std::min(image_max_tokens, 1536);
+         so.host = host;
+         so.port = port;
+         so.model_id = model_id;
+--- a/src/server.hpp
++++ b/src/server.hpp
+@@ -13,6 +13,7 @@
+     std::string host = "127.0.0.1";
+     int port = 8080;
+     int image_limit = 384;
++    bool adaptive = false;
+     std::string model_id = "muse-glimmer-1.5-30b";
+     int spec_drafts = 6;
+     int max_new_default = 0;  // <= 0 means uncapped
+--- a/src/vision.hpp
++++ b/src/vision.hpp
+@@ -21,6 +21,8 @@
+ 
+     bool load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu = false, bool staging_only = false);
+     bool gpu_ready() const;
++    bool adaptive = false;
++    bool lend(uint8_t* begin, uint8_t* end, std::string& err);
+     void release_region();
+     bool loaded() const { return loaded_; }
+ 
+--- a/src/server.cpp
++++ b/src/server.cpp
+@@ -782,6 +782,7 @@
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-wait).count());
+         }
+         if (!vision) vision = std::make_unique<VisionCpu>();
++        vision->adaptive = st.opts.adaptive;
+         struct ReleaseRegion {
+             VisionCpu& encoder;
+             ~ReleaseRegion() { encoder.release_region(); }
+@@ -800,6 +801,9 @@
+                 if (use_gpu && !st.eng->m.release_draft_rings(err)) return false;
+                 if (!vision->loaded() && !vision->load(st.eng->m.man, st.opts.image_limit, err, use_gpu))
+                     return false;
++                // The engine mutex covers the entire batch. Never lend persistent KV or weights.
++                if (vision->gpu_ready() && !vision->lend(st.eng->m.scratch_buf,
++                    reinterpret_cast<uint8_t*>(st.eng->m.S.dx), err)) return false;
+                 if (!vision->encode_bytes(bytes.data(), bytes.size(), im.rows, im.n_rows, err)) {
+                     if (!vision->gpu_ready() || !err.starts_with("no device memory for the image encoder"))
+                         return false;
+--- a/src/vision.cpp
++++ b/src/vision.cpp
+@@ -20,6 +20,10 @@
+ #include <stdexcept>
+ #include <thread>
+ #include "muse_io.hpp"
++
++namespace basalt::models::museglimmer::vision {
++void lend_scratch(uint8_t*, size_t);
++}
+ 
+ namespace muse {
+ 
+@@ -156,8 +160,18 @@
+ 
+ bool VisionCpu::gpu_ready() const { return impl_ && impl_->gpu.staged(); }
+ 
++bool VisionCpu::lend(uint8_t* begin, uint8_t* end, std::string& err) {
++    if (!begin || end <= begin || cudaDeviceSynchronize() != cudaSuccess) {
++        err = "vision: text scratch unavailable";
++        return false;
++    }
++    mv::lend_scratch(begin, size_t(end - begin));
++    return true;
++}
++
+ void VisionCpu::release_region() {
+     if (gpu_ready()) impl_->gpu.release();
++    mv::lend_scratch(nullptr, 0);
+ }
+ 
+ bool VisionCpu::load(const Manifest& man, int max_image_tokens, std::string& err, bool use_gpu, bool staging_only) {
+@@ -432,7 +446,26 @@
+     src.h = img.h;
+     src.px = std::move(img.rgb);
+     mv::composite_white(src, alpha);
+-    const mv::ImagePlan plan = mv::plan_image(src.w, src.h, m.max_tokens);
++    // Sharp, mostly flat backgrounds are typical of editors, consoles and tables.
++    // Inspect both sides of each sampled edge, including sparse text on a large canvas.
++    int limit = m.max_tokens;
++    if (adaptive && int64_t(src.w) * src.h > 384 * 28 * 28) {
++        int sharp = 0, flat = 0, samples = 0;
++        for (int y = 0; y < src.h; y += 3) {
++            for (int x = 1; x < src.w; x += 2) {
++                const auto* p = src.px.data() + (size_t(y) * src.w + x) * 3;
++                int delta = 0;
++                for (int c = 0; c < 3; ++c)
++                    delta = std::max(delta, std::abs(int(p[c]) - int(p[c-3])));
++                flat += delta <= 4;
++                sharp += delta >= 48;
++                ++samples;
++            }
++        }
++        if (sharp < 32 || flat < samples / 2) limit = std::min(limit, 384);
++    }
++    const mv::ImagePlan plan = mv::plan_image(src.w, src.h, limit);
++    std::fprintf(stderr, "[muse] image %dx%d -> %dx%d limit=%d\n", src.w, src.h, plan.w(), plan.h(), limit);
+     if (plan.cells() > m.max_tokens) { err = "image exceeds cell budget"; return false; }
+     const mv::Rgb pic = mv::resize_lanczos(src, plan.w(), plan.h());
+     if (m.gpu.staged()) {
+--- a/third_party/basalt/src/models/museglimmer/vision/encoder.cpp
++++ b/third_party/basalt/src/models/museglimmer/vision/encoder.cpp
+@@ -16,6 +16,11 @@
+ namespace basalt::models::museglimmer::vision {
+ 
+ namespace mx = basalt::prefill::mxfp8;
++
++// Scoped to the worker owning engine_mu. The region is dropped before text resumes.
++static thread_local uint8_t* scratch = nullptr;
++static thread_local size_t available = 0;
++void lend_scratch(uint8_t* ptr, size_t bytes) { scratch = ptr; available = bytes; }
+ 
+ namespace {
+ 
+@@ -107,14 +112,21 @@
+         r.globals = take(g_bytes);
+         r.layer[0] = take(ls.bytes);
+         r.layer[1] = take(ls.bytes);
+-        r.x = (float*) take((uint64_t) n * W * 4);
++        size_t borrowed = 0;
++        auto temporary = [&](uint64_t bytes) {
++            if (!scratch || align(bytes) > available - borrowed) return take(bytes);
++            auto* ptr = scratch + borrowed;
++            borrowed += align(bytes);
++            return ptr;
++        };
++        r.x = (float*) temporary((uint64_t) n * W * 4);
+         r.big1_bytes = std::max({(uint64_t) 3 * n * W * 2, (uint64_t) n * kPatchRow * 4, (uint64_t) m * E * 4,
+                                  (uint64_t) m * 4 * W * 2});
+         // Stream s consumes QKV before the MLP and finishes the MLP before the next QKV.
+         r.big1 = take(std::max<uint64_t>(r.big1_bytes, (uint64_t) F * W * 2));
+         r.fc1w = reinterpret_cast<uint16_t*>(r.big1);
+         r.big2_bytes = std::max({(uint64_t) n * W * 4, (uint64_t) m * P * 4});
+-        r.big2 = take(r.big2_bytes);
++        r.big2 = temporary(r.big2_bytes);
+         const int wide = std::max(3 * W, F);
+         // Patch extraction consumes RGB before the first product on stream s.
+         r.rgb = take(std::max<uint64_t>((uint64_t) kChunk * wide * 4, (uint64_t) 2 * n * 14 * 14 * 3));
+@@ -159,6 +171,13 @@
+         if (lender.room) {
+             lent = true;
+             if (!lender.room(bytes, err)) return false;
++        }
++        if (scratch) {
++            size_t free = 0, total = 0;
++            if (cudaMemGetInfo(&free, &total) != cudaSuccess || free < bytes + (1032ull << 20)) {
++                err = "no device memory for the image encoder within reserve";
++                return false;
++            }
+         }
+         if (cudaMalloc((void**) &base, bytes) != cudaSuccess) {
+             cudaGetLastError();

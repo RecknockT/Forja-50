@@ -91,12 +91,12 @@ jobs:
           RELEASE_NOTES: |
             Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
 
-            0.5.36 · Evaluación de Glimmer y Qwen4 en Windows
+            0.5.37 · Visión adaptativa de Glimmer en desarrollo
 
             - Qwen4 con Basalt 0.10 sigue como perfil principal. Se mantienen las preferencias de razonamiento.
-            - El repositorio incluye el port de Glimmer para Windows, preparación visual al adjuntar imágenes y pruebas de programación con correcciones en 96K y 128K.
+            - El port de Glimmer en el repositorio ajusta el detalle hasta 1536 celdas, conserva los prefijos de modelo al transcribir y permite leer capturas 4K por regiones.
             - El selector de Glimmer y Basalt 0.12 requiere compilar el perfil de desarrollo y disponer de los motores locales. El Setup y el portable no incluyen estos motores experimentales.
-            - Consultá el mapa de pruebas en https://github.com/RecknockT/Forja-50/blob/v0.5.36-dev/docs/MAP.md
+            - Comparación en RTX 5080 con 96K y 128K en https://github.com/RecknockT/Forja-50/blob/v0.5.37-dev/docs/VISION-ADAPTATIVA.md
             - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
         run: |
           python3 - <<'PY'

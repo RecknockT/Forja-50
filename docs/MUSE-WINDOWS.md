@@ -1,5 +1,13 @@
 # Glimmer 1.5 en Windows nativo
 
+## Visión adaptativa
+
+El perfil optimizado de desarrollo elige el detalle por imagen en el servidor. En capturas con fondos uniformes y bordes de texto puede usar hasta 1536 celdas. Para imágenes grandes con pocos bordes definidos o fondos complejos reduce el presupuesto a 384. Es una heurística y puede perder letras sobre fondos fotográficos. El límite explícito `--image-max-tokens 1536` fuerza el presupuesto alto, sin obligar a ampliar imágenes pequeñas.
+
+Para leer una sola captura 4K, pedí «leé por regiones». El chat agrega cuatro recortes PNG con 64 píxeles de solapamiento y conserva la imagen original. También se activa al pedir código, consola, terminal, tablas, documentos, transcripción o texto pequeño. Usá «sin recortes» para conservar solo la original. Se aplica a imágenes de lado mayor de al menos 3840 px, lado menor de al menos 1080 px y hasta 16 megapíxeles binarios. Con varios adjuntos o si se supera el límite de tamaño, se conservan los originales. Los recortes cuentan como adjuntos en el historial.
+
+Consultá [comparación y memoria en 96K y 128K](VISION-ADAPTATIVA.md) y el [diagnóstico inicial](VISION-LECTURA.md).
+
 ## Selector de desarrollo
 
 Compilar con `-p:ForjaDevelopment=true`. En Programación, con el entorno de Qwen4 ya preparado, elegir Basalt estándar y 96K o 128K. Con la IA detenida, **Motor del chat · Desarrollo** permite seleccionar el motor disponible para esa sesión. Para volver, detener la IA y seleccionar Qwen4 con Basalt 0.10. Al reiniciar Forja se usa el perfil instalado. La selección no se guarda. En la 3090 sigue KVMem sm86. Los ensayos físicos corresponden a la 5080.
