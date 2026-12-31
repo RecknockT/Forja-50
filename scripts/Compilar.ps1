@@ -38,6 +38,7 @@ $output = Join-Path $projectRoot ('artifacts\paquete-' + (Get-Date -Format 'yyyy
 $appDirectory = Join-Path $output 'app'
 & $dotnetExe publish (Join-Path $projectRoot 'src\MiIALocal.Desktop') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $appDirectory --nologo
 if ($LASTEXITCODE -ne 0) { throw 'La publicación falló.' }
+& "$PSScriptRoot/Integrar-Glimmer.ps1" -Aplicacion (Join-Path $appDirectory 'Forja 50.exe')
 if (!(Test-Path -LiteralPath (Join-Path $appDirectory 'forjita.exe') -PathType Leaf)) {
     throw 'Falta forjita.exe en el paquete. Ejecutá scripts/Compilar-Forjita.ps1 antes de publicar.'
 }

@@ -63,7 +63,7 @@ public partial class MainWindow
             reasoning = settings.EngineMode == EngineMode.Basalt && runtime.Glimmer == null ? (int?)settings.ReasoningLevel : null,
             browsing = runtime.Browsing, permission = PermissionChoice.SelectedIndex, voice = !runtime.Browsing && VoiceAllowed,
             prepareVision = runtime.Glimmer != null && !runtime.Browsing,
-            vision = settings.EngineMode == EngineMode.Basalt, pdf = settings.EngineMode == EngineMode.Basalt && runtime.Glimmer == null
+            vision = settings.EngineMode is EngineMode.Basalt or EngineMode.Glimmer, pdf = settings.EngineMode == EngineMode.Basalt && runtime.Glimmer == null
         });
         browser.WebMessageReceived += WorkspaceMessage;
         voiceSync.Tick -= SyncVoice;

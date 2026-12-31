@@ -89,15 +89,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Versión de desarrollo de Forja 50 para Windows 11 x64, RTX 5070 Ti y RTX 5080 de escritorio (16 GB) y RTX 3090 (24 GB), con 32 GB de RAM o más.
+            Forja 50 · 0.5.38-dev · Windows 11 x64 · 32 GB de RAM
 
-            0.5.37 · Visión adaptativa de Glimmer en desarrollo
-
-            - Qwen4 con Basalt 0.10 sigue como perfil principal. Se mantienen las preferencias de razonamiento.
-            - El port de Glimmer en el repositorio ajusta el detalle hasta 1536 celdas, conserva los prefijos de modelo al transcribir y permite leer capturas 4K por regiones.
-            - El selector de Glimmer y Basalt 0.12 requiere compilar el perfil de desarrollo y disponer de los motores locales. El Setup y el portable no incluyen estos motores experimentales.
-            - Comparación en RTX 5080 con 96K y 128K en https://github.com/RecknockT/Forja-50/blob/v0.5.37-dev/docs/VISION-ADAPTATIVA.md
-            - Instalador y portable sin pesos de IA ni firma de editor. Pruebas físicas de 5070 Ti y 3090 pendientes.
+            - Glimmer 1.5 optimizado pasa a ser la opción recomendada en RTX 5080 y 5070 Ti de escritorio. Razonamiento alto, 128K o 96K y cachés de conversación e imágenes en RAM.
+            - Setup y portable incluyen Muse para Windows. En Preparar IA se descarga el modelo de 16,74 GB. También se puede importar el archivo .muse. Al cambiar el modelo se solicita revisar la licencia.
+            - Qwen4 con Basalt 0.10 queda como alternativa rápida y para PDF. Basalt 0.12 sigue en desarrollo.
+            - El selector filtra las opciones por placa. RTX 4080 de escritorio incorpora programación experimental con Qwen Swift y Qwen4. RTX 3090 conserva KVMem sm86.
+            - Comparación y límites en https://github.com/RecknockT/Forja-50/blob/v0.5.38-dev/docs/GLIMMER-QWEN-RAM.md
+            - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'
           import hashlib, json, os, pathlib

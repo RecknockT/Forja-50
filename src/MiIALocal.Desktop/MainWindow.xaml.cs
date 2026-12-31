@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent(); System.Windows.Controls.ToolTipService.SetShowOnDisabled(StartButton, true); NativeWindowTheme.Attach(this); this.paths = paths; settings = paths.LoadSettings();
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
+        SyncInstalledGlimmer();
         PreviewKeyDown += ChatShortcut;
         replyTimer.Tick += CheckReply;
         Deactivated += (_, _) =>
@@ -503,6 +504,21 @@ public partial class MainWindow : Window
                 preferGlimmer = true;
 #endif
                 ApplyHardwareProfile(); RefreshControls();
+                if (BundledGlimmer && hardware.SelectedGpu!.IsRtx50)
+                {
+                    if (CurrentModel != ModelId.Glimmer || settings.EngineMode != EngineMode.Glimmer ||
+                        settings.ContextTokens != 131072 || VerificationTarget().Asset != GlimmerProfile.Model ||
+                        !ImportButton.IsEnabled || !ModelFolderButton.IsEnabled || ReasoningPanel.Visibility == Visibility.Visible ||
+                        runtime.Glimmer?.Binary != GlimmerProfile.BundledBinary || !VisibleModels().Contains(ModelId.Glimmer))
+                        throw new InvalidDataException("Falta el perfil público de Glimmer.");
+                    ContextChoice.SelectedIndex = 0;
+                    if (settings.ContextTokens != 98304) throw new InvalidDataException("Falta 96K para Glimmer.");
+                    ContextChoice.SelectedIndex = ContextOptions.Length;
+                    ModeChoice.SelectedValue = ModelId.Fast;
+                    ApplyHardwareProfile(); RefreshControls();
+                    if (runtime.Glimmer != null || CurrentModel != ModelId.Fast)
+                        throw new InvalidDataException("No se conservó Qwen4 en la instalación pública.");
+                }
 #if FORJA_DEVELOPMENT
                 if (GlimmerAvailable())
                 {
@@ -588,6 +604,7 @@ public partial class MainWindow : Window
                 else
                 {
                     var expected = new List<ModelId> { ModelId.Fast, ModelId.Uncensored };
+                    if (BundledGlimmer) expected.Insert(0, ModelId.Glimmer);
 #if FORJA_DEVELOPMENT
                     if (GlimmerAvailable()) expected.Insert(0, ModelId.Glimmer);
 #endif
@@ -638,7 +655,7 @@ public partial class MainWindow : Window
                     foreach (var context in new[] { BasaltProfile.Large, BasaltProfile.Maximum })
                     {
                         ContextChoice.SelectedIndex = Array.IndexOf(ContextOptions, context);
-                        if (VisibleModels().Any(id => id is ModelId.Glimmer or ModelId.Candidate))
+                        if (VisibleModels().Any(id => id == ModelId.Candidate || !BundledGlimmer && id == ModelId.Glimmer))
                             throw new InvalidDataException("Se ofreció un motor local fuera de 96K o 128K.");
                         if (settings.ContextTokens != context || VoiceChoice.IsEnabled || MemoryTest.Visibility != Visibility.Visible)
                             throw new InvalidDataException("Error al seleccionar contexto con 64 GB.");
@@ -821,7 +838,7 @@ public partial class MainWindow : Window
         MemoryTest.IsEnabled = ContextChoice.IsEnabled && StartButton.IsEnabled && !visualPane.IsActive;
         MemoryTest.ToolTip = MemoryTest.IsEnabled ? "Medir el contexto elegido con datos de prueba y una imagen." :
             StartButton.ToolTip ?? "Detené la IA antes de probar la memoria.";
-        AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4 or EngineMode.Basalt);
+        AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4 or EngineMode.Basalt or EngineMode.Glimmer);
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
         RefreshModelChoices();
         ModeChoice.IsEnabled = AdvancedModels.IsEnabled = ContextChoice.IsEnabled && hardware?.SelectedGpu != null && lightChat == null && lightStart == null;
@@ -1042,6 +1059,7 @@ public partial class MainWindow : Window
         try
         {
             if (settings.EngineMode == EngineMode.Basalt) BasaltProfile.Validate(requestedContext);
+            else if (settings.EngineMode == EngineMode.Glimmer) QwenPlannerProfile.Validate(requestedContext);
             else if (settings.EngineMode == EngineMode.Qwen4) QwenPlannerProfile.Validate(requestedContext);
             else if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(requestedContext);
             else
@@ -1072,6 +1090,7 @@ public partial class MainWindow : Window
     }
     private int[] ContextOptions => settings.EngineMode switch
     {
+        EngineMode.Glimmer => QwenPlannerProfile.Contexts,
         EngineMode.Basalt when runtime?.Glimmer != null => QwenPlannerProfile.Contexts,
         EngineMode.Basalt => BasaltProfile.Contexts(hardware),
         EngineMode.Qwen4 => QwenPlannerProfile.Contexts,
@@ -1082,7 +1101,7 @@ public partial class MainWindow : Window
     {
         BasaltProfile.Large when mode == EngineMode.Basalt => "192K · Basalt · 64 GB · prueba inicial",
         BasaltProfile.Maximum when mode == EngineMode.Basalt => "256K · Basalt · 64 GB · experimental",
-        _ when mode == EngineMode.Basalt && runtime?.Glimmer != null => tokens == QwenPlannerProfile.Context
+        _ when mode == EngineMode.Glimmer || mode == EngineMode.Basalt && runtime?.Glimmer != null => tokens == QwenPlannerProfile.Context
             ? "96K · Glimmer · Menor consumo" : "128K · Glimmer · Recomendado",
         _ when mode == EngineMode.Basalt => $"{tokens / 1024}K · Basalt",
         _ when mode == EngineMode.Qwen4 && GpuProfiles.Is3090(settings) => $"{tokens / 1024}K · Qwen4 · RTX 3090",
@@ -1116,7 +1135,7 @@ public partial class MainWindow : Window
     }
     private void ApplyModeToUi()
     {
-        var basalt = settings.EngineMode == EngineMode.Basalt;
+        var basalt = settings.EngineMode is EngineMode.Basalt or EngineMode.Glimmer;
         var qwen4 = settings.EngineMode == EngineMode.Qwen4;
         var inkling = settings.EngineMode == EngineMode.Inkling;
         var guard = populatingMode; populatingMode = true;
@@ -1142,11 +1161,14 @@ public partial class MainWindow : Window
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
             if (basalt && runtime?.Glimmer != null)
             {
+                if (settings.EngineMode == EngineMode.Glimmer)
+                    DownloadNote.Text = "Glimmer 1.5 ocupa 16,74 GB. Elegí un SSD o importá el archivo .muse verificado.";
                 ModeHint.Text = "Glimmer 1.5 en alto admite código e imágenes. Para PDF elegí Qwen4.";
                 ContextHint.Text = "128K recomendado. Elegí 96K para dejar más VRAM libre.";
             }
             ModelLocation.Text = runtime?.Glimmer?.Pack ?? (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings));
-            ModeFootnote.Text = GpuProfiles.Is4080(settings) ? "RTX 4080 · Solo programación · Perfil experimental pendiente de validación física."
+            ModeFootnote.Text = settings.EngineMode == EngineMode.Glimmer ? "RTX 5080 probada. Validación física en RTX 5070 Ti pendiente."
+                : GpuProfiles.Is4080(settings) ? "RTX 4080 · Solo programación · Perfil experimental pendiente de validación física."
                 : PolyStrataProfile.Active(settings) ? "RTX 3090 · KVMem sm86 · pendiente de validación física."
                 : basalt ? "RTX 5080 probada hasta 128K. 192K, 256K y RTX 5070 Ti pendientes de validación física."
                 : qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
@@ -1159,7 +1181,7 @@ public partial class MainWindow : Window
     }
     private void UpdateContextDetail()
     {
-        if (settings.EngineMode == EngineMode.Basalt && runtime?.Glimmer != null)
+        if (runtime?.Glimmer != null)
         {
             DetailLabel.Text = $"Glimmer · Alto · {settings.ContextTokens / 1024}K · {GlimmerProfile.MinimumFreeMiB:N0} MiB libres para iniciar.";
             return;
@@ -1193,7 +1215,7 @@ public partial class MainWindow : Window
         if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) ||
             !ModeChoice.IsEnabled || !ModelOptions().Contains(choice)) { ApplyModeToUi(); return; }
         var wasBasalt = settings.EngineMode == EngineMode.Basalt;
-        var sameBaseProfile = wasBasalt && !settings.UseUncensored && choice.Id is ModelId.Fast or ModelId.Glimmer or ModelId.Candidate;
+        var sameBaseProfile = !BundledGlimmer && wasBasalt && !settings.UseUncensored && choice.Id is ModelId.Fast or ModelId.Glimmer or ModelId.Candidate;
 #if FORJA_DEVELOPMENT
         preferGlimmer = choice.Id == ModelId.Glimmer;
         runtime.Glimmer = preferGlimmer ? OptimizedGlimmer : null;
@@ -1207,15 +1229,22 @@ public partial class MainWindow : Window
         settings.UseUncensored = choice.Id == ModelId.Uncensored;
         settings.EngineMode = choice.Id switch
         {
+            ModelId.Glimmer when BundledGlimmer => EngineMode.Glimmer,
             ModelId.Qwen => EngineMode.Qwen4,
             ModelId.Inkling => EngineMode.Inkling,
             ModelId.Swift => EngineMode.KvMem,
             _ => EngineMode.Basalt
         };
+        SyncInstalledGlimmer();
         settings.UseRecommendedEngine = GpuProfiles.Is4080(settings) ? settings.EngineMode == EngineMode.KvMem
-            : settings.EngineMode == EngineMode.Basalt || (GpuProfiles.Is3090(settings) && settings.EngineMode == EngineMode.Qwen4);
+            : settings.EngineMode == EngineMode.Glimmer || (!BundledGlimmer && settings.EngineMode == EngineMode.Basalt)
+                || (GpuProfiles.Is3090(settings) && settings.EngineMode == EngineMode.Qwen4);
         settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
-        if (settings.EngineMode == EngineMode.Basalt)
+        if (settings.EngineMode == EngineMode.Glimmer)
+        {
+            if (!wasBasalt || BasaltProfile.Expanded(settings.ContextTokens)) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
+        }
+        else if (settings.EngineMode == EngineMode.Basalt)
         {
             if (!wasBasalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
         }
@@ -1236,7 +1265,7 @@ public partial class MainWindow : Window
     private void Advanced_Click(object sender, RoutedEventArgs e)
     {
         if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)) return;
-        if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt or EngineMode.Inkling) return;
+        if (settings.EngineMode is EngineMode.Qwen4 or EngineMode.Basalt or EngineMode.Glimmer or EngineMode.Inkling) return;
          var dialog = new AdvancedSettingsWindow(settings) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         settings.Tuning = dialog.Result; settings.ContextTokens = dialog.ContextTokens;
@@ -1252,7 +1281,7 @@ public partial class MainWindow : Window
     {
         if (settings is null || ConfigurationSummary is null) return;
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
-        if (settings.EngineMode == EngineMode.Basalt && runtime?.Glimmer != null)
+        if (runtime?.Glimmer != null)
         {
             ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\nGlimmer 1.5 · Alto · 15 borradores\nCaché de conversaciones e imágenes en RAM\nContexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {GlimmerProfile.MinimumFreeMiB:N0} MiB";
             return;
@@ -1293,7 +1322,8 @@ public partial class MainWindow : Window
     private void ApplyHardwareProfile()
     {
         if (hardware?.SelectedGpu is not { } gpu) return;
-        _ = GpuProfiles.Apply(settings, gpu);
+        _ = GpuProfiles.Apply(settings, gpu, BundledGlimmer && !string.IsNullOrWhiteSpace(gpu.Uuid));
+        SyncInstalledGlimmer();
         if (gpu.IsRtx4080 && settings.Mode != AppMode.Programming)
         {
             settings.Mode = AppMode.Programming;
@@ -1798,12 +1828,14 @@ public partial class MainWindow : Window
         settings.ModelDirectory = dialog.FolderName;
         switch (settings.EngineMode)
         {
+            case EngineMode.Glimmer: settings.ImportedGlimmerModel = ""; break;
             case EngineMode.Basalt when settings.UseUncensored: settings.ImportedUncensoredModel = ""; break;
             case EngineMode.Basalt: settings.ImportedBasaltModel = ""; break;
             case EngineMode.Qwen4: break;
             case EngineMode.Inkling: settings.ImportedInklingModel = ""; break;
             default: settings.ImportedModel = ""; break;
         }
+        SyncInstalledGlimmer();
         paths.SaveSettings(settings); ModelLocation.Text = settings.ModelDirectory; RefreshControls();
     }
     private (string Path, DownloadAsset Asset) VerificationTarget() => runtime.Glimmer is { } glimmer
@@ -1852,16 +1884,18 @@ public partial class MainWindow : Window
     {
         var inkling = settings.EngineMode == EngineMode.Inkling;
         var asset = ReleaseProfile.ModelFor(settings);
-        var dialog = new OpenFileDialog { Title = "Seleccioná " + asset.FileName, Filter = settings.EngineMode == EngineMode.Basalt ? "Modelo Basalt (*.basalt)|*.basalt" : inkling ? "Modelo GGUF (*.gguf)|*.gguf" : "Modelo NInfer (*.ninfer)|*.ninfer" };
+        var dialog = new OpenFileDialog { Title = "Seleccioná " + asset.FileName, Filter = settings.EngineMode == EngineMode.Glimmer ? "Glimmer (*.muse)|*.muse" : settings.EngineMode == EngineMode.Basalt ? "Modelo Basalt (*.basalt)|*.basalt" : inkling ? "Modelo GGUF (*.gguf)|*.gguf" : "Modelo NInfer (*.ninfer)|*.ninfer" };
         if (dialog.ShowDialog(this) != true) return;
         await RunOperationAsync(async ct =>
         {
             StatusLabel.Text = "Verificando el modelo elegido...";
             if (!await ModelIntegrity.VerifyAsync(paths, dialog.FileName, asset, ct, force: true)) throw new InvalidDataException("Ese archivo no coincide con el modelo de esta versión.");
-            if (settings.EngineMode == EngineMode.Basalt && settings.UseUncensored) settings.ImportedUncensoredModel = dialog.FileName;
+            if (settings.EngineMode == EngineMode.Glimmer) settings.ImportedGlimmerModel = dialog.FileName;
+            else if (settings.EngineMode == EngineMode.Basalt && settings.UseUncensored) settings.ImportedUncensoredModel = dialog.FileName;
             else if (settings.EngineMode == EngineMode.Basalt) settings.ImportedBasaltModel = dialog.FileName;
             else if (inkling) settings.ImportedInklingModel = dialog.FileName;
             else settings.ImportedModel = dialog.FileName;
+            SyncInstalledGlimmer();
             paths.SaveSettings(settings); ModelLocation.Text = dialog.FileName;
             StatusLabel.Text = "Modelo verificado. Preparar IA descargará solo los componentes que falten.";
         });
@@ -2247,6 +2281,7 @@ public partial class MainWindow : Window
     private void Versions_Click(object sender, RoutedEventArgs e) => OpenExternal(AppUpdates.ReleasesUrl);
     private void Licenses_Click(object sender, RoutedEventArgs e) => OpenExternal(settings.EngineMode switch
     {
+        EngineMode.Glimmer => GlimmerProfile.Page,
         EngineMode.Basalt when settings.UseUncensored => BasaltProfile.AlternativePage,
         EngineMode.Basalt => "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt",
         EngineMode.Qwen4 => "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",

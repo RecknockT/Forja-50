@@ -398,6 +398,45 @@ await Test("VRAM: valores reales, memoria reservada y mediciones inválidas", ()
     { try { HardwareDetector.ParseMemory(invalid); throw new Exception("Se aceptó una medición inválida."); } catch (InvalidDataException) { } }
     return Task.CompletedTask;
 });
+await Test("Glimmer público en RTX 50 usa su propio modelo, respeta importaciones y permite volver a Qwen4", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "glimmer-publico"));
+    foreach (var name in new[] { "5080", "5070 Ti" })
+    {
+        var gpu = new GpuInfo(0, "NVIDIA GeForce RTX " + name, 16384, 15000, "fixture", "GPU-test");
+        var settings = new AppSettings { LicenseAccepted = true, ImportedBasaltModel = "qwen.basalt" };
+        GpuProfiles.Apply(settings, gpu, true);
+        var assets = ReleaseProfile.ComponentsFor(settings);
+        Assert(settings.EngineMode == EngineMode.Glimmer && !settings.LicenseAccepted && settings.ContextTokens == 131072,
+            "Perfil inicial incorrecto.");
+        Assert(assets.Contains(InklingProfile.Cuda) && !assets.Contains(BasaltProfile.Engine) &&
+            ReleaseProfile.ModelFor(settings) == GlimmerProfile.Model && GlimmerProfile.Model.Bytes == 16738419272 &&
+            GlimmerProfile.Model.Url.EndsWith("/" + GlimmerProfile.Model.FileName), "Dependencias del modelo incorrectas.");
+        var managed = paths.ActiveModelPath(settings);
+        Assert(managed.EndsWith(".muse") && GpuProfiles.MinimumFreeMiB(settings, gpu) == 14600 &&
+            PreparationStorage.Requirements(paths, settings).Values.Sum() >= GlimmerProfile.Model.Bytes,
+            "Espacio o VRAM incorrectos para Glimmer.");
+        settings.ImportedGlimmerModel = Path.Combine(paths.Root, "externo.muse");
+        settings.ContextTokens = 98304;
+        settings.AutomaticContext = false;
+        paths.SaveSettings(settings);
+        settings = paths.LoadSettings();
+        GpuProfiles.Apply(settings, gpu, true);
+        Assert(GlimmerProfile.Installed(paths, settings).Pack == settings.ImportedGlimmerModel &&
+            settings.ContextTokens == 98304 && paths.ImportedModelPath(settings) == settings.ImportedGlimmerModel, "Se perdió la importación.");
+        settings.EngineMode = EngineMode.Basalt;
+        settings.UseRecommendedEngine = false;
+        GpuProfiles.Apply(settings, gpu, true);
+        Assert(paths.ImportedModelPath(settings) == "qwen.basalt" && ReleaseProfile.ModelFor(settings) == BasaltProfile.Model, "Se perdió Qwen4.");
+        settings.UseRecommendedEngine = true;
+        GpuProfiles.Apply(settings, gpu, true);
+        Assert(settings.EngineMode == EngineMode.Glimmer && settings.ContextTokens == 98304, "Migración de 96K incorrecta.");
+        settings.HardwareProfileId = GpuProfiles.Rtx3090Id;
+        await Throws<InvalidDataException>(() => { GpuProfiles.ValidateBackend(settings); return Task.CompletedTask; });
+        GpuProfiles.Apply(settings, gpu with { Name = "NVIDIA GeForce RTX 3090", TotalMiB = 24576 }, true);
+        Assert(PolyStrataProfile.Active(settings), "Se arrastró Glimmer a la RTX 3090.");
+    }
+});
 await Test("RTX 4080 de escritorio usa KVMem sm89 o Qwen4 con llama.cpp", async () =>
 {
     var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 4080", 16384, 15000, "fixture", "GPU-fixture");

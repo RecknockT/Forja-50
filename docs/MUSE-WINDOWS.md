@@ -1,5 +1,7 @@
 # Glimmer 1.5 en Windows nativo
 
+Desde 0.5.38-dev el [perfil público](GLIMMER-PUBLICO.md) incluye el motor optimizado. Las referencias al laboratorio y al instalador anterior describen las pruebas históricas.
+
 El port local conserva [varios puntos de recuperación y conversaciones en RAM](GLIMMER-RAM.md). Las cachés de texto e imágenes se vacían al detener el motor.
 
 El [ensayo de reutilización](GLIMMER-REUTILIZACION.md) documenta el guardado adicional en RAM para entradas de texto de 65 536 a 98 304 tokens y la reducción de márgenes uniformes en las ampliaciones 4K. El archivo original se conserva.

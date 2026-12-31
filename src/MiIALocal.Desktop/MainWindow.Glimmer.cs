@@ -8,12 +8,24 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
+    private static readonly bool BundledGlimmer = File.Exists(GlimmerProfile.BundledBinary);
+
+    private void SyncInstalledGlimmer()
+    {
+        if (settings.EngineMode == EngineMode.Glimmer)
+        {
+            runtime.Glimmer = GlimmerProfile.Installed(paths, settings);
+            runtime.Candidate = null;
+        }
+        else if (runtime.Glimmer?.Binary == GlimmerProfile.BundledBinary)
+            runtime.Glimmer = null;
+    }
 #if FORJA_DEVELOPMENT
     private bool preferGlimmer;
 
     private void SelectLocalDefault()
     {
-        if (!IsLoaded || busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)
+        if (BundledGlimmer || !IsLoaded || busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)
             || lightChat != null || lightStart != null) return;
         var supported = settings.Mode == AppMode.Programming && BasaltCandidate.Supports(settings, hardware?.SelectedGpu);
         var glimmer = supported && GlimmerAvailable() && (runtime.Glimmer != null || preferGlimmer && settings.UseRecommendedEngine);
@@ -87,7 +99,11 @@ public partial class MainWindow
         });
     }
 #else
-    private void RefreshGlimmer(bool available) { }
+    private void RefreshGlimmer(bool available)
+    {
+        if (available && runtime.Glimmer != null) StartButton.Content = "Iniciar Glimmer";
+        else if (available && settings.EngineMode == EngineMode.Basalt) StartButton.Content = "Iniciar Qwen4";
+    }
     private void GlimmerLaunch_Click(object sender, RoutedEventArgs e) { }
 #endif
 }

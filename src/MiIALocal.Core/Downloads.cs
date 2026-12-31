@@ -354,6 +354,8 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             && (settings.EngineMode switch
             {
                 EngineMode.Basalt => BasaltProfile.IsPrepared(paths),
+                EngineMode.Glimmer => File.Exists(GlimmerProfile.BundledBinary)
+                    && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file))),
                 EngineMode.Qwen4 => QwenPlannerProfile.IsPrepared(paths, settings),
                 EngineMode.Inkling => File.Exists(paths.InklingEngineExe) && File.Exists(paths.InklingDraftPath(settings))
                     && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file))),

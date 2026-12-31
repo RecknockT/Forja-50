@@ -196,6 +196,7 @@ public partial class MainWindow
         ChatPermissions.Foreground = PermissionChoice.SelectedIndex == (int)PermissionMode.Full ? Brushes.Orange : new SolidColorBrush(Color.FromRgb(137, 217, 198));
         var engine = settings.EngineMode switch
         {
+            EngineMode.Glimmer => "Glimmer 1.5 · Alto",
             EngineMode.Basalt when runtime.Glimmer != null => "Glimmer 1.5 · Alto",
             EngineMode.Basalt when runtime.Candidate != null => "Qwen4 · Basalt 0.12",
             EngineMode.Basalt => settings.UseUncensored ? "Qwen4 Uncensored · Basalt" : "Qwen4 · Basalt",

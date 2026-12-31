@@ -26,7 +26,7 @@ public static class PreparationStorage
         else if (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)))
         {
             var drive = Path.GetPathRoot(paths.ModelDirectoryPath(settings))!;
-            if (settings.EngineMode is EngineMode.NInfer5080 or EngineMode.Basalt)
+            if (settings.EngineMode is EngineMode.NInfer5080 or EngineMode.Basalt or EngineMode.Glimmer)
             {
                 var asset = ReleaseProfile.ModelFor(settings);
                 var remaining = asset.Bytes!.Value - VerifiedDownloader.PersistedBytes(asset, paths.ActiveModelPath(settings));

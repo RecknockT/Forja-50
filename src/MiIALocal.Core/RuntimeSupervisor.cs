@@ -121,9 +121,11 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             var preset = GpuProfiles.For(gpu);
             if (settings.HardwareProfileId != preset.Id) throw new InvalidOperationException("La placa cambió. Volvé a comprobar el equipo y preparar su motor antes de iniciar.");
             GpuProfiles.ValidateBackend(settings);
-            var basalt = settings.EngineMode == EngineMode.Basalt;
+            var installedGlimmer = settings.EngineMode == EngineMode.Glimmer;
+            var basalt = settings.EngineMode == EngineMode.Basalt || installedGlimmer;
+            if (installedGlimmer) Glimmer = GlimmerProfile.Installed(paths, settings);
             var glimmer = Glimmer;
-            if (glimmer != null && (!BasaltCandidate.Supports(settings, gpu) || !glimmer.Available))
+            if (glimmer != null && (!(installedGlimmer ? gpu.IsRtx50 : BasaltCandidate.Supports(settings, gpu)) || !glimmer.Available))
                 throw new InvalidOperationException("Revisá Glimmer local y el contexto de 96K o 128K antes de iniciar.");
             var candidate = glimmer == null && BasaltCandidate.Supports(settings, gpu) ? Candidate : null;
             var qwen4 = basalt || settings.EngineMode == EngineMode.Qwen4;
@@ -132,7 +134,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             var poly = PolyStrataProfile.Active(settings);
             var engineExe = settings.EngineMode switch
             {
-                EngineMode.Basalt => glimmer?.Binary ?? BasaltProfile.Python(paths),
+                EngineMode.Basalt or EngineMode.Glimmer => glimmer?.Binary ?? BasaltProfile.Python(paths),
                 EngineMode.Qwen4 when poly => PolyStrataProfile.Python(paths),
                 EngineMode.Qwen4 => QwenPlannerProfile.EnginePath(paths),
                 EngineMode.Inkling => paths.InklingEngineExe,
@@ -196,7 +198,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 SetState(RuntimeState.Loading, loadProgress.Title);
                 model = settings.EngineMode switch
                 {
-                    EngineMode.Basalt when glimmer != null => glimmer.Launch(paths, gpu, context, ModelPort, modelKey,
+                    EngineMode.Basalt or EngineMode.Glimmer when glimmer != null => glimmer.Launch(paths, gpu, context, ModelPort, modelKey,
                         modelLog, BeforeLoad?.FreeMiB ?? gpu.FreeMiB),
                     EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog,
                         BeforeLoad?.FreeMiB ?? gpu.FreeMiB, settings.ReasoningLevel, candidate),

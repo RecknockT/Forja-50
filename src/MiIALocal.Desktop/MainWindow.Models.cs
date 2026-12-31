@@ -10,6 +10,7 @@ public partial class MainWindow
 
     private ModelId CurrentModel => settings.EngineMode switch
     {
+        EngineMode.Glimmer => ModelId.Glimmer,
         EngineMode.Basalt when settings.UseUncensored => ModelId.Uncensored,
         EngineMode.Basalt when runtime?.Glimmer != null => ModelId.Glimmer,
         EngineMode.Basalt when runtime?.Candidate != null => ModelId.Candidate,
@@ -34,11 +35,11 @@ public partial class MainWindow
             yield return new(ModelId.Swift, "Qwen Swift · Alternativo");
             yield break;
         }
-        var glimmer = false;
+        var localContext = settings.EngineMode != EngineMode.Basalt || !BasaltProfile.Expanded(settings.ContextTokens);
+        var glimmer = BundledGlimmer && !string.IsNullOrWhiteSpace(gpu.Uuid);
         var candidate = false;
 #if FORJA_DEVELOPMENT
-        var localContext = settings.EngineMode != EngineMode.Basalt || !BasaltProfile.Expanded(settings.ContextTokens);
-        glimmer = localContext && GlimmerAvailable();
+        glimmer |= localContext && GlimmerAvailable();
         candidate = localContext && OptimizedBasalt.Available;
 #endif
         if (glimmer) yield return new(ModelId.Glimmer, "Glimmer 1.5 · Alto · Recomendado");
