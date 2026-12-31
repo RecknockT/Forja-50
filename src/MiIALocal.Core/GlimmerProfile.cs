@@ -4,8 +4,9 @@ namespace MiIALocal.Core;
 
 public sealed class GlimmerProfile(string artifacts, bool testDraftVision = false, bool testDirectTools = false, bool testPrepare = false, string? testPackDirectory = null)
 {
+    public const int MinimumFreeMiB = 14600;
     internal const string ModelId = "muse-glimmer-1.5-30b";
-    internal static readonly DownloadAsset Model = new("glimmer-local", "Glimmer 1.5 · Alto", "",
+    public static readonly DownloadAsset Model = new("glimmer-local", "Glimmer 1.5 · Alto", "",
         "e0b81b8b2c1afbb273586f0991643aee34af4b06611a611734d6c5dd0f441c77", "Muse-Glimmer-1.5-30B.muse", 16738419272);
     public string Binary { get; } = Path.GetFullPath(Path.Combine(artifacts,
         (testDraftVision, testDirectTools) switch
@@ -32,7 +33,7 @@ public sealed class GlimmerProfile(string artifacts, bool testDraftVision = fals
     {
         if (!gpu.IsSupported || gpu.IsRtx3090 || !gpu.HasRequiredMemory || string.IsNullOrWhiteSpace(gpu.Uuid))
             throw new InvalidOperationException("Glimmer requiere una RTX 50 de escritorio compatible.");
-        if (free < 14600) throw new InvalidOperationException("Liberá al menos 14.600 MiB de VRAM para abrir Glimmer.");
+        if (free < MinimumFreeMiB) throw new InvalidOperationException("Liberá al menos 14.600 MiB de VRAM para abrir Glimmer.");
         return OwnedProcess.Start(Binary, Arguments(context, port), Path.GetDirectoryName(Binary)!, log,
             new Dictionary<string, string>
             {

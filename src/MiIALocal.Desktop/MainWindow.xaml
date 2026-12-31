@@ -377,7 +377,7 @@
               <ComboBoxItem Content="Qwen Swift · KVMem · RTX 3090 y compatibilidad"/>
               <ComboBoxItem Content="Inkling 2 Mini · secundario RTX 50"/>
               <ComboBoxItem Content="Qwen4 · llama.cpp + MTP · respaldo"/>
-              <ComboBoxItem Content="Qwen4 original · Basalt NVFP4 + DFlash 2 · principal RTX 50"/>
+              <ComboBoxItem x:Name="StandardChoice" Content="Qwen4 original · Basalt NVFP4 + DFlash 2 · principal RTX 50"/>
               <ComboBoxItem Content="Qwen4 Uncensored · Basalt NVFP4 + DFlash 2 · RTX 50"/>
             </ComboBox>
             <TextBlock x:Name="ModeHint" Foreground="#ABADB5" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
@@ -408,12 +408,12 @@
                     <TextBlock Text="Motor del chat · Desarrollo" FontWeight="SemiBold" FontSize="14"/>
                     <ComboBox x:Name="LocalEngine" SelectedIndex="0" Margin="0,8,0,6" Padding="8"
                               SelectionChanged="LocalEngine_Changed" AutomationProperties.Name="Motor local de desarrollo">
-                      <ComboBoxItem Content="Qwen4 · Basalt 0.10 · Predeterminado"/>
+                      <ComboBoxItem Content="Qwen4 · Basalt 0.10 · Rápido"/>
                       <ComboBoxItem x:Name="CandidateChoice" Content="Qwen4 · Basalt 0.12 · Visión bajo demanda"/>
-                      <ComboBoxItem x:Name="GlimmerChoice" Content="Glimmer 1.5 · Optimizado · Alto"/>
+                      <ComboBoxItem x:Name="GlimmerChoice" Content="Glimmer 1.5 · Alto · Recomendado"/>
                     </ComboBox>
                     <TextBlock TextWrapping="Wrap" Foreground="#ABADB5" FontSize="12"
-                               Text="Solo para esta sesión en 96K o 128K. Detené la IA para cambiar de motor. Al volver a abrir Forja se usa Qwen4 con Basalt 0.10."/>
+                               Text="Glimmer en alto para programación. Qwen4 para respuestas rápidas. Detené la IA para cambiar de motor durante esta sesión."/>
                   </StackPanel>
                   <StackPanel x:Name="GlimmerPanel" Visibility="Collapsed" Margin="0,20,0,0">
                     <TextBlock Text="Glimmer 1.5 · Consola independiente" FontWeight="SemiBold" FontSize="14"/>

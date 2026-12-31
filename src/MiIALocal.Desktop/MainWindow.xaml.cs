@@ -117,6 +117,9 @@ public partial class MainWindow : Window
                 SmokeGpuProfiles(profileReport);
                 exiting = true; Close(); return;
             }
+#if FORJA_DEVELOPMENT
+            preferGlimmer = normalLaunch;
+#endif
             await InspectHardwareAsync();
             if (settings.Mode == AppMode.Visual) ApplyWorkspaceToUi();
             if (App.Arguments.Contains("--preview-visual")) { settings.Mode = AppMode.Visual; ApplyWorkspaceToUi(); RefreshControls(); }
@@ -495,8 +498,32 @@ public partial class MainWindow : Window
                 settings.EngineMode = EngineMode.NInfer5080; settings.UseRecommendedEngine = true; settings.UseRecommendedProfile = true; settings.ContextTokens = 65536;
                 settings.AutomaticContext = true;
                 hardware = new([new(0, name, memory, memory, "fixture", "GPU-fixture")], 32) { AvailableRamMiB = name.EndsWith("3090") ? 15000 : 19456 };
+#if FORJA_DEVELOPMENT
+                preferGlimmer = true;
+#endif
                 ApplyHardwareProfile(); RefreshControls();
 #if FORJA_DEVELOPMENT
+                if (GlimmerAvailable())
+                {
+                    if (runtime.Glimmer != OptimizedGlimmer || settings.ContextTokens != 131072 ||
+                        !ConfigurationSummary.Text.Contains("Glimmer") || ReasoningPanel.Visibility != Visibility.Collapsed)
+                        throw new InvalidDataException("Falta Glimmer en alto a 128K al abrir.");
+                    if (VerificationTarget() != (GlimmerPack, GlimmerProfile.Model) || ModelLocation.Text != GlimmerPack ||
+                        ModelFolderButton.IsEnabled || ImportButton.IsEnabled ||
+                        ChatMemoryProblem(settings.ContextTokens, hardware with { Gpus = [hardware.SelectedGpu! with { FreeMiB = 14599 }] }) == null)
+                        throw new InvalidDataException("Revisar la verificación y el mínimo de VRAM de Glimmer.");
+                    ContextChoice.SelectedIndex = 0;
+                    if (runtime.Glimmer == null || settings.ContextTokens != 98304)
+                        throw new InvalidDataException("No se mantuvo Glimmer en 96K.");
+                    ContextChoice.SelectedIndex = ContextOptions.Length;
+                    LocalEngine.SelectedIndex = 0;
+                    RefreshControls();
+                    if (runtime.Glimmer != null || !ConfigurationSummary.Text.Contains("Basalt 0.10") ||
+                        VerificationTarget().Path != paths.ActiveModelPath(settings))
+                        throw new InvalidDataException("No se conservó Qwen4 rápido.");
+                }
+                else if (runtime.Glimmer != null) throw new InvalidDataException("Glimmer no disponible.");
+                preferGlimmer = false;
                 if (GlimmerContext.SelectedIndex != 1 || !GlimmerContext.Items.Cast<System.Windows.Controls.ComboBoxItem>()
                     .Select(item => item.Tag as string).SequenceEqual(new[] { "96K", "128K", "192K", "256K", "auto" }))
                     throw new InvalidDataException("Opciones de contexto de Glimmer incorrectas.");
@@ -698,15 +725,25 @@ public partial class MainWindow : Window
         PreparationSection.IsExpanded = !ready;
     }
 
+    private string? ChatMemoryProblem(int context, HardwareReport report)
+    {
+        var problem = GpuProfiles.MemoryProblem(settings.EngineMode, context, report);
+        if (runtime.Glimmer == null || report.SelectedGpu is not { } gpu || report.Problem != null) return problem;
+        return GpuProfiles.StartRamProblem(settings.EngineMode, context, report.AvailableRamMiB)
+            ?? (gpu.FreeMiB < GlimmerProfile.MinimumFreeMiB ? $"Glimmer requiere {GlimmerProfile.MinimumFreeMiB:N0} MiB de VRAM libres." : null);
+    }
     private void RefreshControls()
     {
+#if FORJA_DEVELOPMENT
+        SelectLocalDefault();
+#endif
         var compatible = hardware?.Problem is null && hardware?.SelectedGpu is not null && Environment.OSVersion.Version.Build >= 22000;
         var available = !busy && !closing;
         var memoryProblem = compatible && settings.Mode == AppMode.Programming && runtime.State != RuntimeState.Ready
-            ? memoryUnavailable ? "Esperando medición de VRAM…" : GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware!) : null;
+            ? memoryUnavailable ? "Esperando medición de VRAM…" : ChatMemoryProblem(settings.ContextTokens, hardware!) : null;
         if (compatible && settings.Mode == AppMode.Programming && runtime.State is RuntimeState.Stopped or RuntimeState.Error)
         {
-            var options = ContextOptions.Where(tokens => GpuProfiles.MemoryProblem(settings.EngineMode, tokens, hardware!) == null);
+            var options = ContextOptions.Where(tokens => ChatMemoryProblem(tokens, hardware!) == null);
             var choices = string.Join(" · ", options.Select(tokens => $"{tokens / 1024}K"));
             ContextAvailability.Text = (choices.Length == 0 ? "Sin memoria suficiente para iniciar." : "Disponibles ahora: " + choices)
                 + (memoryProblem == null ? "" : $"\n{settings.ContextTokens / 1024}K · {memoryProblem}");
@@ -763,7 +800,7 @@ public partial class MainWindow : Window
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
         UpdateButton.IsEnabled = UpdateBadge.IsEnabled = available;
         ModelFolderButton.IsEnabled = ImportButton.IsEnabled = ContextChoice.IsEnabled;
-        VerifyModelButton.IsEnabled = available && settings.Mode == AppMode.Programming && File.Exists(paths.ActiveModelPath(settings));
+        VerifyModelButton.IsEnabled = available && settings.Mode == AppMode.Programming && File.Exists(VerificationTarget().Path);
         ImportButton.IsEnabled &= settings.EngineMode != EngineMode.Qwen4;
         CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelButton.Content = preparing || visualPane.IsPreparing ? "Pausar" : "Cancelar";
@@ -1006,6 +1043,7 @@ public partial class MainWindow : Window
     }
     private int[] ContextOptions => settings.EngineMode switch
     {
+        EngineMode.Basalt when runtime?.Glimmer != null => QwenPlannerProfile.Contexts,
         EngineMode.Basalt => BasaltProfile.Contexts(hardware),
         EngineMode.Qwen4 => QwenPlannerProfile.Contexts,
         EngineMode.Inkling => InklingProfile.Contexts,
@@ -1015,6 +1053,8 @@ public partial class MainWindow : Window
     {
         BasaltProfile.Large when mode == EngineMode.Basalt => "192K · Basalt · 64 GB · prueba inicial",
         BasaltProfile.Maximum when mode == EngineMode.Basalt => "256K · Basalt · 64 GB · experimental",
+        _ when mode == EngineMode.Basalt && runtime?.Glimmer != null => tokens == QwenPlannerProfile.Context
+            ? "96K · Glimmer · Menor consumo" : "128K · Glimmer · Recomendado",
         _ when mode == EngineMode.Basalt => $"{tokens / 1024}K · Basalt",
         _ when mode == EngineMode.Qwen4 && GpuProfiles.Is3090(settings) => $"{tokens / 1024}K · Qwen4 · RTX 3090",
         _ when mode == EngineMode.Qwen4 => $"{tokens / 1024}K · Qwen4{(tokens == QwenPlannerProfile.Context ? "" : " · experimental")}",
@@ -1070,7 +1110,12 @@ public partial class MainWindow : Window
                 : qwen4 ? "96K recomendado. 128K experimental. Forja comprueba la reserva de 512 MiB al iniciar."
                 : inkling ? "64K recomendado con caché Q8/Q8. Los perfiles experimentales de 96K y 128K usan Q8/Q4 y requieren la GPU casi libre."
                 : GpuProfiles.Is3090(settings) ? "128K inicial: 96K de historial seleccionado y 16K de reserva en GPU, con hasta 8 GiB de caché en RAM. KVMem recupera historial: no equivale a atención completa sobre 128K en GPU. Podés elegir 64K o 32K con la IA detenida." : "64K permite un historial más largo mediante KVMem y reserva hasta 4 GiB de caché en RAM. No equivale a atender 64K completos en GPU. Cambialo con la IA detenida.";
-            ModelLocation.Text = string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings);
+            if (basalt && runtime?.Glimmer != null)
+            {
+                ModeHint.Text = "Glimmer 1.5 en alto admite código e imágenes. Para PDF elegí Qwen4.";
+                ContextHint.Text = "128K recomendado. Elegí 96K para dejar más VRAM libre.";
+            }
+            ModelLocation.Text = runtime?.Glimmer?.Pack ?? (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings));
             ModeFootnote.Text = PolyStrataProfile.Active(settings) ? "RTX 3090 · KVMem sm86 · pendiente de validación física."
                 : basalt ? "RTX 5080 probada hasta 128K. 192K, 256K y RTX 5070 Ti pendientes de validación física."
                 : qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
@@ -1083,6 +1128,11 @@ public partial class MainWindow : Window
     }
     private void UpdateContextDetail()
     {
+        if (settings.EngineMode == EngineMode.Basalt && runtime?.Glimmer != null)
+        {
+            DetailLabel.Text = $"Glimmer · Alto · {settings.ContextTokens / 1024}K · {GlimmerProfile.MinimumFreeMiB:N0} MiB libres para iniciar.";
+            return;
+        }
         if (settings.EngineMode == EngineMode.Basalt)
         {
             DetailLabel.Text = $"Basalt · {settings.ContextTokens / 1024}K · {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB libres para iniciar.";
@@ -1150,6 +1200,11 @@ public partial class MainWindow : Window
     {
         if (settings is null || ConfigurationSummary is null) return;
         if (settings.Mode == AppMode.Visual && visualPane is not null) { ConfigurationSummary.Text = visualPane.Summary; return; }
+        if (settings.EngineMode == EngineMode.Basalt && runtime?.Glimmer != null)
+        {
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\nGlimmer 1.5 · Alto · 15 borradores\nCaché de conversaciones e imágenes en RAM\nContexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {GlimmerProfile.MinimumFreeMiB:N0} MiB";
+            return;
+        }
         if (settings.EngineMode == EngineMode.Basalt)
         {
             ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
@@ -1693,11 +1748,15 @@ public partial class MainWindow : Window
         }
         paths.SaveSettings(settings); ModelLocation.Text = settings.ModelDirectory; RefreshControls();
     }
+    private (string Path, DownloadAsset Asset) VerificationTarget() => runtime.Glimmer is { } glimmer
+        ? (glimmer.Pack, GlimmerProfile.Model)
+        : (paths.ActiveModelPath(settings), ReleaseProfile.ModelFor(settings));
+
     private async void VerifyModel_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
     {
         var files = new List<(string Path, DownloadAsset Asset)>
         {
-            (paths.ActiveModelPath(settings), ReleaseProfile.ModelFor(settings))
+            VerificationTarget()
         };
         if (settings.EngineMode == EngineMode.Qwen4)
             files.Add((QwenPlannerProfile.ModelPath(paths, settings, QwenPlannerProfile.Embeddings), QwenPlannerProfile.Embeddings));
@@ -1718,7 +1777,9 @@ public partial class MainWindow : Window
                         Progress.Value = total > 0 ? 100d * done / total : 0;
                         DetailLabel.Text = $"{done / 1073741824d:N1} de {total / 1073741824d:N1} GiB · {Progress.Value:0} %";
                     })))
-                    throw new InvalidDataException($"Falta {asset.Name} o su contenido no coincide. Usá Preparar IA para repararlo.");
+                    throw new InvalidDataException(asset == GlimmerProfile.Model
+                        ? "El paquete local de Glimmer no coincide con la versión verificada."
+                        : $"Falta {asset.Name} o su contenido no coincide. Usá Preparar IA para repararlo.");
             }
             StatusLabel.Text = "Integridad del modelo verificada.";
             DetailLabel.Text = "La huella SHA-256 coincide con la esperada.";
@@ -1820,7 +1881,7 @@ public partial class MainWindow : Window
         ApplyHardwareProfile();
         var gpu = hardware.SelectedGpu!;
         GpuProfiles.ValidateBackend(settings);
-        if (runtime.State != RuntimeState.Ready && GpuProfiles.MemoryProblem(settings.EngineMode, settings.ContextTokens, hardware) is { } issue)
+        if (runtime.State != RuntimeState.Ready && ChatMemoryProblem(settings.ContextTokens, hardware) is { } issue)
             throw new InvalidOperationException(issue);
         var selected = runtime.Browsing ? CurrentSession() : null;
         var project = settings.LastProject;

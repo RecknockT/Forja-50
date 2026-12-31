@@ -2,7 +2,7 @@
 
 # Forja 50
 
-En desarrollo se pueden probar Glimmer optimizado y Qwen4 con Basalt 0.12 desde el [selector de motores](docs/MUSE-WINDOWS.md#selector-de-desarrollo). Qwen4 con Basalt 0.10 sigue como predeterminado en RTX 50.
+En desarrollo, el [selector de motores](docs/MUSE-WINDOWS.md#selector-de-desarrollo) elige Glimmer optimizado en alto cuando está disponible en el perfil recomendado de RTX 50. Usá 128K para programación o 96K para ahorrar VRAM. Qwen4 con Basalt 0.10 es la alternativa rápida y sigue siendo el predeterminado del instalador. Basalt 0.12 permanece experimental.
 
 [Mapa de código, documentación y pruebas](docs/MAP.md) · [Guía para agentes](AGENTS.md)
 

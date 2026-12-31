@@ -26,7 +26,7 @@ public partial class MainWindow
             return;
         }
 
-        var minimum = GpuProfiles.MinimumFreeMiB(settings, gpu);
+        var minimum = runtime.Glimmer != null ? GlimmerProfile.MinimumFreeMiB : GpuProfiles.MinimumFreeMiB(settings, gpu);
         var ramMinimum = GpuProfiles.MinimumRamMiB(settings.EngineMode, settings.ContextTokens);
         var ram = hardware.AvailableRamMiB;
         var loaded = runtime.ProcessesHealthy;

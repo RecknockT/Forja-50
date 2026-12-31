@@ -1,5 +1,7 @@
 # Forja 50 · Mapa del repositorio
 
+**Inicio de desarrollo en RTX 50** · [Glimmer en alto y Qwen4 rápido](MUSE-WINDOWS.md#selector-de-desarrollo) · [Selección](../src/MiIALocal.Desktop/MainWindow.Glimmer.cs) · [Pruebas de perfiles en SmokeGpuProfiles](../src/MiIALocal.Desktop/MainWindow.xaml.cs)
+
 **Comparación en alto** · [Glimmer con RAM y Qwen4](GLIMMER-QWEN-RAM.md) · [Correcciones](ram-correcciones-5080.csv) · [Texto](ram-texto-5080.csv) · [Herramientas](ram-herramientas-5080.csv) · [Visión](ram-vision-5080.csv) · [Regiones](ram-regiones-5080.csv) · [Frío](ram-frio-5080.csv)
 
 **RAM de Glimmer** · [Checkpoints, conversaciones e imágenes](GLIMMER-RAM.md) · [Mediciones por turno](glimmer-ram.csv)

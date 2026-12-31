@@ -14,7 +14,9 @@ Consultá [comparación y memoria en 96K y 128K](VISION-ADAPTATIVA.md) y el [dia
 
 ## Selector de desarrollo
 
-Compilar con `-p:ForjaDevelopment=true`. En Programación, con el entorno de Qwen4 ya preparado, elegir Basalt estándar y 96K o 128K. Con la IA detenida, **Motor del chat · Desarrollo** permite seleccionar el motor disponible para esa sesión. Para volver, detener la IA y seleccionar Qwen4 con Basalt 0.10. Al reiniciar Forja se usa el perfil instalado. La selección no se guarda. En la 3090 sigue KVMem sm86. Los ensayos físicos corresponden a la 5080.
+Compilar con `-p:ForjaDevelopment=true`. En Programación, con el entorno de Qwen4 preparado y el perfil estándar recomendado de RTX 50, Forja elige Glimmer en alto al abrir si encuentra el ejecutable y el paquete locales. Se recomiendan 128K y se conserva una elección manual de 96K para ahorrar VRAM. Automático usa 128K cuando hay memoria suficiente para iniciar Glimmer. Se requieren 14 600 MiB de VRAM y 19 456 MiB de RAM libres en ambos contextos. Ver la [comparación](GLIMMER-QWEN-RAM.md).
+
+Con la IA detenida, **Motor del chat · Desarrollo** permite elegir Qwen4 con Basalt 0.10 para respuestas rápidas durante la sesión. Al reiniciar se vuelve a la recomendación. Si faltan los archivos de Glimmer se conserva Qwen4. El control de integridad manual comprueba el paquete seleccionado. Al iniciar se reutiliza la comprobación si coincide la huella guardada del archivo. Los perfiles de pruebas explícitos se mantienen independientes. En la 3090 sigue KVMem sm86. Los ensayos físicos corresponden a la 5080.
 
 - Qwen4 con 0.12 usa el motor local de `artifacts/vision12/src`, el intérprete de 0.10 y configuración y caché propias en `artifacts/vision12/forja-run`. Ver [visión bajo demanda](BASALT-VISION.md).
 - Glimmer usa `artifacts/muse-optimized/muse.exe` con el paquete local verificado, razonamiento alto y 15 borradores. Admite texto e imágenes. El selector no descarga archivos. El botón de consola abre ese mismo motor por separado.
