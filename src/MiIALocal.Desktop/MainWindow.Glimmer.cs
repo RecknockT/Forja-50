@@ -10,22 +10,19 @@ public partial class MainWindow
 {
 #if FORJA_DEVELOPMENT
     private bool preferGlimmer;
-    private bool selectingDefault;
 
     private void SelectLocalDefault()
     {
         if (!IsLoaded || busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error)
             || lightChat != null || lightStart != null) return;
         var supported = settings.Mode == AppMode.Programming && BasaltCandidate.Supports(settings, hardware?.SelectedGpu);
-        var index = LocalEngine.SelectedIndex;
-        if (!supported || index == 1 && !OptimizedBasalt.Available || index == 2 && !GlimmerAvailable())
-            index = 0;
-        else if (preferGlimmer && settings.UseRecommendedEngine && GlimmerAvailable())
-            index = 2;
-        if (index == LocalEngine.SelectedIndex) return;
-        selectingDefault = true;
-        try { LocalEngine.SelectedIndex = index; }
-        finally { selectingDefault = false; }
+        var glimmer = supported && GlimmerAvailable() && (runtime.Glimmer != null || preferGlimmer && settings.UseRecommendedEngine);
+        var candidate = supported && !glimmer && runtime.Candidate != null && OptimizedBasalt.Available;
+        if (glimmer == (runtime.Glimmer != null) && candidate == (runtime.Candidate != null)) return;
+        runtime.Glimmer = glimmer ? OptimizedGlimmer : null;
+        runtime.Candidate = candidate ? OptimizedBasalt : null;
+        ApplyModeToUi();
+        UpdateContextDetail();
     }
 
     private static readonly string GlimmerArtifacts = Path.GetFullPath(
@@ -36,19 +33,13 @@ public partial class MainWindow
     private static readonly string GlimmerPack = OptimizedGlimmer.Pack;
 
     private bool GlimmerAvailable() =>
-        hardware?.SelectedGpu is { IsRtx3090: false, IsSupported: true, HasRequiredMemory: true } gpu &&
+        hardware?.SelectedGpu is { IsRtx50: true, HasRequiredMemory: true } gpu &&
         !string.IsNullOrWhiteSpace(gpu.Uuid) && File.Exists(GlimmerExe) && File.Exists(GlimmerPack);
 
     private void RefreshGlimmer(bool available)
     {
         var supported = settings.Mode == AppMode.Programming && BasaltCandidate.Supports(settings, hardware?.SelectedGpu);
-        var hasBasalt = OptimizedBasalt.Available;
         var hasGlimmer = GlimmerAvailable();
-        CandidateChoice.IsEnabled = hasBasalt;
-        GlimmerChoice.IsEnabled = hasGlimmer;
-        LocalEnginePanel.Visibility = supported && (hasBasalt || hasGlimmer)
-            ? Visibility.Visible : Visibility.Collapsed;
-        LocalEngine.IsEnabled = available && lightChat == null && lightStart == null;
         if (available && supported && (hasGlimmer || runtime.Candidate != null))
             StartButton.Content = runtime.Glimmer != null ? "Iniciar Glimmer" :
                 runtime.Candidate != null ? "Iniciar Qwen4 · 0.12" : "Iniciar Qwen4";
@@ -59,21 +50,8 @@ public partial class MainWindow
             MemoryTest.ToolTip = "Esta prueba está disponible con Qwen4.";
             ReasoningPanel.Visibility = Visibility.Collapsed;
         }
-        GlimmerPanel.Visibility = GlimmerAvailable() ? Visibility.Visible : Visibility.Collapsed;
+        GlimmerPanel.Visibility = hasGlimmer && AdvancedModels.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         GlimmerLaunch.IsEnabled = GlimmerContext.IsEnabled = available && lightChat == null && lightStart == null;
-    }
-
-    private void LocalEngine_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (runtime == null || !IsLoaded) return;
-        if (!selectingDefault) preferGlimmer = false;
-        runtime.Candidate = LocalEngine.SelectedIndex == 1 ? OptimizedBasalt : null;
-        runtime.Glimmer = LocalEngine.SelectedIndex == 2 ? OptimizedGlimmer : null;
-        StandardChoice.Content = runtime.Glimmer != null ? "Glimmer 1.5 · Alto · RTX 50" :
-            "Qwen4 original · Basalt NVFP4 + DFlash 2 · RTX 50";
-        ApplyModeToUi();
-        UpdateContextDetail();
-        if (!selectingDefault) RefreshControls();
     }
 
     private async void GlimmerLaunch_Click(object sender, RoutedEventArgs e)
@@ -109,7 +87,6 @@ public partial class MainWindow
         });
     }
 #else
-    private void LocalEngine_Changed(object sender, SelectionChangedEventArgs e) { }
     private void RefreshGlimmer(bool available) { }
     private void GlimmerLaunch_Click(object sender, RoutedEventArgs e) { }
 #endif

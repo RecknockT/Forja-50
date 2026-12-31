@@ -8,5 +8,5 @@ $process = Start-Process -FilePath $Aplicacion -ArgumentList '--data-root',('"'+
 if (!$process.WaitForExit(30000)) { $process.Kill(); throw 'La prueba de perfiles no terminó.' }
 if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $report)) { throw 'Falta el resultado de perfiles.' }
 $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
-if ($result.status -ne 'PASS' -or $result.profiles -ne 3 -or $result.gpuStarted) { throw "Fallaron los perfiles: $($result | ConvertTo-Json -Compress)" }
-Write-Output 'PASS perfiles: Basalt y respaldo en RTX 50, voz a 96K y bloqueo a 128K, KVMem sm86 en RTX 3090'
+if ($result.status -ne 'PASS' -or $result.profiles -ne 4 -or !$result.excludedLaptop -or $result.gpuStarted) { throw "Fallaron los perfiles: $($result | ConvertTo-Json -Compress)" }
+Write-Output 'PASS perfiles simulados de RTX 5080, 5070 Ti, 4080 y 3090, selector avanzado y exclusión de Laptop'

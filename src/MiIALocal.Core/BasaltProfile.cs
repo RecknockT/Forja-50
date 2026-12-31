@@ -111,7 +111,7 @@ public static class BasaltProfile
         Expanded(context) || (context == QwenPlannerProfile.Context && freeMiB is < NormalCacheMiB)
             ? 1536 : ReserveMiB;
     public static int[] Contexts(HardwareReport? hardware) =>
-        hardware is { Has64GB: true, Problem: null, SelectedGpu.IsRtx3090: false }
+        hardware is { Has64GB: true, Problem: null, SelectedGpu.IsRtx50: true }
             ? [.. QwenPlannerProfile.Contexts, Large, Maximum] : QwenPlannerProfile.Contexts;
 
     public static void Validate(int context)

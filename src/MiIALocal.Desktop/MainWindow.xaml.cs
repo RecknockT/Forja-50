@@ -370,14 +370,15 @@ public partial class MainWindow : Window
 #if FORJA_DEVELOPMENT
             if (App.Argument("--smoke-engine") is { } engine)
             {
-                if (App.Argument("--data-root") == null || LocalEnginePanel.Visibility != Visibility.Visible ||
-                    !LocalEngine.IsEnabled || App.Argument("--smoke-preload") != null)
+                if (App.Argument("--data-root") == null || !BasaltCandidate.Supports(settings, gpu) ||
+                    !ModeChoice.IsEnabled || App.Argument("--smoke-preload") != null)
                     throw new InvalidOperationException("La prueba requiere datos aislados y el selector local disponible.");
-                LocalEngine.SelectedIndex = engine switch
+                AdvancedModels.IsChecked = engine == "basalt12";
+                ModeChoice.SelectedValue = engine switch
                 {
-                    "glimmer" when GlimmerChoice.IsEnabled => 2,
-                    "basalt12" when CandidateChoice.IsEnabled => 1,
-                    "basalt10" => 0,
+                    "glimmer" when GlimmerAvailable() => ModelId.Glimmer,
+                    "basalt12" when OptimizedBasalt.Available => ModelId.Candidate,
+                    "basalt10" => ModelId.Fast,
                     _ => throw new InvalidOperationException("Motor de prueba no disponible.")
                 };
                 if ((runtime.Glimmer != null) != (engine == "glimmer") || (runtime.Candidate != null) != (engine == "basalt12"))
@@ -516,9 +517,10 @@ public partial class MainWindow : Window
                     if (runtime.Glimmer == null || settings.ContextTokens != 98304)
                         throw new InvalidDataException("No se mantuvo Glimmer en 96K.");
                     ContextChoice.SelectedIndex = ContextOptions.Length;
-                    LocalEngine.SelectedIndex = 0;
+                    var accepted = settings.LicenseAccepted;
+                    ModeChoice.SelectedValue = ModelId.Fast;
                     RefreshControls();
-                    if (runtime.Glimmer != null || !ConfigurationSummary.Text.Contains("Basalt 0.10") ||
+                    if (runtime.Glimmer != null || settings.LicenseAccepted != accepted || !ConfigurationSummary.Text.Contains("Basalt 0.10") ||
                         VerificationTarget().Path != paths.ActiveModelPath(settings))
                         throw new InvalidDataException("No se conservó Qwen4 rápido.");
                 }
@@ -527,27 +529,24 @@ public partial class MainWindow : Window
                 if (GlimmerContext.SelectedIndex != 1 || !GlimmerContext.Items.Cast<System.Windows.Controls.ComboBoxItem>()
                     .Select(item => item.Tag as string).SequenceEqual(new[] { "96K", "128K", "192K", "256K", "auto" }))
                     throw new InvalidDataException("Opciones de contexto de Glimmer incorrectas.");
-                if (name.EndsWith("3090") && GlimmerPanel.Visibility != Visibility.Collapsed)
-                    throw new InvalidDataException("Glimmer no corresponde a la RTX 3090.");
-                if (!name.EndsWith("3090") && File.Exists(GlimmerExe) && File.Exists(GlimmerPack)
-                    && GlimmerPanel.Visibility != Visibility.Visible)
-                    throw new InvalidDataException("Falta el selector local de Glimmer.");
-                if (name.EndsWith("3090") && LocalEnginePanel.Visibility != Visibility.Collapsed)
-                    throw new InvalidDataException("Los motores de desarrollo no corresponden a la RTX 3090.");
-                if (LocalEnginePanel.Visibility == Visibility.Visible)
+                if (GlimmerPanel.Visibility != Visibility.Collapsed)
+                    throw new InvalidDataException("La consola debe estar en opciones avanzadas.");
+                if (!name.EndsWith("3090"))
                 {
+                    AdvancedModels.IsChecked = true;
                     if (OptimizedBasalt.Available)
                     {
-                        LocalEngine.SelectedIndex = 1;
+                        ModeChoice.SelectedValue = ModelId.Candidate;
                         if (runtime.Candidate == null || runtime.Glimmer != null) throw new InvalidDataException("Falta el candidato de Basalt.");
                     }
                     if (GlimmerAvailable())
                     {
-                        LocalEngine.SelectedIndex = 2;
+                        ModeChoice.SelectedValue = ModelId.Glimmer;
                         if (runtime.Glimmer == null || runtime.Candidate != null || ReasoningPanel.Visibility != Visibility.Collapsed)
                             throw new InvalidDataException("Falta Glimmer en alto.");
                     }
-                    LocalEngine.SelectedIndex = 0;
+                    ModeChoice.SelectedValue = ModelId.Fast;
+                    AdvancedModels.IsChecked = false;
                     if (runtime.Candidate != null || runtime.Glimmer != null) throw new InvalidDataException("No se recuperó el motor instalado.");
                 }
                 var beforeGlimmer = settings.ContextTokens;
@@ -569,11 +568,11 @@ public partial class MainWindow : Window
                 if (settings.ContextTokens != 131072) throw new InvalidDataException("No recuperó 128K automático.");
                 if (name.EndsWith("3090"))
                 {
-                    if (ModeChoice.SelectedIndex != 2 || ((System.Windows.Controls.ComboBoxItem)ModeChoice.Items[1]).IsEnabled || settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3 || !ConfigurationSummary.Text.Contains("PolyStrata"))
-                        throw new InvalidDataException("La 3090 no eligió KVMem/128K o permite el motor RTX 50.");
-                    ModeChoice.SelectedIndex = 1;
-                    if (settings.EngineMode != EngineMode.Qwen4 || ModeChoice.SelectedIndex != 2) throw new InvalidDataException("Se aceptó un motor incompatible.");
-                    ModeChoice.SelectedIndex = 0;
+                    if (AdvancedModels.Visibility != Visibility.Collapsed ||
+                        !VisibleModels().SequenceEqual([ModelId.Qwen, ModelId.Swift]) || CurrentModel != ModelId.Qwen ||
+                        settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3 || !ConfigurationSummary.Text.Contains("PolyStrata"))
+                        throw new InvalidDataException("La 3090 requiere Qwen4 y Swift con KVMem.");
+                    ModeChoice.SelectedValue = ModelId.Swift;
                     foreach (var tokens in new[] { 65536, 32768, 131072 })
                     {
                         ContextChoice.SelectedIndex = Array.IndexOf(ContextOptions, tokens);
@@ -585,13 +584,18 @@ public partial class MainWindow : Window
                     if (advanced.ContextTokens != 131072) throw new InvalidDataException("La configuración avanzada perdió 128K.");
                     advanced.Close();
                 }
-                else if (ModeChoice.SelectedIndex != 3 || settings.ContextTokens != QwenPlannerProfile.ExtendedContext || !ConfigurationSummary.Text.Contains("Basalt NVFP4")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
+                else if (CurrentModel != ModelId.Fast || settings.ContextTokens != QwenPlannerProfile.ExtendedContext || !ConfigurationSummary.Text.Contains("Basalt NVFP4")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
                 else
                 {
-                    ModeChoice.SelectedIndex = 4;
+                    var expected = new List<ModelId> { ModelId.Fast, ModelId.Uncensored };
+#if FORJA_DEVELOPMENT
+                    if (GlimmerAvailable()) expected.Insert(0, ModelId.Glimmer);
+#endif
+                    if (!VisibleModels().SequenceEqual(expected)) throw new InvalidDataException("Lista principal incorrecta en RTX 50.");
+                    ModeChoice.SelectedValue = ModelId.Uncensored;
                     if (!settings.UseUncensored || ReleaseProfile.ModelFor(settings) != BasaltProfile.Uncensored)
                         throw new InvalidDataException("No se pudo seleccionar Uncensored.");
-                    ModeChoice.SelectedIndex = 3;
+                    ModeChoice.SelectedValue = ModelId.Fast;
                     if (settings.UseUncensored || ReleaseProfile.ModelFor(settings) != BasaltProfile.Model)
                         throw new InvalidDataException("No se pudo volver a Qwen4.");
                     if (name.EndsWith("5080"))
@@ -634,6 +638,8 @@ public partial class MainWindow : Window
                     foreach (var context in new[] { BasaltProfile.Large, BasaltProfile.Maximum })
                     {
                         ContextChoice.SelectedIndex = Array.IndexOf(ContextOptions, context);
+                        if (VisibleModels().Any(id => id is ModelId.Glimmer or ModelId.Candidate))
+                            throw new InvalidDataException("Se ofreció un motor local fuera de 96K o 128K.");
                         if (settings.ContextTokens != context || VoiceChoice.IsEnabled || MemoryTest.Visibility != Visibility.Visible)
                             throw new InvalidDataException("Error al seleccionar contexto con 64 GB.");
                     }
@@ -641,13 +647,40 @@ public partial class MainWindow : Window
                     ApplyHardwareProfile();
                     if (settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3)
                         throw new InvalidDataException("No se restauró 128K al volver a 32 GB.");
-                    ModeChoice.SelectedIndex = 2;
+                    AdvancedModels.IsChecked = true;
+                    if (!VisibleModels().Contains(ModelId.Inkling)) throw new InvalidDataException("Falta Inkling en avanzados.");
+                    ModeChoice.SelectedValue = ModelId.Qwen;
+                    AdvancedModels.IsChecked = false;
+                    if (!VisibleModels().Contains(ModelId.Qwen) || VisibleModels().Contains(ModelId.Inkling) ||
+                        ModeChoice.SelectedValue is not ModelId.Qwen) throw new InvalidDataException("Se perdió el respaldo activo.");
                     ContextChoice.SelectedIndex = 1;
                     if (settings.UseRecommendedEngine || settings.EngineMode != EngineMode.Qwen4 || VoiceChatButton.IsEnabled)
                         throw new InvalidDataException("El respaldo debe respetar la selección manual y bloquear la voz en 128K.");
                 }
             }
-            AppPaths.AtomicWrite(report, "{\"status\":\"PASS\",\"profiles\":3,\"gpuStarted\":false}");
+            hardware = new([new(0, "NVIDIA GeForce RTX 4080", 16384, 15000, "fixture", "GPU-fixture")], 32) { AvailableRamMiB = 20000 };
+            settings.EngineMode = EngineMode.Basalt;
+            settings.UseRecommendedEngine = true;
+            settings.Mode = AppMode.Visual;
+            ApplyHardwareProfile(); RefreshControls();
+            if (!VisibleModels().SequenceEqual([ModelId.Swift, ModelId.Qwen]) || CurrentModel != ModelId.Swift ||
+                settings.ContextTokens != 65536 || runtime.Glimmer != null || runtime.Candidate != null ||
+                AdvancedModels.Visibility != Visibility.Collapsed || WorkspaceChoice.IsEnabled || settings.Mode != AppMode.Programming ||
+                ReleaseProfile.KvMemEngineFor(settings) != ReleaseProfile.Engine4080)
+                throw new InvalidDataException("Perfil de RTX 4080 incorrecto.");
+            ModeChoice.SelectedValue = ModelId.Qwen;
+            ApplyHardwareProfile(); RefreshControls();
+            if (CurrentModel != ModelId.Qwen || settings.ContextTokens != 98304 || PolyStrataProfile.Active(settings))
+                throw new InvalidDataException("La RTX 4080 perdió Qwen4 con llama.cpp.");
+            ModeChoice.SelectedValue = ModelId.Swift;
+            if (settings.ContextTokens != 65536 || CurrentModel != ModelId.Swift)
+                throw new InvalidDataException("No se recuperó Swift en RTX 4080.");
+            hardware = new([new(0, "NVIDIA GeForce RTX 4080 Laptop GPU", 16384, 16384, "fixture")], 32);
+            RefreshControls();
+            if (VisibleModels().Length != 0 || ModeChoice.IsEnabled || StartButton.IsEnabled)
+                throw new InvalidDataException("No se admite la versión Laptop.");
+            ModelId[] VisibleModels() => ModeChoice.Items.Cast<ModelOption>().Select(m => m.Id).ToArray();
+            AppPaths.AtomicWrite(report, "{\"status\":\"PASS\",\"profiles\":4,\"excludedLaptop\":true,\"gpuStarted\":false}");
         }
         catch (Exception error) { AppPaths.AtomicWrite(report, System.Text.Json.JsonSerializer.Serialize(new { status = "FAIL", error = error.ToString() })); }
     }
@@ -790,13 +823,9 @@ public partial class MainWindow : Window
             StartButton.ToolTip ?? "Detené la IA antes de probar la memoria.";
         AdvancedButton.IsEnabled = ContextChoice.IsEnabled && settings.EngineMode is not (EngineMode.Inkling or EngineMode.Qwen4 or EngineMode.Basalt);
         GitHubButton.IsEnabled = ContextChoice.IsEnabled;
-        ModeChoice.IsEnabled = ContextChoice.IsEnabled;
-        if (ModeChoice.Items[1] is System.Windows.Controls.ComboBoxItem inklingChoice) inklingChoice.IsEnabled = !GpuProfiles.Is3090(settings);
-        if (ModeChoice.Items[2] is System.Windows.Controls.ComboBoxItem qwenChoice) qwenChoice.Content = GpuProfiles.Is3090(settings)
-            ? "Qwen4 · KVMem PolyStrata · principal RTX 3090" : "Qwen4 · llama.cpp + MTP · respaldo";
+        RefreshModelChoices();
+        ModeChoice.IsEnabled = AdvancedModels.IsEnabled = ContextChoice.IsEnabled && hardware?.SelectedGpu != null && lightChat == null && lightStart == null;
         ClassicChat.IsEnabled = VerifyChanges.IsEnabled = ContextChoice.IsEnabled && ReleaseProfile.AgentV2;
-        if (ModeChoice.Items[4] is System.Windows.Controls.ComboBoxItem alternative) alternative.IsEnabled = !GpuProfiles.Is3090(settings);
-        if (ModeChoice.Items[3] is System.Windows.Controls.ComboBoxItem basaltChoice) basaltChoice.IsEnabled = !GpuProfiles.Is3090(settings);
         StorageButton.IsEnabled = ContextChoice.IsEnabled;
         UpdateButton.IsEnabled = UpdateBadge.IsEnabled = available;
         ModelFolderButton.IsEnabled = ImportButton.IsEnabled = ContextChoice.IsEnabled;
@@ -807,7 +836,7 @@ public partial class MainWindow : Window
         var visual = settings.Mode == AppMode.Visual;
         var bothStopped = runtime.State is RuntimeState.Stopped or RuntimeState.Error && !visualPane.IsActive;
         RefreshGlimmer(available && compatible && bothStopped && !visual);
-        WorkspaceChoice.IsEnabled = available;
+        WorkspaceChoice.IsEnabled = available && hardware?.SelectedGpu?.IsRtx4080 != true;
         visualPane.SetAvailable(available, compatible);
         if (visual)
         {
@@ -950,7 +979,7 @@ public partial class MainWindow : Window
         if (settings is null || visualPane is null || switchingWorkspace || WorkspaceChoice.SelectedIndex < 0) return;
         var requested = WorkspaceChoice.SelectedIndex == 1 ? AppMode.Visual : AppMode.Programming;
         if (requested == settings.Mode) return;
-        if (busy || closing) { ApplyWorkspaceToUi(); return; }
+        if (busy || closing || hardware?.SelectedGpu?.IsRtx4080 == true) { ApplyWorkspaceToUi(); return; }
         if (runtime.State == RuntimeState.Ready || visualPane.IsActive)
         {
             if (MessageBox.Show(this, "Para cambiar de modo se detendrá la IA actual y se liberará su memoria. Tus archivos y resultados se conservan. ¿Continuar?", "Cambiar de modo", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
@@ -1062,6 +1091,7 @@ public partial class MainWindow : Window
         InklingProfile.MaxExperimentalContext when mode == EngineMode.Inkling => "128K · Inkling 2 Mini · experimental",
         131072 => "128K · RTX 3090 · inicial, validación física pendiente",
         65536 when mode == EngineMode.Inkling => "64K · Inkling 2 Mini",
+        65536 when GpuProfiles.Is4080(settings) => "64K · RTX 4080 · Inicial",
         65536 => GpuProfiles.Is3090(settings) ? "64K · RTX 3090 · menor uso de memoria" : "64K · experimental, pruebas básicas en 5080",
         _ => "32K · perfil de referencia"
     };
@@ -1094,7 +1124,7 @@ public partial class MainWindow : Window
         {
             VerifyChanges.IsChecked = settings.VerifyChanges;
             ClassicChat.IsChecked = settings.ClassicChat;
-            ModeChoice.SelectedIndex = basalt ? (settings.UseUncensored ? 4 : 3) : qwen4 ? 2 : inkling ? 1 : 0;
+            RefreshModelChoices();
             ModeHint.Text = basalt && settings.UseUncensored ? "Variante comunitaria con menos rechazos. Descarga independiente de 34,4 GB. Conserva los permisos de OpenCode." : basalt ? "Qwen4 con visión dinámica. Podés adjuntar capturas, imágenes y PDF al chat."
                 : qwen4 ? "Qwen4 planifica y ejecuta en el mismo chat de OpenCode."
                 : inkling ? "Inkling 2 Mini para planificar y ejecutar en OpenCode."
@@ -1116,7 +1146,8 @@ public partial class MainWindow : Window
                 ContextHint.Text = "128K recomendado. Elegí 96K para dejar más VRAM libre.";
             }
             ModelLocation.Text = runtime?.Glimmer?.Pack ?? (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings));
-            ModeFootnote.Text = PolyStrataProfile.Active(settings) ? "RTX 3090 · KVMem sm86 · pendiente de validación física."
+            ModeFootnote.Text = GpuProfiles.Is4080(settings) ? "RTX 4080 · Solo programación · Perfil experimental pendiente de validación física."
+                : PolyStrataProfile.Active(settings) ? "RTX 3090 · KVMem sm86 · pendiente de validación física."
                 : basalt ? "RTX 5080 probada hasta 128K. 192K, 256K y RTX 5070 Ti pendientes de validación física."
                 : qwen4 || inkling ? "Perfil probado en RTX 5080. Validación física en RTX 5070 Ti pendiente."
                 : "La variante Swift tiene condiciones propias para uso comercial. Visión desactivada para reservar memoria al código. La 5070 Ti y la 3090 todavía requieren validación física en Forja.";
@@ -1151,17 +1182,38 @@ public partial class MainWindow : Window
                 : $"Inkling · 64K · {minimumFree:N0} MiB libres para iniciar.";
             return;
         }
-        DetailLabel.Text = GpuProfiles.Is3090(settings) ? $"RTX 3090 · {settings.ContextTokens / 1024}K · motor sm86 · perfil inicial pendiente de validación física."
+        DetailLabel.Text = GpuProfiles.Is4080(settings) ? $"RTX 4080 · {settings.ContextTokens / 1024}K · KVMem sm89 · experimental"
+            : GpuProfiles.Is3090(settings) ? $"RTX 3090 · {settings.ContextTokens / 1024}K · motor sm86 · perfil inicial pendiente de validación física."
             : (settings.ContextTokens == 65536 ? "64K: pruebas básicas aprobadas en RTX 5080; uso prolongado y 5070 Ti pendientes de validar." : "32K: perfil de referencia. El historial se resume cuando se acerca al límite.");
     }
     private void ModeChoice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (settings is null || paths is null || populatingMode) return;
-        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || GpuProfiles.Is3090(settings) && ModeChoice.SelectedIndex is 1 or 3 or 4) { ApplyModeToUi(); return; }
+        if (ModeChoice.SelectedItem is not ModelOption choice) return;
+        if (busy || closing || runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) ||
+            !ModeChoice.IsEnabled || !ModelOptions().Contains(choice)) { ApplyModeToUi(); return; }
         var wasBasalt = settings.EngineMode == EngineMode.Basalt;
-        settings.UseUncensored = ModeChoice.SelectedIndex == 4;
-        settings.EngineMode = ModeChoice.SelectedIndex switch { 3 or 4 => EngineMode.Basalt, 2 => EngineMode.Qwen4, 1 => EngineMode.Inkling, _ => EngineMode.KvMem };
-        settings.UseRecommendedEngine = settings.EngineMode == EngineMode.Basalt || (GpuProfiles.Is3090(settings) && settings.EngineMode == EngineMode.Qwen4);
+        var sameBaseProfile = wasBasalt && !settings.UseUncensored && choice.Id is ModelId.Fast or ModelId.Glimmer or ModelId.Candidate;
+#if FORJA_DEVELOPMENT
+        preferGlimmer = choice.Id == ModelId.Glimmer;
+        runtime.Glimmer = preferGlimmer ? OptimizedGlimmer : null;
+        runtime.Candidate = choice.Id == ModelId.Candidate ? OptimizedBasalt : null;
+#endif
+        if (sameBaseProfile)
+        {
+            ApplyModeToUi(); RefreshControls(); UpdateContextDetail();
+            return;
+        }
+        settings.UseUncensored = choice.Id == ModelId.Uncensored;
+        settings.EngineMode = choice.Id switch
+        {
+            ModelId.Qwen => EngineMode.Qwen4,
+            ModelId.Inkling => EngineMode.Inkling,
+            ModelId.Swift => EngineMode.KvMem,
+            _ => EngineMode.Basalt
+        };
+        settings.UseRecommendedEngine = GpuProfiles.Is4080(settings) ? settings.EngineMode == EngineMode.KvMem
+            : settings.EngineMode == EngineMode.Basalt || (GpuProfiles.Is3090(settings) && settings.EngineMode == EngineMode.Qwen4);
         settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
         if (settings.EngineMode == EngineMode.Basalt)
         {
@@ -1207,7 +1259,8 @@ public partial class MainWindow : Window
         }
         if (settings.EngineMode == EngineMode.Basalt)
         {
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt 0.10.0 · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
+            var version = runtime?.Candidate != null ? "0.12 · Experimental" : "0.10.0";
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt {version} · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens, hardware?.SelectedGpu?.FreeMiB):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
@@ -1241,6 +1294,11 @@ public partial class MainWindow : Window
     {
         if (hardware?.SelectedGpu is not { } gpu) return;
         _ = GpuProfiles.Apply(settings, gpu);
+        if (gpu.IsRtx4080 && settings.Mode != AppMode.Programming)
+        {
+            settings.Mode = AppMode.Programming;
+            ApplyWorkspaceToUi();
+        }
         if (runtime.State is RuntimeState.Stopped or RuntimeState.Error) GpuProfiles.AdjustContext(settings, hardware);
         if (settings.EngineMode == EngineMode.Basalt && !ContextOptions.Contains(settings.ContextTokens))
             settings.ContextTokens = QwenPlannerProfile.ExtendedContext;

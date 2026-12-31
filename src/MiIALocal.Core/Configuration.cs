@@ -24,6 +24,7 @@ public static class ReleaseProfile
     public const string KvMemVersion = "0.19.1";
     public static readonly DownloadAsset Engine = KvMemAsset("ninfer", "Motor NInfer / KVMem", "50", "822b18bd904e3b04a015c56cc0ca4aaef04499e3e801548dd9cd9e2656528854", 1069379363);
     public static readonly DownloadAsset Engine3090 = KvMemAsset("ninfer-rtx30", "Motor NInfer / KVMem · RTX 3090", "30", "9dbfdcf1e893cd60ba05a7f8b5a60522a472c1a2a5772bcbcfcf6a2650c0ea9c", 1169737483);
+    public static readonly DownloadAsset Engine4080 = KvMemAsset("ninfer-rtx40", "Motor NInfer / KVMem · RTX 4080", "40", "9af7f0e7c51a77c452b66e176d9ae50a7a5c13f1bafc3dd242fb86395a796ecd", 1163191191);
     private static DownloadAsset KvMemAsset(string id, string name, string gpuFamily, string sha256, long bytes)
     {
         var file = $"kvmem-v{KvMemVersion}-windows-x64-nvidia-{gpuFamily}-unified.zip";
@@ -48,7 +49,12 @@ public static class ReleaseProfile
         EngineMode.NInfer5080 => [NativeEngine, Agent, Git, Node],
         _ => Components
     };
-    public static DownloadAsset KvMemEngineFor(AppSettings settings) => settings.HardwareProfileId == GpuProfiles.Rtx3090Id ? Engine3090 : Engine;
+    public static DownloadAsset KvMemEngineFor(AppSettings settings) => settings.HardwareProfileId switch
+    {
+        GpuProfiles.Rtx3090Id => Engine3090,
+        GpuProfiles.Rtx4080Id => Engine4080,
+        _ => Engine
+    };
     public static DownloadAsset[] ComponentsFor(AppSettings settings)
     {
         GpuProfiles.ValidateBackend(settings);

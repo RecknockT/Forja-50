@@ -31,7 +31,7 @@ public sealed class GlimmerProfile(string artifacts, bool testDraftVision = fals
 
     internal OwnedProcess Launch(AppPaths paths, GpuInfo gpu, int context, int port, string key, string log, long free)
     {
-        if (!gpu.IsSupported || gpu.IsRtx3090 || !gpu.HasRequiredMemory || string.IsNullOrWhiteSpace(gpu.Uuid))
+        if (!gpu.IsRtx50 || !gpu.HasRequiredMemory || string.IsNullOrWhiteSpace(gpu.Uuid))
             throw new InvalidOperationException("Glimmer requiere una RTX 50 de escritorio compatible.");
         if (free < MinimumFreeMiB) throw new InvalidOperationException("Liberá al menos 14.600 MiB de VRAM para abrir Glimmer.");
         return OwnedProcess.Start(Binary, Arguments(context, port), Path.GetDirectoryName(Binary)!, log,

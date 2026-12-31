@@ -398,7 +398,54 @@ await Test("VRAM: valores reales, memoria reservada y mediciones inválidas", ()
     { try { HardwareDetector.ParseMemory(invalid); throw new Exception("Se aceptó una medición inválida."); } catch (InvalidDataException) { } }
     return Task.CompletedTask;
 });
-await Test("Hardware: admitir solo las tres placas de escritorio con su memoria", () =>
+await Test("RTX 4080 de escritorio usa KVMem sm89 o Qwen4 con llama.cpp", async () =>
+{
+    var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 4080", 16384, 15000, "fixture", "GPU-fixture");
+    var settings = new AppSettings { EngineMode = EngineMode.Basalt, UseUncensored = true, LicenseAccepted = true };
+    var preset = GpuProfiles.Apply(settings, gpu);
+    Assert(preset.Id == GpuProfiles.Rtx4080Id && !preset.BasicContextProbeValidated && !settings.LicenseAccepted &&
+        settings.EngineMode == EngineMode.KvMem && settings.ContextTokens == 65536 && !settings.UseUncensored, "Perfil inicial incorrecto.");
+    settings.Tuning.Validate(settings.ContextTokens);
+    var assets = ReleaseProfile.ComponentsFor(settings);
+    Assert(assets.Contains(ReleaseProfile.Engine4080) && !assets.Contains(ReleaseProfile.Engine3090) &&
+        !assets.Contains(ReleaseProfile.Engine) && !assets.Contains(BasaltProfile.Engine) &&
+        ReleaseProfile.Engine4080.FileName.EndsWith("nvidia-40-unified.zip") &&
+        ReleaseProfile.Engine4080.Bytes == 1163191191 && ReleaseProfile.ModelFor(settings) == ReleaseProfile.Model,
+        "Descarga de motor incorrecta para Ada.");
+    var paths = new AppPaths(Path.Combine(root, "rtx4080"));
+    var package = Path.Combine(paths.Runtime, ReleaseProfile.Engine4080.Id, "kvmem-v0.19.1-windows-x64-nvidia-40-unified");
+    Assert(paths.KvMemEngineExe(settings) == Path.Combine(package, "workers", "ninfer", "ninfer-kvmem-server.exe") &&
+        paths.KvMemCudaDirectory(settings) == Path.Combine(package, "runtime", "cuda"), "Rutas de KVMem para RTX 40 incorrectas.");
+    var args4080 = RuntimeSupervisor.EngineArguments(paths.ActiveModelPath(settings), 1, 1234, "key", settings.ContextTokens, settings.Tuning);
+    Assert(args4080[Array.IndexOf(args4080, "--device") + 1] == "1" &&
+        args4080[Array.IndexOf(args4080, "--max-context") + 1] == "65536", "Inicio de Swift incorrecto.");
+    Assert(!BasaltCandidate.Supports(new AppSettings { EngineMode = EngineMode.Basalt, ContextTokens = 98304 }, gpu) &&
+        !VisualCatalog.SupportsAnimation(gpu), "Motores de otra arquitectura.");
+    settings.ContextTokens = 32768;
+    settings.UseRecommendedProfile = false;
+    GpuProfiles.Apply(settings, gpu);
+    Assert(settings.ContextTokens == 32768, "Se perdió la selección de 32K.");
+    await Throws<InvalidDataException>(() => { Ninfer5080Profile.For(gpu); return Task.CompletedTask; });
+    foreach (var mode in new[] { EngineMode.Basalt, EngineMode.Inkling, EngineMode.NInfer5080 })
+    {
+        settings.EngineMode = mode;
+        await Throws<InvalidDataException>(() => { ReleaseProfile.ComponentsFor(settings); return Task.CompletedTask; });
+    }
+    settings.EngineMode = EngineMode.Qwen4;
+    settings.UseRecommendedEngine = false;
+    settings.ContextTokens = 98304;
+    GpuProfiles.Apply(settings, gpu);
+    Assert(ReleaseProfile.ComponentsFor(settings).Contains(QwenPlannerProfile.Engine) && !PolyStrataProfile.Active(settings), "Falta el respaldo.");
+    settings.EngineMode = EngineMode.KvMem;
+    settings.HardwareProfileId = GpuProfiles.Rtx3090Id;
+    settings.ContextTokens = 131072;
+    GpuProfiles.Apply(settings, gpu);
+    Assert(settings.ContextTokens == 65536 && ReleaseProfile.KvMemEngineFor(settings) == ReleaseProfile.Engine4080,
+        "La RTX 4080 heredó el perfil de la 3090.");
+    foreach (var invalid in new[] { gpu with { Name = gpu.Name + " SUPER" }, gpu with { Name = gpu.Name + " Laptop GPU" }, gpu with { TotalMiB = 12288 } })
+        Assert(new HardwareReport([invalid], 32).SelectedGpu == null, "Se amplió el alcance de la RTX 4080.");
+});
+await Test("Hardware de escritorio y mínimos de memoria", () =>
 {
     var names = new[] { "NVIDIA GeForce RTX 5080", "NVIDIA GeForce RTX 5070 Ti", "NVIDIA GeForce RTX 5080 Laptop GPU", "NVIDIA GeForce RTX 5070 Ti Laptop GPU", "NVIDIA GeForce RTX 5070", "NVIDIA GeForce RTX 5090", "NVIDIA GeForce RTX 3090", "NVIDIA GeForce RTX 3090 Ti" };
     var rows = names.Select((n, i) => $"{i}, {n}, {(i >= 6 ? 24576 : 16303)}, 14000, 617.42");

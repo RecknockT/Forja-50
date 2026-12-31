@@ -7,9 +7,11 @@ namespace MiIALocal.Core;
 public sealed record GpuInfo(int Index, string Name, long TotalMiB, long FreeMiB, string Driver, string Uuid = "")
 {
     public bool IsRtx3090 => Name == "NVIDIA GeForce RTX 3090";
-    public bool IsSupported => Name is "NVIDIA GeForce RTX 5080" or "NVIDIA GeForce RTX 5070 Ti" or "NVIDIA GeForce RTX 3090";
+    public bool IsRtx4080 => Name == "NVIDIA GeForce RTX 4080";
+    public bool IsRtx50 => Name is "NVIDIA GeForce RTX 5080" or "NVIDIA GeForce RTX 5070 Ti";
+    public bool IsSupported => IsRtx50 || IsRtx4080 || IsRtx3090;
     public bool HasRequiredMemory => TotalMiB >= (IsRtx3090 ? 23000 : 15000);
-    public string Profile => Name switch { "NVIDIA GeForce RTX 5080" => "RTX 5080 · escritorio · 16 GB", "NVIDIA GeForce RTX 5070 Ti" => "RTX 5070 Ti · escritorio · 16 GB", "NVIDIA GeForce RTX 3090" => "RTX 3090 · escritorio · 24 GB", _ => Name };
+    public string Profile => Name switch { "NVIDIA GeForce RTX 4080" => "RTX 4080 · escritorio · 16 GB · experimental", "NVIDIA GeForce RTX 5080" => "RTX 5080 · escritorio · 16 GB", "NVIDIA GeForce RTX 5070 Ti" => "RTX 5070 Ti · escritorio · 16 GB", "NVIDIA GeForce RTX 3090" => "RTX 3090 · escritorio · 24 GB", _ => Name };
 }
 public sealed record HardwareReport(IReadOnlyList<GpuInfo> Gpus, double RamGiB)
 {
@@ -17,7 +19,7 @@ public sealed record HardwareReport(IReadOnlyList<GpuInfo> Gpus, double RamGiB)
     public bool Has64GB => InstalledRamGiB >= 64 || RamGiB >= 62;
     public long AvailableRamMiB { get; init; }
     public GpuInfo? SelectedGpu => Gpus.FirstOrDefault(g => g.IsSupported && g.HasRequiredMemory);
-    public string? Problem => SelectedGpu is null ? "Requiere RTX 5070 Ti / 5080 de escritorio (16 GB) o RTX 3090 (24 GB). No admite variantes Laptop ni otras placas." : RamGiB < 30 ? "Este perfil requiere 32 GB de RAM instalados." : null;
+    public string? Problem => SelectedGpu is null ? "Requiere RTX 4080, 5070 Ti o 5080 de escritorio (16 GB) o RTX 3090 (24 GB). No admite variantes Laptop ni otras placas." : RamGiB < 30 ? "Este perfil requiere 32 GB de RAM instalados." : null;
 }
 
 public sealed record GpuMemorySample(long TotalMiB, long UsedMiB, long FreeMiB)

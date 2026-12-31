@@ -19,7 +19,7 @@ public sealed class BasaltCandidate(string artifacts, AppPaths? testProfile = nu
         && File.Exists(Path.Combine(Root, "serve", "handler_chat.py"));
 
     public static bool Supports(AppSettings settings, GpuInfo? gpu) =>
-        gpu is { IsSupported: true, IsRtx3090: false, HasRequiredMemory: true }
+        gpu is { IsRtx50: true, HasRequiredMemory: true }
         && settings.EngineMode == EngineMode.Basalt && !settings.UseUncensored
         && settings.ContextTokens is QwenPlannerProfile.Context or QwenPlannerProfile.ExtendedContext;
 

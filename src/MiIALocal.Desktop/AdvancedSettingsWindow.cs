@@ -24,6 +24,7 @@ public sealed class AdvancedSettingsWindow : Window
         contextOptions = GpuProfiles.KvMemContexts(current).Reverse().ToArray();
         context.ItemsSource = contextOptions.Select(tokens => $"{tokens / 1024}K" + (tokens == (GpuProfiles.Is3090(current) ? 131072 : 65536) ? " · inicial" : " · alternativa")).ToArray();
         if (GpuProfiles.Is3090(current)) preset = GpuProfiles.For(new(0, "NVIDIA GeForce RTX 3090", 24576, 24576, ""));
+        if (GpuProfiles.Is4080(current)) preset = GpuProfiles.For(new(0, "NVIDIA GeForce RTX 4080", 16384, 16384, ""));
         NativeWindowTheme.Attach(this);
         Title = "Configuración avanzada"; Width = 760; Height = 790; MinWidth = 620; MinHeight = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = Brush("#101820"); Foreground = Brush("#E2ECF1"); FontFamily = new("Segoe UI");

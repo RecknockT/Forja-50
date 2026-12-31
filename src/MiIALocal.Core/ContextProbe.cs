@@ -100,7 +100,7 @@ public sealed class ContextProbe
         var gpu = hardware.SelectedGpu;
         var context = settings.ContextTokens;
         var minimum = BasaltProfile.MinimumFreeFor(context);
-        if (gpu is null || gpu.IsRtx3090 || hardware.Problem != null || gpu.FreeMiB < minimum)
+        if (gpu is null || !gpu.IsRtx50 || hardware.Problem != null || gpu.FreeMiB < minimum)
             throw new InvalidOperationException($"Se necesita una RTX 50 compatible con {minimum:N0} MiB de VRAM libres.");
         BasaltProfile.CheckMemory(context, hardware);
         var path = paths.ActiveModelPath(settings);

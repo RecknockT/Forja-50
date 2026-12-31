@@ -9,6 +9,7 @@ public sealed record GpuPreset(string Id, string DisplayName, int ContextTokens,
     {
         "rtx5080-desktop-16gb" => new(),
         "rtx5070ti-desktop-16gb" => new(),
+        GpuProfiles.Rtx4080Id => new() { PrefillChunk = 512 },
         GpuProfiles.Rtx3090Id => new()
         {
             HistoryTokens = (context ?? ContextTokens) == 131072 ? 98304 : (context ?? ContextTokens) == 65536 ? 49152 : 24576,
@@ -24,12 +25,16 @@ public sealed record GpuPreset(string Id, string DisplayName, int ContextTokens,
 public static class GpuProfiles
 {
     public const string Rtx3090Id = "rtx3090-desktop-24gb";
+    public const string Rtx4080Id = "rtx4080-desktop-16gb";
+    public static bool Is4080(AppSettings settings) => settings.HardwareProfileId == Rtx4080Id;
     public static bool Is3090(AppSettings settings) => settings.HardwareProfileId == Rtx3090Id;
     public static int[] KvMemContexts(AppSettings settings) => Is3090(settings) ? [32768, 65536, 131072] : [32768, 65536];
     public static void ValidateBackend(AppSettings settings)
     {
         if (settings.EngineMode == EngineMode.NInfer5080)
             throw new InvalidDataException("El perfil de Qwen con NInfer fue retirado. Elegí Qwen4 o Inkling.");
+        if (Is4080(settings) && settings.EngineMode is not (EngineMode.KvMem or EngineMode.Qwen4))
+            throw new InvalidDataException("La RTX 4080 admite Qwen Swift con KVMem o Qwen4 con llama.cpp.");
         if (Is3090(settings) && settings.EngineMode is not (EngineMode.KvMem or EngineMode.Qwen4))
             throw new InvalidDataException("La RTX 3090 requiere KVMem para RTX 30.");
         if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(settings.ContextTokens);
@@ -40,13 +45,14 @@ public static class GpuProfiles
     }
     public static GpuPreset For(GpuInfo gpu)
     {
-        if (!gpu.HasRequiredMemory) throw new InvalidDataException("El perfil requiere 16 GB de VRAM en RTX 50 o 24 GB en RTX 3090.");
+        if (!gpu.HasRequiredMemory) throw new InvalidDataException("El perfil requiere 16 GB de VRAM en RTX 4080 o RTX 50, o 24 GB en RTX 3090.");
         return gpu.Name switch
         {
             "NVIDIA GeForce RTX 5080" => new("rtx5080-desktop-16gb", "RTX 5080 · escritorio", 65536, true),
+            "NVIDIA GeForce RTX 4080" => new(Rtx4080Id, "RTX 4080 · escritorio", 65536, false),
             "NVIDIA GeForce RTX 5070 Ti" => new("rtx5070ti-desktop-16gb", "RTX 5070 Ti · escritorio", 65536, false),
             "NVIDIA GeForce RTX 3090" => new(Rtx3090Id, "RTX 3090 · escritorio", 131072, false),
-            _ => throw new InvalidDataException("Esta versión solo admite RTX 5070 Ti, RTX 5080 y RTX 3090 de escritorio.")
+            _ => throw new InvalidDataException("Esta versión solo admite RTX 4080, 5070 Ti, 5080 y 3090 de escritorio.")
         };
     }
     public static GpuPreset Apply(AppSettings settings, GpuInfo gpu)
@@ -57,6 +63,14 @@ public static class GpuProfiles
         var manualSwift = gpu.IsRtx3090 && settings.EngineMode == EngineMode.KvMem && !settings.UseRecommendedProfile;
         var engine = (settings.UseRecommendedEngine && !manualSwift) || (gpu.IsRtx3090 && settings.EngineMode is EngineMode.Inkling or EngineMode.Basalt)
             ? (gpu.IsRtx3090 ? EngineMode.Qwen4 : EngineMode.Basalt) : settings.EngineMode;
+        if (gpu.IsRtx4080)
+        {
+            engine = !settings.UseRecommendedEngine && settings.EngineMode == EngineMode.Qwen4
+                ? EngineMode.Qwen4 : EngineMode.KvMem;
+            if (!Is4080(settings)) settings.LicenseAccepted = false;
+            if (engine == EngineMode.KvMem && (!Is4080(settings) || settings.ContextTokens is not (32768 or 65536)))
+                settings.UseRecommendedProfile = true;
+        }
         if (gpu.IsRtx3090 && settings.HardwareProfileId != preset.Id && engine == EngineMode.Qwen4)
             settings.LicenseAccepted = false;
         if (settings.EngineMode != engine)
