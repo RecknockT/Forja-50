@@ -33,8 +33,11 @@ public static class GpuProfiles
     {
         if (settings.EngineMode == EngineMode.NInfer5080)
             throw new InvalidDataException("El perfil de Qwen con NInfer fue retirado. Elegí Qwen4 o Inkling.");
-        if (Is4080(settings) && settings.EngineMode is not (EngineMode.KvMem or EngineMode.Qwen4))
-            throw new InvalidDataException("La RTX 4080 admite Qwen Swift con KVMem o Qwen4 con llama.cpp.");
+        if (Is4080(settings) && settings.EngineMode == EngineMode.Basalt &&
+            (settings.UseUncensored || settings.ContextTokens != QwenPlannerProfile.Context || settings.ReasoningLevel != QwenReasoning.High))
+            throw new InvalidDataException("Basalt-RTX40 requiere Qwen4 en alto a 96K.");
+        if (Is4080(settings) && settings.EngineMode is not (EngineMode.KvMem or EngineMode.Qwen4 or EngineMode.Basalt))
+            throw new InvalidDataException("La RTX 4080 admite Basalt-RTX40, Swift con KVMem o Qwen4 con llama.cpp.");
         if (Is3090(settings) && settings.EngineMode is not (EngineMode.KvMem or EngineMode.Qwen4))
             throw new InvalidDataException("La RTX 3090 requiere KVMem para RTX 30.");
         if (settings.EngineMode == EngineMode.Inkling) InklingProfile.Validate(settings.ContextTokens);
@@ -75,8 +78,8 @@ public static class GpuProfiles
         if (gpu.IsRtx3090 && settings.EngineMode == EngineMode.Glimmer) engine = EngineMode.Qwen4;
         if (gpu.IsRtx4080)
         {
-            engine = !settings.UseRecommendedEngine && settings.EngineMode == EngineMode.Qwen4
-                ? EngineMode.Qwen4 : EngineMode.KvMem;
+            engine = !settings.UseRecommendedEngine && settings.EngineMode is (EngineMode.Qwen4 or EngineMode.KvMem)
+                ? settings.EngineMode : EngineMode.Basalt;
             if (!Is4080(settings)) settings.LicenseAccepted = false;
             if (engine == EngineMode.KvMem && (!Is4080(settings) || settings.ContextTokens is not (32768 or 65536)))
                 settings.UseRecommendedProfile = true;
@@ -92,6 +95,12 @@ public static class GpuProfiles
             if (engine == EngineMode.Glimmer && (previousEngine != EngineMode.Basalt || settings.AutomaticContext))
                 settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
             if (engine == EngineMode.Qwen4) settings.ContextTokens = QwenPlannerProfile.Context;
+        }
+        if (gpu.IsRtx4080 && engine == EngineMode.Basalt)
+        {
+            settings.UseUncensored = false;
+            settings.ContextTokens = QwenPlannerProfile.Context;
+            settings.ReasoningLevel = QwenReasoning.High;
         }
         if (settings.UseRecommendedProfile && settings.EngineMode == EngineMode.KvMem) { settings.ContextTokens = preset.ContextTokens; settings.Tuning = preset.CreateTuning(); }
         if (engine == EngineMode.Qwen4 && gpu.IsRtx3090 && (settings.HardwareProfileId != preset.Id || settings.EngineMode != previousEngine))
@@ -109,7 +118,7 @@ public static class GpuProfiles
         settings.ContextTokens = QwenPlannerProfile.Context;
     }
     public static bool SupportsAutomaticContext(AppSettings settings) =>
-        Is3090(settings) ? settings.EngineMode == EngineMode.Qwen4 : settings.EngineMode is EngineMode.Basalt or EngineMode.Glimmer;
+        Is3090(settings) ? settings.EngineMode == EngineMode.Qwen4 : !Is4080(settings) && settings.EngineMode is (EngineMode.Basalt or EngineMode.Glimmer);
 
     // Free VRAM selects the context. StartRamProblem checks RAM separately.
     public static bool AdjustContext(AppSettings settings, HardwareReport hardware)

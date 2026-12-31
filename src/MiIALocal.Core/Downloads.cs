@@ -19,6 +19,7 @@ public sealed record DownloadOptions(int Connections = 16, int ChunkBytes = 64 *
 
 public sealed class VerifiedDownloader(HttpClient client, DownloadOptions? options = null)
 {
+    internal Task<DownloadAsset> ResolveAdaAsync(CancellationToken ct) => BasaltAda.ResolveAsync(client, ct);
     private readonly DownloadOptions options = options ?? new();
     public static async Task<bool> MatchesAsync(string file, DownloadAsset asset, CancellationToken ct,
         Action<long, long>? progress = null)
@@ -353,7 +354,7 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             && (GitHubConnection.SavedAccount(paths) is null || File.Exists(paths.GitHubCredentialExe))
             && (settings.EngineMode switch
             {
-                EngineMode.Basalt => BasaltProfile.IsPrepared(paths),
+                EngineMode.Basalt => BasaltProfile.IsPrepared(paths, BasaltAda.Active(settings)),
                 EngineMode.Glimmer => File.Exists(GlimmerProfile.BundledBinary)
                     && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file))),
                 EngineMode.Qwen4 => QwenPlannerProfile.IsPrepared(paths, settings),
@@ -366,7 +367,8 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
     {
         GpuProfiles.ValidateBackend(settings);
         if (!settings.LicenseAccepted) throw new InvalidOperationException("Revisá las licencias y confirmá su aceptación antes de descargar.");
-        await PrepareComponentsAsync(ReleaseProfile.ComponentsFor(settings), progress, ct);
+        var ada = BasaltAda.Active(settings) ? await downloader.ResolveAdaAsync(ct) : null;
+        await PrepareComponentsAsync(ReleaseProfile.ComponentsFor(settings, ada), progress, ct);
         if (GitHubConnection.SavedAccount(paths) is not null) await PrepareComponentsAsync([ReleaseProfile.GitHubCredentialManager], progress, ct);
         progress?.Report(new("Comprobando el modelo"));
         var modelAsset = ReleaseProfile.ModelFor(settings);
@@ -397,7 +399,9 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             var archive = Path.Combine(paths.Downloads, asset.FileName);
             await downloader.DownloadAsync(asset, archive, progress, ct);
             var target = Path.Combine(paths.Runtime, asset.Id);
-            var fingerprint = asset == BasaltProfile.Engine
+            var ada = asset.Id == BasaltAda.Id;
+            var basalt = ada || asset == BasaltProfile.Engine;
+            var fingerprint = basalt
                 ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(
                     asset.Sha256 + string.Concat(BasaltProfile.Packages.Select(p => p.Sha256)))))
                 : asset.Sha256;
@@ -407,9 +411,12 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
             progress?.Report(new($"Preparando {asset.Name}"));
             var staging = Path.Combine(paths.Runtime, asset.Id + ".stage-" + Guid.NewGuid().ToString("N"));
             await Task.Run(() => SafeArchive.Extract(archive, staging, ct), ct);
-            if (asset == BasaltProfile.Engine)
+            if (basalt)
             {
-                var root = Path.Combine(staging, BasaltProfile.DirectoryName);
+                var root = Path.Combine(staging, ada ? BasaltAda.DirectoryName : BasaltProfile.DirectoryName);
+                if (ada && (!File.Exists(Path.Combine(root, "bin", "basalt.exe")) ||
+                    !File.Exists(Path.Combine(root, "serve", "server.py")) || !File.Exists(Path.Combine(root, "serve", "handler_chat.py"))))
+                    throw new InvalidDataException("El paquete de Basalt-RTX40 está incompleto.");
                 foreach (var package in BasaltProfile.Packages)
                 {
                     var file = Path.Combine(paths.Downloads, package.FileName);

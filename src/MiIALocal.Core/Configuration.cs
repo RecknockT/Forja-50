@@ -56,9 +56,15 @@ public static class ReleaseProfile
         GpuProfiles.Rtx4080Id => Engine4080,
         _ => Engine
     };
-    public static DownloadAsset[] ComponentsFor(AppSettings settings)
+    public static DownloadAsset[] ComponentsFor(AppSettings settings, DownloadAsset? adaEngine = null)
     {
         GpuProfiles.ValidateBackend(settings);
+        if (BasaltAda.Active(settings))
+        {
+            if (adaEngine is not { Id: BasaltAda.Id, Url: BasaltAda.Url, Sha256.Length: 64 })
+                throw new InvalidDataException("Falta verificar el paquete de Basalt-RTX40.");
+            return [adaEngine, InklingProfile.Cuda, Agent, Git, Node];
+        }
         if (PolyStrataProfile.Active(settings)) return [PolyStrataProfile.Engine, Agent, Git, Node];
         return settings.EngineMode == EngineMode.KvMem ? [KvMemEngineFor(settings), Agent, Git, Node] : ComponentsFor(settings.EngineMode);
     }

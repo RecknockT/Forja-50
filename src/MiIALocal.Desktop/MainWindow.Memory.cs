@@ -9,6 +9,7 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
+    private const string LowVramNotice = "VRAM baja · Menos de 1 GiB libre";
     private bool memoryUnavailable;
 
     private void UpdateChatMemory(string? prerequisite, string? memoryProblem)
@@ -50,7 +51,12 @@ public partial class MainWindow
             : $"VRAM · {gpu.FreeMiB:N0} MiB libres · {settings.ContextTokens / 1024}K";
         ChatVram.Foreground = vramShort ? Brushes.Orange : Brushes.Aquamarine;
         var detail = $"Mínimo para iniciar · {minimum:N0} MiB";
-        if (loaded) detail = $"IA activa · {gpu.TotalMiB:N0} MiB totales";
+        if (loaded && BasaltAda.WarnLowVram(settings, gpu.FreeMiB))
+        {
+            detail = LowVramNotice;
+            ChatMemoryDetail.Foreground = Brushes.Orange;
+        }
+        else if (loaded) detail = $"IA activa · {gpu.TotalMiB:N0} MiB totales";
         else if (ramShort)
         {
             detail = Shortage("RAM", ram, ramMinimum);

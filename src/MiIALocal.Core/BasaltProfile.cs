@@ -97,11 +97,14 @@ public static class BasaltProfile
             "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e", "tqdm-4.70.2-py3-none-any.whl", 80326),
     ];
 
-    public static string Root(AppPaths paths) => Path.Combine(paths.Runtime, Engine.Id, DirectoryName);
-    public static string Python(AppPaths paths) => Path.Combine(Root(paths), "python.exe");
-    private static string Binary(AppPaths paths) => Path.Combine(Root(paths), "bin", "basalt.exe");
-    public static bool IsPrepared(AppPaths paths) => File.Exists(Python(paths)) && File.Exists(Binary(paths))
-        && File.Exists(Path.Combine(Root(paths), "serve", "server.py"))
+    public static string Root(AppPaths paths, bool ada = false) => ada
+        ? Path.Combine(paths.Runtime, BasaltAda.Id, BasaltAda.DirectoryName)
+        : Path.Combine(paths.Runtime, Engine.Id, DirectoryName);
+    public static string Python(AppPaths paths, bool ada = false) => Path.Combine(Root(paths, ada), "python.exe");
+    private static string Binary(AppPaths paths, bool ada = false) => Path.Combine(Root(paths, ada), "bin", "basalt.exe");
+    public static bool IsPrepared(AppPaths paths, bool ada = false) => File.Exists(Python(paths, ada)) && File.Exists(Binary(paths, ada))
+        && File.Exists(Path.Combine(Root(paths, ada), "serve", "server.py"))
+        && (!ada || File.Exists(Path.Combine(Root(paths, true), "serve", "handler_chat.py")))
         && InklingProfile.CudaLibraries.All(file => File.Exists(Path.Combine(paths.InklingCudaDirectory, file)));
 
     public const int Large = 196608, Maximum = 262144;
@@ -111,7 +114,7 @@ public static class BasaltProfile
         Expanded(context) || (context == QwenPlannerProfile.Context && freeMiB is < NormalCacheMiB)
             ? 1536 : ReserveMiB;
     public static int[] Contexts(HardwareReport? hardware) =>
-        hardware is { Has64GB: true, Problem: null, SelectedGpu.IsRtx50: true }
+        hardware?.SelectedGpu?.IsRtx4080 == true ? [QwenPlannerProfile.Context] : hardware is { Has64GB: true, Problem: null, SelectedGpu.IsRtx50: true }
             ? [.. QwenPlannerProfile.Contexts, Large, Maximum] : QwenPlannerProfile.Contexts;
 
     public static void Validate(int context)
@@ -141,7 +144,7 @@ public static class BasaltProfile
     public static string Configuration(string model, int gpu, int context, long freeMiB, QwenReasoning level = QwenReasoning.Standard, bool candidate = false)
         => BuildConfiguration(model, gpu, context, freeMiB, level, candidate ? 7 : null);
 
-    private static string BuildConfiguration(string model, int gpu, int context, long freeMiB, QwenReasoning level, decimal? expertBudgetGiB)
+    private static string BuildConfiguration(string model, int gpu, int context, long freeMiB, QwenReasoning level, decimal? expertBudgetGiB, bool ada = false)
     {
         Validate(context);
         var minimum = MinimumFreeFor(context);
@@ -150,7 +153,7 @@ public static class BasaltProfile
         var expanded = Expanded(context);
         var engine = new Dictionary<string, object>
         {
-            ["resident-budget-gib"] = expanded ? 16 : 8, ["vram-reserve-mib"] = ReserveFor(context, freeMiB),
+            ["resident-budget-gib"] = expanded ? 16 : 8, ["vram-reserve-mib"] = ada ? BasaltAda.ReserveMiB : ReserveFor(context, freeMiB),
             ["ple-io"] = expanded ? "ram" : "direct", ["drafter"] = "dflash2", ["spec"] = 8
         };
         if (expertBudgetGiB is decimal budget)
@@ -175,11 +178,13 @@ public static class BasaltProfile
         });
     }
 
-    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, long freeMiB, QwenReasoning level = QwenReasoning.Standard, BasaltCandidate? candidate = null)
+    public static string[] Arguments(AppPaths paths, string model, int gpu, int context, int port, string key, long freeMiB, QwenReasoning level = QwenReasoning.Standard, BasaltCandidate? candidate = null, bool ada = false)
     {
-        var config = Path.Combine(candidate?.Data ?? paths.Root, "basalt.json");
-        AppPaths.AtomicWrite(config, BuildConfiguration(model, gpu, context, freeMiB, level, candidate?.ExpertBudgetGiB));
-        return ["-B", "-m", "serve.server", "--engine-bin", candidate?.Binary ?? Binary(paths), "--health-loading", "503",
+        if (ada && (candidate != null || level != QwenReasoning.High || context != QwenPlannerProfile.Context))
+            throw new InvalidDataException("Configuración inválida de Basalt-RTX40.");
+        var config = Path.Combine(candidate?.Data ?? paths.Root, ada ? "basalt-rtx40.json" : "basalt.json");
+        AppPaths.AtomicWrite(config, BuildConfiguration(model, gpu, context, freeMiB, level, candidate?.ExpertBudgetGiB, ada));
+        return ["-B", "-m", "serve.server", "--engine-bin", candidate?.Binary ?? Binary(paths, ada), "--health-loading", "503",
             "--config", config, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture), "--api-key", key];
     }
 }

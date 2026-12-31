@@ -437,21 +437,70 @@ await Test("Glimmer público en RTX 50 usa su propio modelo, respeta importacion
         Assert(PolyStrataProfile.Active(settings), "Se arrastró Glimmer a la RTX 3090.");
     }
 });
-await Test("RTX 4080 de escritorio usa KVMem sm89 o Qwen4 con llama.cpp", async () =>
+await Test("Basalt-RTX40 exige etiqueta, paquete y SHA-256 de Windows", async () =>
+{
+    var digest = new string('a', 64);
+    HttpClient Fixture(string sha, string hash, string url) => new(new Handler(request =>
+    {
+        Assert(request.RequestUri!.Host == "api.github.com" && request.RequestUri.AbsolutePath.EndsWith(BasaltAda.Tag), "Origen de Ada.");
+        var body = request.RequestUri.AbsolutePath.Contains("git/ref")
+            ? System.Text.Json.JsonSerializer.Serialize(new { @object = new { sha } })
+            : System.Text.Json.JsonSerializer.Serialize(new { tag_name = BasaltAda.Tag, draft = false, prerelease = false,
+                assets = new[] { new { name = BasaltAda.DirectoryName + ".zip", browser_download_url = url, size = 42, digest = "sha256:" + hash } } });
+        return new(HttpStatusCode.OK) { Content = new StringContent(body) };
+    }));
+    using var client = Fixture(BasaltAda.Commit, digest, BasaltAda.Url);
+    var package = await BasaltAda.ResolveAsync(client, default);
+    var settings = new AppSettings();
+    GpuProfiles.Apply(settings, new(0, "NVIDIA GeForce RTX 4080", 16384, 15000, "fixture"), true);
+    var assets = ReleaseProfile.ComponentsFor(settings, package);
+    Assert(assets[0].Sha256 == digest && assets[0].Bytes == 42 && assets.Contains(InklingProfile.Cuda) &&
+        !assets.Contains(BasaltProfile.Engine), "Se mezclaron paquetes de RTX 40 y RTX 50.");
+    using var missing = new HttpClient(new Handler(_ => new(HttpStatusCode.NotFound)));
+    using var stale = Fixture("otro", digest, BasaltAda.Url);
+    using var corrupt = Fixture(BasaltAda.Commit, new string('g', 64), BasaltAda.Url);
+    using var wrong = Fixture(BasaltAda.Commit, digest, BasaltProfile.Engine.Url);
+    foreach (var invalid in new[] { missing, stale, corrupt, wrong })
+        await Throws<InvalidDataException>(() => BasaltAda.ResolveAsync(invalid, default));
+});
+await Test("RTX 4080 usa Basalt-RTX40 a 96K en alto con Swift y llama.cpp de respaldo", async () =>
 {
     var gpu = new GpuInfo(0, "NVIDIA GeForce RTX 4080", 16384, 15000, "fixture", "GPU-fixture");
     var settings = new AppSettings { EngineMode = EngineMode.Basalt, UseUncensored = true, LicenseAccepted = true };
     var preset = GpuProfiles.Apply(settings, gpu);
     Assert(preset.Id == GpuProfiles.Rtx4080Id && !preset.BasicContextProbeValidated && !settings.LicenseAccepted &&
-        settings.EngineMode == EngineMode.KvMem && settings.ContextTokens == 65536 && !settings.UseUncensored, "Perfil inicial incorrecto.");
+        BasaltAda.Active(settings) && settings.ContextTokens == 98304 && settings.ReasoningLevel == QwenReasoning.High &&
+        !settings.UseUncensored && !GpuProfiles.SupportsAutomaticContext(settings), "Perfil inicial incorrecto.");
+    var paths = new AppPaths(Path.Combine(root, "rtx4080"));
+    var report = new HardwareReport([gpu], 32) { AvailableRamMiB = 20000 };
+    Assert(!GpuProfiles.AdjustContext(settings, report) && BasaltProfile.Contexts(report).SequenceEqual([98304]), "Contexto de Ada.");
+    Assert(BasaltAda.WarnLowVram(settings, 1023) && !BasaltAda.WarnLowVram(settings, 1024) &&
+        GpuProfiles.MemoryProblem(EngineMode.Basalt, 98304, report) == null &&
+        GpuProfiles.MemoryProblem(EngineMode.Basalt, 98304, report with { AvailableRamMiB = 19455 }) != null &&
+        GpuProfiles.MemoryProblem(EngineMode.Basalt, 98304, report with { Gpus = [gpu with { FreeMiB = 12999 }] }) != null,
+        "Umbrales de RAM y VRAM de la 4080.");
+    var argsAda = BasaltProfile.Arguments(paths, paths.ActiveModelPath(settings), 0, settings.ContextTokens, 8080, "key", 15000, settings.ReasoningLevel, ada: true);
+    Assert(argsAda.Contains(Path.Combine(BasaltProfile.Root(paths, true), "bin", "basalt.exe")) &&
+        BasaltProfile.Python(paths, true) != BasaltProfile.Python(paths) && ReleaseProfile.ModelFor(settings) == BasaltProfile.Model,
+        "Motor Ada y modelo original.");
+    using var cfg = System.Text.Json.JsonDocument.Parse(File.ReadAllText(argsAda[Array.IndexOf(argsAda, "--config") + 1]));
+    var engine = cfg.RootElement.GetProperty("engine");
+    var model = cfg.RootElement.GetProperty("models")[0];
+    Assert(engine.GetProperty("vram-reserve-mib").GetInt32() == 1536 && engine.GetProperty("resident-budget-gib").GetInt32() == 8 &&
+        engine.GetProperty("ple-io").GetString() == "direct" && engine.GetProperty("drafter").GetString() == "dflash2" &&
+        engine.GetProperty("spec").GetInt32() == 8 && model.GetProperty("kv").GetString() == "int8" &&
+        model.GetProperty("max-context").GetInt32() == 98304 && model.GetProperty("reasoning-budget-tokens").GetInt32() == 4096 &&
+        model.GetProperty("vision").GetString() == "dynamic" && BasaltAda.WarningMiB == 1024, "Configuración Ada incorrecta.");
+    settings.EngineMode = EngineMode.KvMem;
+    settings.UseRecommendedEngine = false;
+    GpuProfiles.Apply(settings, gpu);
     settings.Tuning.Validate(settings.ContextTokens);
     var assets = ReleaseProfile.ComponentsFor(settings);
-    Assert(assets.Contains(ReleaseProfile.Engine4080) && !assets.Contains(ReleaseProfile.Engine3090) &&
+    Assert(!BasaltAda.WarnLowVram(settings, 900) && assets.Contains(ReleaseProfile.Engine4080) && !assets.Contains(ReleaseProfile.Engine3090) &&
         !assets.Contains(ReleaseProfile.Engine) && !assets.Contains(BasaltProfile.Engine) &&
         ReleaseProfile.Engine4080.FileName.EndsWith("nvidia-40-unified.zip") &&
         ReleaseProfile.Engine4080.Bytes == 1163191191 && ReleaseProfile.ModelFor(settings) == ReleaseProfile.Model,
         "Descarga de motor incorrecta para Ada.");
-    var paths = new AppPaths(Path.Combine(root, "rtx4080"));
     var package = Path.Combine(paths.Runtime, ReleaseProfile.Engine4080.Id, "kvmem-v0.19.1-windows-x64-nvidia-40-unified");
     Assert(paths.KvMemEngineExe(settings) == Path.Combine(package, "workers", "ninfer", "ninfer-kvmem-server.exe") &&
         paths.KvMemCudaDirectory(settings) == Path.Combine(package, "runtime", "cuda"), "Rutas de KVMem para RTX 40 incorrectas.");

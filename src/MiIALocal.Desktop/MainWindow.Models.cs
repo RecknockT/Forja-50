@@ -25,8 +25,9 @@ public partial class MainWindow
         if (hardware?.SelectedGpu is not { } gpu) yield break;
         if (gpu.IsRtx4080)
         {
-            yield return new(ModelId.Swift, "Qwen Swift · Recomendado");
-            yield return new(ModelId.Qwen, "Qwen4 · Alternativo");
+            yield return new(ModelId.Fast, "Qwen4 · Alto · 96K · Recomendado");
+            yield return new(ModelId.Swift, "Qwen Swift · Respaldo");
+            yield return new(ModelId.Qwen, "Qwen4 · llama.cpp · Alternativo");
             yield break;
         }
         if (gpu.IsRtx3090)

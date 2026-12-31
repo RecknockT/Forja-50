@@ -83,7 +83,7 @@ public partial class MainWindow : Window
             StatusLabel.Text = message;
             if (!closing && !exiting)
             {
-                memoryTimer.Interval = TimeSpan.FromSeconds(state is RuntimeState.Loading or RuntimeState.Stopping ? 1 : 4);
+                memoryTimer.Interval = TimeSpan.FromSeconds(state is RuntimeState.Loading or RuntimeState.Stopping || state == RuntimeState.Ready && BasaltAda.Active(settings) ? 1 : 4);
                 UpdateChatMemory(null, null);
                 if (state is RuntimeState.Ready or RuntimeState.Stopped or RuntimeState.Error)
                     _ = RefreshMemoryAsync();
@@ -680,8 +680,9 @@ public partial class MainWindow : Window
             settings.UseRecommendedEngine = true;
             settings.Mode = AppMode.Visual;
             ApplyHardwareProfile(); RefreshControls();
-            if (!VisibleModels().SequenceEqual([ModelId.Swift, ModelId.Qwen]) || CurrentModel != ModelId.Swift ||
-                settings.ContextTokens != 65536 || runtime.Glimmer != null || runtime.Candidate != null ||
+            if (!VisibleModels().SequenceEqual([ModelId.Fast, ModelId.Swift, ModelId.Qwen]) || CurrentModel != ModelId.Fast ||
+                settings.ContextTokens != 98304 || settings.ReasoningLevel != QwenReasoning.High || ReasoningChoice.IsEnabled ||
+                !ContextOptions.SequenceEqual([98304]) || MemoryTest.Visibility == Visibility.Visible || runtime.Glimmer != null || runtime.Candidate != null ||
                 AdvancedModels.Visibility != Visibility.Collapsed || WorkspaceChoice.IsEnabled || settings.Mode != AppMode.Programming ||
                 ReleaseProfile.KvMemEngineFor(settings) != ReleaseProfile.Engine4080)
                 throw new InvalidDataException("Perfil de RTX 4080 incorrecto.");
@@ -692,6 +693,11 @@ public partial class MainWindow : Window
             ModeChoice.SelectedValue = ModelId.Swift;
             if (settings.ContextTokens != 65536 || CurrentModel != ModelId.Swift)
                 throw new InvalidDataException("No se recuperó Swift en RTX 4080.");
+            ApplyHardwareProfile(); RefreshControls();
+            if (CurrentModel != ModelId.Swift) throw new InvalidDataException("Se perdió Swift manual.");
+            ModeChoice.SelectedValue = ModelId.Fast;
+            if (!BasaltAda.Active(settings) || settings.ContextTokens != 98304 || settings.ReasoningLevel != QwenReasoning.High)
+                throw new InvalidDataException("No se recuperó Basalt-RTX40.");
             hardware = new([new(0, "NVIDIA GeForce RTX 4080 Laptop GPU", 16384, 16384, "fixture")], 32);
             RefreshControls();
             if (VisibleModels().Length != 0 || ModeChoice.IsEnabled || StartButton.IsEnabled)
@@ -728,7 +734,10 @@ public partial class MainWindow : Window
             var sample = await HardwareDetector.ReadMemoryAsync(gpu.Index, memoryLifetime.Token);
             if (closing) return;
             memoryUnavailable = false;
-            VramUsage.Text = $"En uso: {sample.UsedMiB / 1024d:0.0} GiB · Libre: {sample.FreeMiB / 1024d:0.0} GiB";
+            var warning = runtime.State == RuntimeState.Ready && BasaltAda.WarnLowVram(settings, sample.FreeMiB);
+            if (warning) VramUsage.Foreground = Brushes.Orange;
+            else VramUsage.ClearValue(ForegroundProperty);
+            VramUsage.Text = warning ? $"{LowVramNotice} ({sample.FreeMiB:N0} MiB)" : $"En uso: {sample.UsedMiB / 1024d:0.0} GiB · Libre: {sample.FreeMiB / 1024d:0.0} GiB";
             VramBar.Value = sample.UsedPercent; VramBar.Visibility = Visibility.Visible;
             VramTotal.Text = $"Total: {sample.TotalMiB / 1024d:0.0} GiB · incluye todas las aplicaciones";
             if (hardware is not null)
@@ -759,6 +768,7 @@ public partial class MainWindow : Window
             memoryUnavailable = true;
             RefreshControls();
             ContextAvailability.Text = "Esperando medición de memoria…";
+            VramUsage.ClearValue(ForegroundProperty);
             VramUsage.Text = "Medición de VRAM no disponible";
             VramBar.Visibility = Visibility.Collapsed;
             VramTotal.Text = "Se volverá a intentar automáticamente.";
@@ -830,11 +840,11 @@ public partial class MainWindow : Window
         ReasoningPanel.Visibility = settings.Mode == AppMode.Programming && settings.EngineMode == EngineMode.Basalt
             ? Visibility.Visible : Visibility.Collapsed;
         ReasoningChoice.SelectedIndex = (int)settings.ReasoningLevel;
-        ReasoningChoice.IsEnabled = available;
+        ReasoningChoice.IsEnabled = available && !BasaltAda.Active(settings);
         ReasoningHint.Text = settings.ReasoningLevel == QwenReasoning.XHigh
             ? "Desde la próxima consulta, sin límite separado para pensar. Puede agotar la salida antes de responder."
             : "Se aplica a la próxima consulta sin reiniciar la IA. Un nivel más alto puede aumentar la espera.";
-        MemoryTest.Visibility = settings.Mode != AppMode.Visual && settings.EngineMode == EngineMode.Basalt ? Visibility.Visible : Visibility.Collapsed;
+        MemoryTest.Visibility = settings.Mode != AppMode.Visual && settings.EngineMode == EngineMode.Basalt && !BasaltAda.Active(settings) ? Visibility.Visible : Visibility.Collapsed;
         MemoryTest.IsEnabled = ContextChoice.IsEnabled && StartButton.IsEnabled && !visualPane.IsActive;
         MemoryTest.ToolTip = MemoryTest.IsEnabled ? "Medir el contexto elegido con datos de prueba y una imagen." :
             StartButton.ToolTip ?? "Detené la IA antes de probar la memoria.";
@@ -1110,7 +1120,7 @@ public partial class MainWindow : Window
         InklingProfile.MaxExperimentalContext when mode == EngineMode.Inkling => "128K · Inkling 2 Mini · experimental",
         131072 => "128K · RTX 3090 · inicial, validación física pendiente",
         65536 when mode == EngineMode.Inkling => "64K · Inkling 2 Mini",
-        65536 when GpuProfiles.Is4080(settings) => "64K · RTX 4080 · Inicial",
+        65536 when GpuProfiles.Is4080(settings) => "64K · RTX 4080 · Swift",
         65536 => GpuProfiles.Is3090(settings) ? "64K · RTX 3090 · menor uso de memoria" : "64K · experimental, pruebas básicas en 5080",
         _ => "32K · perfil de referencia"
     };
@@ -1165,6 +1175,11 @@ public partial class MainWindow : Window
                     DownloadNote.Text = "Glimmer 1.5 ocupa 16,74 GB. Elegí un SSD o importá el archivo .muse verificado.";
                 ModeHint.Text = "Glimmer 1.5 en alto admite código e imágenes. Para PDF elegí Qwen4.";
                 ContextHint.Text = "128K recomendado. Elegí 96K para dejar más VRAM libre.";
+            }
+            if (BasaltAda.Active(settings))
+            {
+                ModeHint.Text = "Basalt-RTX40 0.3.21 · Alto · Usá Swift si el paquete no está disponible.";
+                ContextHint.Text = "96K · Si queda menos de 1 GiB de VRAM libre, Forja muestra un aviso.";
             }
             ModelLocation.Text = runtime?.Glimmer?.Pack ?? (string.IsNullOrWhiteSpace(paths.ImportedModelPath(settings)) ? paths.ModelDirectoryPath(settings) : paths.ActiveModelPath(settings));
             ModeFootnote.Text = settings.EngineMode == EngineMode.Glimmer ? "RTX 5080 probada. Validación física en RTX 5070 Ti pendiente."
@@ -1236,7 +1251,7 @@ public partial class MainWindow : Window
             _ => EngineMode.Basalt
         };
         SyncInstalledGlimmer();
-        settings.UseRecommendedEngine = GpuProfiles.Is4080(settings) ? settings.EngineMode == EngineMode.KvMem
+        settings.UseRecommendedEngine = GpuProfiles.Is4080(settings) ? settings.EngineMode == EngineMode.Basalt
             : settings.EngineMode == EngineMode.Glimmer || (!BundledGlimmer && settings.EngineMode == EngineMode.Basalt)
                 || (GpuProfiles.Is3090(settings) && settings.EngineMode == EngineMode.Qwen4);
         settings.LicenseAccepted = false; LicenseCheck.IsChecked = false;
@@ -1246,7 +1261,12 @@ public partial class MainWindow : Window
         }
         else if (settings.EngineMode == EngineMode.Basalt)
         {
-            if (!wasBasalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
+            if (BasaltAda.Active(settings))
+            {
+                settings.ContextTokens = QwenPlannerProfile.Context;
+                settings.ReasoningLevel = QwenReasoning.High;
+            }
+            else if (!wasBasalt) settings.ContextTokens = QwenPlannerProfile.ExtendedContext;
         }
         else if (settings.EngineMode == EngineMode.Qwen4) settings.ContextTokens = GpuProfiles.Is3090(settings) ? QwenPlannerProfile.ExtendedContext : QwenPlannerProfile.Context;
         else if (settings.EngineMode == EngineMode.Inkling) settings.ContextTokens = InklingProfile.Context;
@@ -1288,9 +1308,11 @@ public partial class MainWindow : Window
         }
         if (settings.EngineMode == EngineMode.Basalt)
         {
-            var version = runtime?.Candidate != null ? "0.12 · Experimental" : "0.10.0";
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt {version} · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX 50\n"
-                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB · reserva de {BasaltProfile.ReserveFor(settings.ContextTokens, hardware?.SelectedGpu?.FreeMiB):N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
+            var ada = BasaltAda.Active(settings);
+            var version = ada ? "RTX40 0.3.21 · Alto" : runtime?.Candidate != null ? "0.12 · Experimental" : "0.10.0";
+            var reserve = ada ? BasaltAda.ReserveMiB : BasaltProfile.ReserveFor(settings.ContextTokens, hardware?.SelectedGpu?.FreeMiB);
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile}\n{ReleaseProfile.ModelFor(settings).Name}\nBasalt {version} · DFlash 2 × 8 · KV INT8\nVisión dinámica · RTX {(ada ? "4080" : "50")}\n"
+                + $"Contexto: {settings.ContextTokens:N0} tokens\nVRAM libre al iniciar: {BasaltProfile.MinimumFreeFor(settings.ContextTokens):N0} MiB · reserva de {reserve:N0} MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
         }
         if (settings.EngineMode == EngineMode.Qwen4)

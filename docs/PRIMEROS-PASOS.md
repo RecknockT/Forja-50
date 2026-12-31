@@ -2,7 +2,7 @@
 
 Versión de desarrollo para Windows 11 x64, RTX 4080 / RTX 5070 Ti / RTX 5080 de escritorio (16 GB) o RTX 3090 (24 GB), con 32 GB de RAM o más. La prueba de inferencia de los nuevos perfiles en Forja está pendiente.
 
-La RTX 4080 de escritorio tiene un perfil experimental solo para programación. Se inicia con Qwen Swift 1.5 (12,8 GB) y KVMem para RTX 40 a 64K. Podés elegir 32K o cambiar a Qwen4 con llama.cpp a 96K. La versión Laptop y la 4080 SUPER quedan fuera de este perfil.
+La RTX 4080 de escritorio tiene un perfil experimental solo para programación. El perfil recomendado usa Qwen4 en alto a 96K con Basalt-RTX40 0.3.21 y un SSD. Forja comprueba la VRAM al cargar y durante el uso. Con menos de 1 GiB libre aparece un aviso naranja junto a **Detener IA**. La conversación continúa y el aviso desaparece al recuperar memoria. Si el paquete de Windows no está disponible o falta memoria, elegí Qwen Swift 1.5 (12,8 GB) con KVMem sm89 a 64K o 32K y pulsá **Preparar IA**. También podés elegir Qwen4 con llama.cpp a 96K. La versión Laptop y la 4080 SUPER quedan fuera de este perfil.
 
 En RTX 5080 y 5070 Ti, Forja recomienda Glimmer 1.5 en alto. Requiere 19 456 MiB de RAM y 14 600 MiB de VRAM libres al iniciar. Elegí 128K o 96K. Revisá las licencias y usá **Preparar IA** para obtener los 16,74 GB de pesos en un SSD o **Usar modelo ya descargado** para seleccionar Muse-Glimmer-1.5-30B.muse. No hace falta descargar Qwen4 antes. Si ya tenés Qwen4, podés conservarlo y seleccionarlo para tareas rápidas o PDF.
 

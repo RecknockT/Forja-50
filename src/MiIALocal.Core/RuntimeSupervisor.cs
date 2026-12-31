@@ -134,7 +134,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             var poly = PolyStrataProfile.Active(settings);
             var engineExe = settings.EngineMode switch
             {
-                EngineMode.Basalt or EngineMode.Glimmer => glimmer?.Binary ?? BasaltProfile.Python(paths),
+                EngineMode.Basalt or EngineMode.Glimmer => glimmer?.Binary ?? BasaltProfile.Python(paths, gpu.IsRtx4080),
                 EngineMode.Qwen4 when poly => PolyStrataProfile.Python(paths),
                 EngineMode.Qwen4 => QwenPlannerProfile.EnginePath(paths),
                 EngineMode.Inkling => paths.InklingEngineExe,
@@ -201,7 +201,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                     EngineMode.Basalt or EngineMode.Glimmer when glimmer != null => glimmer.Launch(paths, gpu, context, ModelPort, modelKey,
                         modelLog, BeforeLoad?.FreeMiB ?? gpu.FreeMiB),
                     EngineMode.Basalt => LaunchBasalt(paths, modelPath, gpu.Index, context, ModelPort, modelKey, modelLog,
-                        BeforeLoad?.FreeMiB ?? gpu.FreeMiB, settings.ReasoningLevel, candidate),
+                        BeforeLoad?.FreeMiB ?? gpu.FreeMiB, settings.ReasoningLevel, candidate, gpu.IsRtx4080),
                     EngineMode.Qwen4 when poly => OwnedProcess.Start(engineExe,
                         PolyStrataProfile.Arguments(paths, modelPath, gpu, ModelPort, context),
                         PolyStrataProfile.Root(paths), modelLog, new Dictionary<string, string>
@@ -220,8 +220,10 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 };
                 if (loadingBasalt) await BasaltProfile.WaitForModelAsync(model, client, ModelPort, modelKey, ct);
                 else await model.WaitForReadyAsync(client, new($"http://127.0.0.1:{ModelPort}/health"), "Bearer " + modelKey, TimeSpan.FromMinutes(4), ct);
-                if ((inkling || qwen4) && (await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB < QwenPlannerProfile.PlaybackReserveMiB)
-                    throw new InvalidOperationException($"La IA se detuvo para dejar {QwenPlannerProfile.PlaybackReserveMiB} MiB de VRAM para otras apps. Liberá memoria y reintentá.");
+                const int minimum = QwenPlannerProfile.PlaybackReserveMiB;
+                if ((inkling || qwen4) && !BasaltAda.Active(settings) &&
+                    (await HardwareDetector.ReadMemoryAsync(gpu.Index, ct)).FreeMiB < minimum)
+                    throw new InvalidOperationException($"La IA se detuvo para dejar {minimum} MiB de VRAM para otras apps. Liberá memoria y reintentá.");
                 loadedProfile = profileKey;
             }
             ct.ThrowIfCancellationRequested();
@@ -290,7 +292,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
         History = new ChatHistory(paths, client, AgentPort, AgentPassword, v2);
     }
 
-    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, long freeMiB, QwenReasoning level, BasaltCandidate? candidate = null)
+    internal static OwnedProcess LaunchBasalt(AppPaths paths, string modelPath, int gpu, int context, int port, string key, string log, long freeMiB, QwenReasoning level, BasaltCandidate? candidate = null, bool ada = false)
     {
         if (candidate != null)
         {
@@ -298,7 +300,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 throw new InvalidOperationException("Falta Basalt 0.12 local. Desmarcá la prueba para volver a 0.10.");
             Directory.CreateDirectory(candidate.Data);
         }
-        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, freeMiB, level, candidate);
+        var args = BasaltProfile.Arguments(paths, modelPath, gpu, context, port, key, freeMiB, level, candidate, ada);
         var adapter = Path.Combine(AppContext.BaseDirectory, "basalt_chat.py");
         if (!File.Exists(adapter))
             throw new FileNotFoundException("Falta el adaptador de razonamiento de Qwen4.", adapter);
@@ -317,7 +319,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
                 ["PYTHONUTF8"] = "1", ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
             };
         if (candidate != null) environment["USERPROFILE"] = candidate.Data;
-        return OwnedProcess.Start(BasaltProfile.Python(paths), args, candidate?.Root ?? BasaltProfile.Root(paths), log, environment);
+        return OwnedProcess.Start(BasaltProfile.Python(paths, ada), args, candidate?.Root ?? BasaltProfile.Root(paths, ada), log, environment);
     }
 
     public async Task StopAsync()
