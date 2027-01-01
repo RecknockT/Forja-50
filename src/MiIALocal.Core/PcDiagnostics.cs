@@ -20,9 +20,12 @@ public sealed class PcDiagnostics
         }
     }
 
-    private static async Task<string> CollectAsync(GpuInfo? gpu, CancellationToken ct)
+    internal static Task<string> ReadForChatAsync(GpuInfo gpu, bool byCpu, bool services, CancellationToken ct) =>
+        Task.Run(() => CollectAsync(gpu, ct, true, byCpu, services), ct);
+
+    private static async Task<string> CollectAsync(GpuInfo? gpu, CancellationToken ct, bool chat = false, bool byCpu = false, bool showServices = false)
     {
-        var services = Task.Run(Services, ct);
+        var services = !chat || showServices ? Task.Run(Services, ct) : null;
         var video = VideoAsync(gpu, ct);
         var first = Processes();
         var timer = Stopwatch.StartNew();
@@ -30,7 +33,7 @@ public sealed class PcDiagnostics
         var last = Processes();
         var elapsed = timer.Elapsed.TotalMilliseconds * Environment.ProcessorCount;
         var ram = HardwareDetector.RamSample();
-        var names = await services;
+        var names = services == null ? null : await services;
         var groups = last.Values.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(group =>
         {
             var cpu = group.Select(p => first.TryGetValue(p.Id, out var old) && old.Name == p.Name
@@ -39,6 +42,24 @@ public sealed class PcDiagnostics
             return new { Name = group.Key, Count = group.Count(), Ram = group.Sum(p => p.Bytes) / 1048576,
                 Cpu = cpu.Length == 0 ? null : cpu.Sum(), Items = group.ToArray() };
         }).ToArray();
+        if (chat)
+        {
+            var sorted = byCpu ? groups.OrderByDescending(g => g.Cpu).ThenByDescending(g => g.Ram) :
+                groups.OrderByDescending(g => g.Ram);
+            var rows = new List<string> { $"Procesos principales por {(byCpu ? "CPU" : "RAM")} · {DateTime.Now:HH:mm:ss}" };
+            foreach (var g in sorted.Where(g => !showServices || g.Items.Any(p => names!.Contains(p.Id))).Take(12))
+            {
+                var cpu = g.Cpu is double value ? $"{value:0.0} %" : "s/d";
+                var count = g.Count == 1 ? "" : $" ×{g.Count}";
+                rows.Add($"{Clean(g.Name)}{count}\nCPU {cpu} · RAM {g.Ram:N0} MiB");
+                if (showServices) rows.Add(string.Join(", ", g.Items.SelectMany(p => names![p.Id]).Take(8).Select(Clean)));
+            }
+            if (rows.Count == 1) rows.Add("No se pudieron consultar los servicios.");
+            rows.Add($"RAM usada {ram.Used:N0} MiB · libre {ram.Free:N0} MiB\n{await video}");
+            rows.Add("Muestra breve. La RAM por proceso puede incluir memoria compartida.");
+            return string.Join("\n\n", rows);
+        }
+        if (names == null) throw new InvalidOperationException();
         var top = groups.OrderByDescending(g => g.Ram).Take(18)
             .Union(groups.Where(g => g.Cpu > 0).OrderByDescending(g => g.Cpu).Take(8));
         var lines = new List<string>

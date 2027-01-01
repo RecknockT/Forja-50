@@ -11,7 +11,7 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
-    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Web = false, bool Vision = true, CompanionKind Avatar = CompanionKind.Fox, int AvatarPixels = 0);
+    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Vision = true, CompanionKind Avatar = CompanionKind.Fox, int AvatarPixels = 0);
     private readonly System.Windows.Threading.DispatcherTimer sizeSave = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private AssistantMotion? motion;
     private AssistantPortrait? customPortrait;
@@ -48,7 +48,6 @@ public partial class MainWindow
             AssistantName.Text = companion.Name;
             AssistantSize.Value = companion.AvatarPixels is >= 64 and <= 240 ? companion.AvatarPixels : 82 + 32 * companion.Size;
             AssistantDevice.SelectedIndex = (int)companion.Mode;
-            AssistantWeb.IsChecked = companion.Web;
             AssistantVision.IsChecked = companion.Vision;
             PaintCompanion();
             UpdateAssistant();
@@ -212,7 +211,7 @@ public partial class MainWindow
     {
         if (loadingAssistant || mascot == null) return;
         companion = companion with { Name = CleanName(AssistantName.Text), AvatarPixels = (int)AssistantSize.Value,
-            Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2), Web = AssistantWeb.IsChecked == true, Vision = AssistantVision.IsChecked == true };
+            Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2), Vision = AssistantVision.IsChecked == true };
         AssistantName.Text = companion.Name;
         SaveCompanion();
         PaintCompanion();
@@ -315,7 +314,7 @@ public partial class MainWindow
                 AjaxMode.Mixed => "Adapta el reparto entre RAM y GPU con un objetivo de hasta 4 GiB de VRAM. Recarga entre respuestas.",
                 _ => "Adapta las capas a la memoria libre entre respuestas. Si falta VRAM, pasa a CPU. El chat se conserva."
             };
-        mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text, companion.Web);
+        mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text);
     }
 
     private async void AssistantAction_Click(object sender, RoutedEventArgs e)

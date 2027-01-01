@@ -436,16 +436,21 @@ await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credencia
             <a class="result__snippet">Un <b>extracto</b> público</a>
             """) };
     }));
-    Task<string> Ask(string question, bool enabled = true) => AjaxAssistant.AnswerAsync(model,
-        [("historial privado", "anterior")], question, enabled, _ => { samples++; return Task.FromResult("procesoLocal"); }, default, search);
+    Task<string> Ask(string question) => AjaxAssistant.AnswerAsync(model,
+        [("historial privado", "anterior")], question, _ => { samples++; return Task.FromResult("procesoLocal"); }, default, search);
     Assert((await Ask("¿Qué hora es?")).Contains("UTC") && last == "", "El reloj no fue local.");
-    await Ask("Qué procesos usan mi CPU hoy y cuánta RAM tengo?");
-    Assert(last.Contains("procesoLocal") && samples == 1, "No consultó el equipo.");
+    Assert(await Ask("que procesos tengo abierto en el cpu?") == "procesoLocal" && last == "", "La medición no fue directa.");
+    Assert(await Ask("que procesos tengo abiertos en la pc?") == "procesoLocal" && last == "", "Se pidió al modelo inventar la medición.");
+    await Ask("Analizá qué procesos usan mi CPU hoy y cuánta RAM tengo?");
+    Assert(last.Contains("procesoLocal") && samples == 3, "No consultó el equipo.");
     await Ask("buscá en internet los procesos de mi PC");
     await Ask("/web mi contraseña es 12345678");
-    await Ask("última versión de Python", false);
+    await Ask("/local última versión de Python");
     await Ask("hoy estoy cansado");
-    Assert(calls == 0 && samples == 2, "Se envió información local.");
+    Assert(calls == 0 && samples == 4, "Se envió información local.");
+    Assert(AjaxContext.Intent("Buscame el proximo partido de river") == AjaxIntent.Web &&
+        AjaxContext.Intent("¿Cuándo juega River?") == AjaxIntent.Web &&
+        AjaxContext.IgnoredSources("No tengo acceso a internet ni a bases de datos externas"), "No detectó la consulta o el rechazo.");
     var reply = await Ask("/web tema publico");
     Assert(calls == 1 && last.Contains("extracto") && !last.Contains("omitir") && reply.Contains("https://example.org/nota"), "Fuentes incorrectas.");
     Assert(AjaxContext.Intent("¿Qué noticias hay hoy?") == AjaxIntent.Web &&
@@ -461,7 +466,7 @@ await Test("Ajax: archivos e imágenes solo en el motor local, sin consultar web
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"ok"}}]}""") };
     })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
     using var search = new HttpClient(new Handler(_ => throw new Exception("Se envió el archivo al buscador.")));
-    Task<string> Ask(AjaxAttachment file) => AjaxAssistant.AnswerAsync(model, [], "/web tema", true,
+    Task<string> Ask(AjaxAttachment file) => AjaxAssistant.AnswerAsync(model, [], "/web tema",
         _ => throw new Exception("Se consultó la PC."), default, search, file);
     await Ask(new("secreto.jpg", null, [1,2,3]));
     Assert(last.Contains("data:image/jpeg;base64,AQID") && !last.Contains("secreto"), "Imagen incorrecta.");

@@ -22,6 +22,12 @@ public partial class AssistantChat : Window
         InitializeComponent();
         this.configure = configure;
         this.motion = motion;
+        AllowDrop = true;
+        PreviewDragOver += DragAttachment;
+        PreviewDragEnter += DragAttachment;
+        PreviewDragLeave += (_, _) => Sync();
+        PreviewDrop += DropAttachment;
+        PreviewKeyDown += PasteImage;
         PreviewKeyDown += (_, _) => motion.Wake();
         PreviewMouseDown += (_, _) => motion.Wake();
         Prompt.PreviewKeyDown += Prompt_KeyDown;
@@ -29,12 +35,10 @@ public partial class AssistantChat : Window
         ClearChat(this, new());
     }
 
-    private bool web;
     private AjaxAttachment? attachment;
     private bool reading;
-    internal void Update(string name, AjaxAssistant? model, string state, bool webEnabled)
+    internal void Update(string name, AjaxAssistant? model, string state)
     {
-        web = webEnabled;
         Heading.Text = name;
         engine = model;
         status = state;
@@ -49,13 +53,18 @@ public partial class AssistantChat : Window
         Attach.IsEnabled = !reading && sending == null;
         Attached.Visibility = attachment == null ? Visibility.Collapsed : Visibility.Visible;
         Attached.IsEnabled = !reading && sending == null;
-        Attached.Content = attachment == null ? null : new TextBlock { Text = "×  " + attachment.Name, MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis };
+        FileLabel.Text = attachment?.Name ?? "";
+        if (attachment?.Image == null) Thumbnail.Source = null;
+        else if (!ReferenceEquals(Thumbnail.Tag, attachment.Image))
+            Thumbnail.Source = AssistantPortrait.Decode(attachment.Image, 192).Frames[0];
+        Thumbnail.Tag = attachment?.Image;
+        Thumbnail.Visibility = Thumbnail.Source == null ? Visibility.Collapsed : Visibility.Visible;
         Send.Content = sending != null ? "■" : "↑";
         Send.ToolTip = sending != null ? "Cancelar respuesta" : "Enviar";
         NewChat.IsEnabled = !reading && sending == null;
         OpenSetup.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         Notice.Text = reading ? "Leyendo archivo…" : attachment != null ? "Adjunto local · Sin búsqueda web" :
-            ready ? $"{(web ? "Web automática" : "Local")} · {engine!.Device}" : status;
+            ready ? $"Web automática · {engine!.Device}" : status;
     }
 
     private static AjaxAttachment LoadFile(string path)
@@ -63,22 +72,106 @@ public partial class AssistantChat : Window
         if (Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
             return AjaxAttachment.ReadDocument(path);
         var image = AssistantPortrait.Decode(AssistantPortrait.Read(path), 1280);
+        return EncodeImage(image.Frames[0], Path.GetFileName(path));
+    }
+
+    private static AjaxAttachment EncodeImage(BitmapSource image, string name)
+    {
+        if (image.PixelWidth > 8192 || image.PixelHeight > 8192) throw new InvalidDataException();
+        var ratio = 1280d / Math.Max(image.PixelWidth, image.PixelHeight);
+        if (ratio < 1) image = new TransformedBitmap(image, new ScaleTransform(ratio, ratio));
         var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
-        encoder.Frames.Add(BitmapFrame.Create(image.Frames[0]));
+        encoder.Frames.Add(BitmapFrame.Create(image));
         using var stream = new MemoryStream();
         encoder.Save(stream);
-        return new(Path.GetFileName(path), null, stream.ToArray());
+        return new(name, null, stream.ToArray());
     }
 
     private async void Attach_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Title = "Adjuntar a Ajax", Filter = "Imágenes y documentos|*.png;*.jpg;*.jpeg;*.txt;*.md;*.csv;*.json;*.log;*.xml;*.cs;*.js;*.ts;*.py;*.html;*.css;*.yaml;*.yml;*.docx" };
-        if (dialog.ShowDialog(this) != true) return;
+        var wasTopmost = Topmost;
+        try
+        {
+            Topmost = false;
+            Activate();
+            Notice.Text = "Elegí un archivo en la ventana de Windows…";
+            if (dialog.ShowDialog(this) != true) return;
+        }
+        catch (Exception) { Bubble("No se pudo abrir el selector. Arrastrá el archivo al chat o pegá una captura con Ctrl+V.", false); return; }
+        finally { if (IsVisible) Topmost = wasTopmost; Sync(); }
+        var path = dialog.FileName;
+        await PrepareAttachment(() => LoadFile(path));
+    }
+
+    private async Task PrepareAttachment(Func<AjaxAttachment> load)
+    {
+        if (reading || sending != null) return;
         reading = true;
         Sync();
-        try { attachment = await Task.Run(() => LoadFile(dialog.FileName)); }
+        try { attachment = await Task.Run(load); }
         catch (Exception) { Bubble("No pude leer el archivo. Elegí un PNG, JPG, DOCX o texto UTF-8 de hasta 8 MiB.", false); }
-        finally { reading = false; Sync(); }
+        finally { reading = false; Sync(); Prompt.Focus(); }
+    }
+
+    private static bool HasImageOrFile(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop) || data.GetDataPresent(DataFormats.Bitmap) || data.GetDataPresent("PNG");
+
+    private void DragAttachment(object sender, DragEventArgs e)
+    {
+        if (!HasImageOrFile(e.Data)) return;
+        var accept = Attach.IsEnabled && e.AllowedEffects.HasFlag(DragDropEffects.Copy);
+        e.Effects = accept ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        if (accept) Notice.Text = "Soltá una imagen o documento para adjuntarlo";
+    }
+
+    private async void DropAttachment(object sender, DragEventArgs e)
+    {
+        if (!HasImageOrFile(e.Data)) return;
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        if (!Attach.IsEnabled || !e.AllowedEffects.HasFlag(DragDropEffects.Copy)) return;
+        e.Effects = DragDropEffects.Copy;
+        await Receive(e.Data);
+    }
+
+    private async void PasteImage(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control || !Attach.IsEnabled) return;
+        try
+        {
+            var data = Clipboard.GetDataObject();
+            if (data == null || !HasImageOrFile(data)) return;
+            e.Handled = true;
+            await Receive(data);
+        }
+        catch (System.Runtime.InteropServices.COMException) { Notice.Text = "El portapapeles está ocupado. Volvé a intentar."; }
+    }
+
+    private async Task Receive(IDataObject data)
+    {
+        try
+        {
+            if (data.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                if (files.Length != 1) { Notice.Text = "Adjuntá un archivo por mensaje."; return; }
+                await PrepareAttachment(() => LoadFile(files[0]));
+            }
+            else if (data.GetData("PNG") is MemoryStream png && png.Length is > 0 and <= 8388608)
+            {
+                var bytes = png.ToArray();
+                await PrepareAttachment(() => EncodeImage(AssistantPortrait.Decode(bytes, 1280).Frames[0], "Captura.png"));
+            }
+            else if (data.GetData(DataFormats.Bitmap) is BitmapSource bitmap)
+            {
+                var copy = bitmap.Clone();
+                copy.Freeze();
+                await PrepareAttachment(() => EncodeImage(copy, "Captura.png"));
+            }
+            else Notice.Text = "No encontré una imagen compatible.";
+        }
+        catch (Exception) { Notice.Text = "No pude leer el adjunto. Probá con el botón +."; }
     }
 
     private void RemoveFile(object sender, RoutedEventArgs e) { attachment = null; Sync(); }
@@ -140,8 +233,8 @@ public partial class AssistantChat : Window
         {
             var intent = file == null ? AjaxContext.Intent(question) : AjaxIntent.Chat;
             if (intent == AjaxIntent.Computer) StateLabel.Text = "Leyendo procesos…";
-            if (intent == AjaxIntent.Web && web) StateLabel.Text = "Consultando la web…";
-            var reply = await engine.ReplyAsync(history, question, web, source.Token, file);
+            if (intent == AjaxIntent.Web) StateLabel.Text = "Consultando la web…";
+            var reply = await engine.ReplyAsync(history, question, source.Token, file);
             source.Token.ThrowIfCancellationRequested();
             history.Add((question, reply));
             Bubble(reply, false);

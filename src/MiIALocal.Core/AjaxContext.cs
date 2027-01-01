@@ -18,6 +18,13 @@ public static class AjaxContext
     private static string Normalize(string input) => new(input.ToLowerInvariant().Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
 
+    internal static bool DirectReport(string prompt) =>
+        Regex.IsMatch(Normalize(prompt), @"^/pc\b|\b(procesos?|servicios|cpu|ram|vram|gpu|memoria|procesador)\b") &&
+        !Regex.IsMatch(Normalize(prompt), @"\b(recomenda[a-z]*|aconseja[a-z]*|podria[a-z]*|conviene|optimiza[a-z]*|explica[a-z]*|por que|cerrar|analiza[a-z]*)\b");
+
+    internal static bool IgnoredSources(string answer) => Regex.IsMatch(Normalize(answer),
+        @"\b(no (?:tengo|cuento con|dispongo de|poseo) acceso|no puedo (?:acceder|navegar|buscar en internet|consultar (?:la web|internet))|sin acceso a internet|i (?:cannot|can't|don't have access))\b");
+
     public static AjaxIntent Intent(string question)
     {
         var q = Normalize(question.Trim());
@@ -31,11 +38,13 @@ public static class AjaxContext
             return AjaxIntent.Clock;
         if (Match(@"^(?:¿\s*)?(?:me (?:decis|dices|das) |decime |dime )?(?:la )?(?:hora|fecha|que hora es|que dia es)(?: actual| local| de hoy| hoy| ahora)?[\s?.!]*$"))
             return AjaxIntent.Clock;
-        if (Match(@"\b(sin (usar )?(internet|web|buscar)|no (busques|uses internet))\b")) return AjaxIntent.Chat;
+        if (Match(@"^/local\b|\b(sin (usar )?(internet|web|buscar)|no (busques|uses internet))\b")) return AjaxIntent.Chat;
+        if (Match(@"\b(proxim[oa]s? (partidos?|fecha|encuentros?|carrera)|cuando juega|contra quien juega|a que hora juega)\b"))
+            q = "/web " + q;
         if (!Match(@"^/web\b|\b(busca(me|r)?|investiga|consulta en|averigua|revisa en|noticias|novedades|clima|pronostico|cotizacion|precio actual|cuanto (cuesta|vale|sale)|ultima[s]? (version|versiones|actualizaciones|noticias)|mas reciente|actualmente|en vivo)\b") &&
             !Match(@"\b(que paso|quien gano|como salio|cuanto esta|resultados?|partidos?|dolar|tiempo)\b.*\b(hoy|ayer|esta semana|ahora)\b"))
             return AjaxIntent.Chat;
-        if (question.Length > 240 || Match(@"[\\@\r\n]|://|[a-z]:/|\b(secret|token|clave|contrasena|password|api key|credenciales|dni|localhost|privado|privada|mi cuenta|mis archivos|mi correo|historial)\b|\d{8,}|\b[\da-f]{24,}\b|\d+\.\d+\.\d+\.\d+"))
+        if (question.Length > 240 || Match(@"[\\@\r\n]|://|[a-z]:/|\b(secret|token|clave|contrasena|password|api[_ -]?key|credenciales|dni|localhost|privado|privada|mi cuenta|mis archivos|mi correo|historial|mi direccion|mi telefono|mi nombre|mi numero|mi documento|mi contrasena|mis datos|mi carpeta|mis mensajes)\b|\d{8,}|\b[a-z0-9_-]{28,}\b|\d+\.\d+\.\d+\.\d+"))
             return AjaxIntent.Private;
         return AjaxIntent.Web;
     }

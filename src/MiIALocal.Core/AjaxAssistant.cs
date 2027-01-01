@@ -174,12 +174,15 @@ public sealed class AjaxAssistant : IAsyncDisposable
 
     private readonly PcDiagnostics diagnostics = new();
 
-    public Task<string> ReplyAsync(IReadOnlyList<(string User, string Reply)> history, string prompt, bool web, CancellationToken ct, AjaxAttachment? file = null) =>
+    public Task<string> ReplyAsync(IReadOnlyList<(string User, string Reply)> history, string prompt, CancellationToken ct, AjaxAttachment? file = null) =>
         file?.Image != null && !Vision ? Task.FromResult("Activá Visión en Asistente y reiniciá Ajax.") :
-        AnswerAsync(client, history, prompt, web, token => diagnostics.ReadAsync(prepared.Card, token), ct, file: file);
+        AnswerAsync(client, history, prompt, token => AjaxContext.DirectReport(prompt)
+            ? PcDiagnostics.ReadForChatAsync(prepared.Card, prompt.Contains("cpu", StringComparison.OrdinalIgnoreCase) ||
+                prompt.Contains("procesador", StringComparison.OrdinalIgnoreCase), prompt.Contains("servicio", StringComparison.OrdinalIgnoreCase), token)
+            : diagnostics.ReadAsync(prepared.Card, token), ct, file: file);
 
     internal static async Task<string> AnswerAsync(HttpClient http, IReadOnlyList<(string User, string Reply)> history,
-        string prompt, bool web, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null)
+        string prompt, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null)
     {
         ct.ThrowIfCancellationRequested();
         if (file != null)
@@ -190,34 +193,39 @@ public sealed class AjaxAssistant : IAsyncDisposable
             return file.Text != null && excerpt != file.Text ? "Leí solo el inicio del archivo por el límite de contexto.\n\n" + answer : answer;
         }
         var data = "";
-        var sources = "";
         switch (AjaxContext.Intent(prompt))
         {
             case AjaxIntent.Clock:
                 return "Según el reloj de Windows, " + AjaxContext.LocalTime(DateTimeOffset.Now) + ".";
             case AjaxIntent.Computer:
-                try { data = "Muestra local en modo de solo lectura. Usá únicamente estos datos para hablar del equipo.\n" + await readPc(ct); }
+                try
+                {
+                    var report = await readPc(ct);
+                    if (AjaxContext.DirectReport(prompt)) return report;
+                    data = "Muestra local en modo de solo lectura. Usá únicamente estos datos para hablar del equipo.\n" + report;
+                }
                 catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
                 { return "No pude leer el estado actual del equipo."; }
                 break;
             case AjaxIntent.Private:
                 return "La consulta podría incluir datos privados o es demasiado extensa. Para buscar, escribí /web y un tema breve sin datos personales.";
             case AjaxIntent.Web:
-                if (!web) return "La búsqueda web está desactivada. Podés habilitarla desde Asistente.";
+                List<AjaxContext.Result> hits;
                 try
                 {
-                    var hits = await AjaxContext.LookupAsync(prompt, ct, search);
+                    hits = await AjaxContext.LookupAsync(prompt, ct, search);
                     if (hits.Count == 0) return "El buscador no devolvió fuentes utilizables. No pude verificar la respuesta.";
-                    data = "Resultados web. Citá por número, distinguí fechas y avisá si falta evidencia.\n" +
-                        string.Join("\n", hits.Select((hit, i) => $"[{i+1}] {hit.Title} — {hit.Snippet}"));
-                    sources = "\n\nFuentes\n" + string.Join("\n", hits.Select((hit, i) => $"[{i+1}] {hit.Url}"));
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or
                     OperationCanceledException or System.Text.RegularExpressions.RegexMatchTimeoutException)
                 { return "No pude consultar el buscador. No hay resultados verificados para esta pregunta."; }
-                break;
+                var results = string.Join("\n\n", hits.Select((hit, i) => $"[{i+1}] {hit.Title} — {hit.Snippet}"));
+                var sources = string.Join("\n", hits.Select((hit, i) => $"[{i+1}] {hit.Url}"));
+                var summary = await SendAsync(http, [], prompt, ct,
+                    "Forja ya hizo la búsqueda. Respondé solo a partir de estos extractos. Citá por número y distinguí fechas. Si no alcanza la información, decilo.\n" + results);
+                return (AjaxContext.IgnoredSources(summary) ? "Resultados de la búsqueda\n\n" + results : summary) + "\n\nFuentes\n" + sources;
         }
-        return await SendAsync(http, history, prompt, ct, data) + sources;
+        return await SendAsync(http, history, prompt, ct, data);
     }
 
     internal static async Task<string> SendAsync(HttpClient http, IReadOnlyList<(string User, string Reply)> history,
