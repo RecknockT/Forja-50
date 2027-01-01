@@ -89,11 +89,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.53-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.54-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Ajax muestra diagnósticos breves de RAM, VRAM, GPU, discos y red. Podés comparar el consumo entre consultas del mismo chat.
-            - Las búsquedas web priorizan fuentes oficiales y reutilizan resultados recientes para repreguntas compatibles.
-            - Ajax pide aclaraciones ante habilidades ambiguas y compara dos lecturas al consultar cifras en imágenes.
+            - Ajax conserva el contexto del chat, las fuentes recientes y las mediciones al cambiar de perfil. Un chat nuevo empieza sin esos datos.
+            - Las repreguntas pueden aprovechar el principio y el final de una respuesta larga y las fuentes del tema en curso.
+            - El perfil de juego reutiliza instrucciones entre turnos. Mencionar a tu equipo de juego ya no activa por sí solo la lectura de procesos.
+            - Pruebas con Ajax local y Warzone cerrado. Queda pendiente medir el impacto en FPS durante una partida.
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'

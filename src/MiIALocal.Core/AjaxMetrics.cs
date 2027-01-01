@@ -9,7 +9,6 @@ internal sealed class AjaxMetrics
     private sealed record Snapshot(long Tick, long Ram, Dictionary<string, long> Apps);
     private Snapshot? previous;
     private (int Index, long Tick, long Used)? previousVideo;
-    internal void Reset() { previous = null; previousVideo = null; }
 
     internal static bool Requested(string q) => Regex.IsMatch(q,
         @"\b(?:mis? discos?|espacio (?:libre|usado|disponible)|actividad de (?:mi )?(?:disco|red)|velocidad de (?:mi )?(?:red|internet)|trafico de (?:mi )?red|cuello de botella en mi (?:pc|equipo)|mi (?:gpu|procesador|placa de video|tarjeta grafica)|servicios de windows|temperatura (?:de |del )?(?:la |el )?(?:gpu|cpu|procesador)|(?:gpu|cpu) (?:temperatura|frecuencia|potencia))\b");
@@ -29,28 +28,30 @@ internal sealed class AjaxMetrics
         var gpu = bottleneck || Has("gpu|placa de video|tarjeta grafica");
         var network = Has("red|internet") && !q.Contains("busca");
         var disks = bottleneck || Has("discos?|almacenamiento|espacio (?:libre|usado|disponible)");
-        var processes = PcDiagnostics.Processes();
-        var groups = processes.Values.GroupBy(p => p.Name,StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Sum(p => p.Bytes), StringComparer.OrdinalIgnoreCase);
-        var memory = HardwareDetector.RamSample();
-        var current = new Snapshot(Environment.TickCount64, memory.Used, groups);
-        var old = previous;
-        previous = current;
+        ct.ThrowIfCancellationRequested();
+        var compareRam = compare && (ram || !video && !gpu && !network && !disks && !cpu);
         var services = Has("servicios?");
-        if (services || (!compare && detail && !video && !gpu && !bottleneck) ||
-            !(ram || video || cpu || gpu || network || disks || bottleneck || compare))
-            return await PcDiagnostics.ReadForChatAsync(card, cpu, services, ct);
+        var processReport = services || (!compare && detail && !video && !gpu && !bottleneck) ||
+            !(ram || video || cpu || gpu || network || disks || bottleneck || compare);
+        var sampleRam = ram || compareRam || processReport;
+        Dictionary<int, PcDiagnostics.Sample> processes = sampleRam || video && detail ? PcDiagnostics.Processes() : [];
+        var memory = HardwareDetector.RamSample();
+        var tick = Environment.TickCount64;
+        var old = previous;
+        if (sampleRam)
+            previous = new Snapshot(tick, memory.Used, processes.Values.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Sum(p => p.Bytes), StringComparer.OrdinalIgnoreCase));
+        if (processReport) return await PcDiagnostics.ReadForChatAsync(card, cpu, services, ct);
 
         var rows = new List<string>();
-        var compareRam = compare && (ram || !video && !gpu && !network && !disks && !cpu);
         if (ram || compareRam) rows.Add($"RAM usada {memory.Used:N0} MiB · libre {memory.Free:N0} MiB");
         if (compareRam)
         {
             if (old == null) rows.Add("Guardé la primera muestra de RAM de esta sesión. Volvé a preguntar para comparar.");
             else
             {
-                rows.Add($"Cambio de RAM en {(current.Tick - old.Tick) / 1000d:N0} s · {current.Ram-old.Ram:+0;-0;0} MiB");
-                var growth = groups.Select(p => (p.Key, Delta: (p.Value - old.Apps.GetValueOrDefault(p.Key)) / 1048576))
+                rows.Add($"Cambio de RAM en {(tick - old.Tick) / 1000d:N0} s · {memory.Used-old.Ram:+0;-0;0} MiB");
+                var growth = previous!.Apps.Select(p => (p.Key, Delta: (p.Value - old.Apps.GetValueOrDefault(p.Key)) / 1048576))
                     .Where(x => x.Delta >= 1).OrderByDescending(x => x.Delta).Take(5).ToList();
                 rows.Add(growth.Count == 0 ? "No hubo aumentos de 1 MiB o más." : string.Join("\n",
                     growth.Select(g => $"{PcDiagnostics.Clean(g.Key)}  +{g.Delta:N0} MiB" + (old.Apps.ContainsKey(g.Key) ? "" : " (nuevo)"))));
@@ -95,9 +96,9 @@ internal sealed class AjaxMetrics
                 rows.Add($"VRAM usada {info.Used:N0} MiB · libre {info.Free:N0} MiB");
                 if (compare && video)
                     rows.Add(previousVideo is { } prior && prior.Index == card.Index
-                        ? $"Cambio de VRAM en {(current.Tick - prior.Tick) / 1000d:N0} s · {info.Used-prior.Used:+0;-0;0} MiB"
+                        ? $"Cambio de VRAM en {(tick - prior.Tick) / 1000d:N0} s · {info.Used-prior.Used:+0;-0;0} MiB"
                         : "Guardé la primera muestra de VRAM. Volvé a preguntar para comparar.");
-                previousVideo = (card.Index, current.Tick, info.Used);
+                previousVideo = (card.Index, tick, info.Used);
                 if (gpu) rows.Add($"{card.Name} · {info.Sensors}");
             }
             else rows.Add("No se pudo consultar la GPU.");

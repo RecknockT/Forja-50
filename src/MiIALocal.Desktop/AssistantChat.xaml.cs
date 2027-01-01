@@ -15,6 +15,7 @@ public partial class AssistantChat : Window
     private readonly Action configure;
     private readonly List<(string User, string Reply)> history = [];
     private AjaxAssistant? engine;
+    private AjaxConversation conversation = new();
     private CancellationTokenSource? sending;
     internal bool IsResponding => sending != null;
     internal bool Detached { get; private set; }
@@ -57,6 +58,7 @@ public partial class AssistantChat : Window
     internal void Update(string name, AjaxAssistant? model, string state, bool imagesEnabled, bool webEnabled)
     {
         allowImages = imagesEnabled;
+        if (web && !webEnabled) conversation.ForgetSources();
         web = webEnabled;
         Attach.ToolTip = "Adjuntar PDF o documento · Ctrl+V o arrastrar al chat" + (allowImages ? " · También imágenes" : "");
         Heading.Text = name;
@@ -329,7 +331,7 @@ public partial class AssistantChat : Window
     private void ClearChat(object sender, RoutedEventArgs e)
     {
         history.Clear();
-        engine?.ClearChatContext();
+        conversation = new();
         attachment = null;
         Sync();
         Messages.Children.Clear();
@@ -380,7 +382,7 @@ public partial class AssistantChat : Window
             var links = new List<Uri>();
             var reply = await engine.ReplyAsync(history, question, source.Token, file, web,
                 new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }),
-                links, ((IProgress<string>)updates).Report);
+                links, ((IProgress<string>)updates).Report, conversation);
             source.Token.ThrowIfCancellationRequested();
             history.Add((question, reply));
             Bubble(reply, false, links);

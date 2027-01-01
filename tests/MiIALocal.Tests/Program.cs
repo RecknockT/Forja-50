@@ -440,6 +440,28 @@ await Test("Ajax: reservar la GPU para juegos y volver al reparto automático si
     return Task.CompletedTask;
 });
 
+await Test("Ajax: mantiene contexto extenso y evita diagnósticos ajenos a la conversación", async () =>
+{
+    Assert(AjaxContext.Intent("Mi equipo ganó la partida") == AjaxIntent.Chat &&
+        AjaxContext.Intent("¿Cómo está el rendimiento de mi equipo?") == AjaxIntent.Computer &&
+        AjaxContext.Intent("/pc revisá mi equipo") == AjaxIntent.Computer, "Intención incorrecta.");
+    var longReply = "Inicio " + string.Concat(Enumerable.Repeat("🌎á", 2000)) + " Fin";
+    var excerpt = AjaxAssistant.ReplyExcerpt(longReply, 511);
+    Assert(excerpt.StartsWith("Inicio") && excerpt.EndsWith("Fin") && !excerpt.Contains('�') &&
+        Encoding.UTF8.GetByteCount(excerpt) <= 511, "Extracto inválido.");
+    using var model = new HttpClient(new Handler(r =>
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(r.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+        var messages = json.RootElement.GetProperty("messages");
+        var previous = messages[2].GetProperty("content").GetString()!;
+        Assert(messages.GetArrayLength() == 4 && previous.StartsWith("Inicio") && previous.EndsWith("Fin") &&
+            previous.Contains("omitida") && json.RootElement.GetProperty("cache_prompt").GetBoolean(), "Falta el contexto anterior.");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"Listo"}}]}""") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    await AjaxAssistant.AnswerAsync(model, [("Resumen",longReply)], "Mi equipo se llama Zafiro. ¿Qué nombre tiene mi equipo?",
+        _ => throw new Exception("Diagnóstico innecesario"), default, webEnabled:false);
+});
+
 await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credenciales", async () =>
 {
     var calls = 0;
@@ -635,6 +657,26 @@ await Test("Ajax: una habilidad ambigua pide contexto y una identificada usa evi
         AjaxContext.Repeated(string.Concat(Enumerable.Repeat("Resultado incorrecto de ejemplo\n",3))), "Texto no confiable.");
 });
 
+await Test("Ajax: las fuentes y las mediciones pertenecen al chat incluso al cambiar de motor", async () =>
+{
+    var chat = new AjaxConversation();
+    const string query = "¿Cuándo juega el Club del Sur?";
+    var day = DateTime.Today;
+    chat.Sources.Remember(query, [new("Club del Sur", "Partido a las 21:30.", "https://example.org/item")], day);
+    var newChat = new AjaxConversation();
+    Assert(newChat.Sources.Get(query, day) == null && chat.Sources.Get(query, day)?.Count == 1,
+        "Se compartió el historial entre chats.");
+    var card = new GpuInfo(0, "Prueba", 16384, 8192, "");
+    const string compare = "¿Cómo cambió mi RAM?";
+    await chat.Metrics.ReportAsync(card, "RAM consumida", default);
+    chat.ForgetSources();
+    Assert(chat.Sources.Get(query, day) == null, "Quedaron fuentes al desactivar la web.");
+    await newChat.Metrics.ReportAsync(card, "Tráfico de red", default);
+    Assert((await chat.Metrics.ReportAsync(card, compare, default)).Contains("Cambio de RAM") &&
+        (await newChat.Metrics.ReportAsync(card, compare, default)).Contains("primera muestra"),
+        "Las muestras de RAM se perdieron o pasaron al chat nuevo.");
+});
+
 await Test("Ajax: caché breve por sesión y repreguntas sin enviar historial", async () =>
 {
     var now = DateTime.Today;
@@ -660,6 +702,20 @@ await Test("Ajax: caché breve por sesión y repreguntas sin enviar historial", 
     var result = await AjaxAssistant.AnswerAsync(model, [(q,"reservado")], "¿Y a qué hora?", _ => throw new Exception(),
         default, search, links: links, cache: cache);
     Assert(result.Contains("21:30") && links.Count == 1, "Se perdió la fuente.");
+    links.Clear();
+    var chained = await AjaxAssistant.AnswerAsync(model, [(q,"reservado"), ("¿Y contra quién?", "reservado")],
+        "¿Y a qué hora?", _ => throw new Exception(), default, search, links: links, cache: cache);
+    Assert(chained.Contains("21:30") && links.Count == 1, "La segunda repregunta perdió las fuentes.");
+    links.Clear();
+    using var local = new HttpClient(new Handler(r =>
+    {
+        var payload = r.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+        Assert(!payload.Contains("21:30"), "Recuperó fuentes de otro tema.");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"¿A qué evento te referís?"}}]}""") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    await AjaxAssistant.AnswerAsync(local, [(q,"ok"), ("Hablemos de otra cosa", "ok")],
+        "¿Y a qué hora?", _ => throw new Exception(), default, search, links: links, cache: cache);
+    Assert(links.Count == 0, "Quedaron enlaces de otro tema.");
 });
 
 await Test("Ajax: lecturas visuales contradictorias no se publican como verificadas", async () =>

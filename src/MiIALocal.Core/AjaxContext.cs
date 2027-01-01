@@ -29,6 +29,9 @@ public static partial class AjaxContext
     {
         var q = Normalize(question.Trim());
         bool Match(string pattern) => Regex.IsMatch(q, pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        // «Mi equipo» también puede ser un grupo de jugadores. Evitar leer procesos por esa frase sola.
+        if (Match(@"\bmi equipo\b") && !Match(@"^/pc\b|\b(pc|windows|computadora|dispositivo|hardware|procesos?|servicios?|cpu|gpu|ram|vram|memoria|discos?|red|temperatura|rendimiento|componentes|programas?|procesador|recursos|almacenamiento|diagnostico|cuello de botella|reloj|hora|fecha|consumo|optimiza\w*|lento|especificaciones)\b"))
+            return AjaxIntent.Chat;
         if (Match(@"\b(hora|fecha|reloj)\b.*\b(de|en|marca|tiene) (mi |el )?(dispositivo|equipo|pc|windows|computadora)\b") &&
             !Match(@"\b(cpu|ram|procesos?|vram|gpu)\b")) return AjaxIntent.Clock;
         if (AjaxMetrics.Requested(q) || Match(@"^/pc\b|\b(procesos?|servicios de windows|administrador de tareas|mi (pc|equipo|computadora|ordenador|dispositivo)|mi (cpu|ram|gpu|vram)|memoria libre|consumo de (ram|cpu|gpu|vram))\b") ||
