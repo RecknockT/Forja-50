@@ -75,11 +75,16 @@ public static partial class AjaxContext
         if (Regex.IsMatch(normalized, @"https?://", RegexOptions.IgnoreCase, PageTimeout)) return true;
         foreach (Match citation in Regex.Matches(normalized, @"\[(\d+)\]", RegexOptions.None, PageTimeout))
             if (!int.TryParse(citation.Groups[1].Value, out var index) || index < 1 || index > sourceCount) return true;
+        var days = MatchDay.Matches(facts).Select(m => m.Value.Replace(" de ", " ")).ToHashSet();
         foreach (Match day in MatchDay.Matches(normalized))
-            if (!facts.Contains(day.Value)) return true;
+            if (!days.Contains(day.Value.Replace(" de ", " "))) return true;
         foreach (Match number in Regex.Matches(normalized, @"\b(?:20\d\d|\d+\.\d+\.\d+|\d{1,2}[:.]\d{2})\b", RegexOptions.None, PageTimeout))
-            if (!facts.Contains(number.Value) && !facts.Contains(number.Value.Replace(':', '.')) &&
-                !facts.Contains(number.Value.Replace('.', ':'))) return true;
+        {
+            var literal = Regex.Escape(number.Value);
+            if (Regex.IsMatch(number.Value, @"^\d{1,2}[:.]\d{2}$"))
+                literal = literal.Replace(@"\.", ":").Replace(":", "[:.]");
+            if (!Regex.IsMatch(facts, $@"\b{literal}\b", RegexOptions.None, PageTimeout)) return true;
+        }
         return false;
     }
     internal static bool Fixture(string q) => Regex.IsMatch(Normalize(q),
@@ -109,6 +114,36 @@ public static partial class AjaxContext
         }
         var suffix = Regex.IsMatch(Normalize(query), @"\b(version|actualizacion|lanzamiento)\b") ? "sitio oficial release" : "fuentes oficiales";
         return Regex.IsMatch(query, @"\b(?:19|20)\d\d\b") ? $"{terms} {suffix}" : $"{terms} {suffix} {year}";
+    }
+
+    internal static bool PastFixture(Result hit, DateTime today)
+    {
+        // Una nota puede decir "próximo" y omitir el año del partido.
+        var text = Normalize(hit.Title + " " + hit.Snippet);
+        var anchor = hit.Published ?? today;
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("es-AR");
+        var found = false;
+        foreach (Match match in MatchDay.Matches(text))
+        {
+            var value = match.Value.Replace(" de ", " ");
+            if (value.Contains('/') || value.Contains('-'))
+            {
+                if (!DateTime.TryParseExact(value, ["d/M/yyyy", "yyyy-MM-dd"], culture,
+                    System.Globalization.DateTimeStyles.None, out var full)) continue;
+                if (full >= today.Date) return false;
+            }
+            else
+            {
+                var suffix = Regex.Match(text[(match.Index + match.Length)..], @"^\s+(?:del?\s+)?(20\d\d)\b");
+                var year = suffix.Success ? int.Parse(suffix.Groups[1].Value) : anchor.Year;
+                if (!DateTime.TryParseExact($"{value} {year}", "d MMMM yyyy", culture,
+                    System.Globalization.DateTimeStyles.None, out var day)) continue;
+                if (!suffix.Success && day < anchor.AddMonths(-6)) day = day.AddYears(1);
+                if (day >= today.Date) return false;
+            }
+            found = true;
+        }
+        return found;
     }
 
     private static int Rank(string text, string[] terms, DateTime date, bool fixture)
@@ -202,6 +237,7 @@ public static partial class AjaxContext
         }
         ct.ThrowIfCancellationRequested();
         if (!successfulSearch) throw new HttpRequestException("Sin conexión con el buscador.");
+        if (fixture && current) all.RemoveAll(r => PastFixture(r, date));
         var ranked = all.OrderByDescending(Score).DistinctBy(Host).ToList();
         if (fixture && current && ranked.Count(r => r.Snippet.Contains(date.Year.ToString())) >= 2)
             ranked.RemoveAll(r => !r.Snippet.Contains(date.Year.ToString()) && r.Title.Contains((date.Year - 1).ToString()));

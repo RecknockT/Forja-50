@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Text.RegularExpressions;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -56,7 +58,7 @@ public partial class AssistantChat : Window
     {
         allowImages = imagesEnabled;
         web = webEnabled;
-        Attach.ToolTip = allowImages ? "Elegir archivo · Ctrl+V para pegar · Arrastrá una imagen al chat" : "Adjuntar documento";
+        Attach.ToolTip = "Adjuntar PDF o documento · Ctrl+V o arrastrar al chat" + (allowImages ? " · También imágenes" : "");
         Heading.Text = name;
         engine = model;
         status = state;
@@ -83,7 +85,8 @@ public partial class AssistantChat : Window
         OpenSetup.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         Notice.Text = reading ? "Leyendo archivo…" : attachment != null ? "Adjunto local · Sin búsqueda web" :
             ready ? $"{(web ? "Web automática" : "Solo local")} · {engine!.Device}" : status;
-        if (!allowImages && attachment?.Image != null) Notice.Text = ImagesOff;
+        if (!reading && attachment?.IsPdf == true) Notice.Text = "PDF local · Clic en el archivo para quitarlo";
+        if (!allowImages && attachment?.NeedsVision == true) Notice.Text = ImagesOff;
     }
 
     private static AjaxAttachment LoadFile(string path)
@@ -108,7 +111,7 @@ public partial class AssistantChat : Window
 
     private async void Attach_Click(object sender, RoutedEventArgs e)
     {
-        const string documents = "*.txt;*.md;*.csv;*.json;*.log;*.xml;*.cs;*.js;*.ts;*.py;*.html;*.css;*.yaml;*.yml;*.docx";
+        const string documents = "*.pdf;*.txt;*.md;*.csv;*.json;*.log;*.xml;*.cs;*.js;*.ts;*.py;*.html;*.css;*.yaml;*.yml;*.docx";
         var dialog = new OpenFileDialog { Title = "Adjuntar a Ajax", Filter = (allowImages ? "Imágenes y documentos|*.png;*.jpg;*.jpeg;" : "Documentos|") + documents };
         var wasTopmost = Topmost;
         try
@@ -127,15 +130,18 @@ public partial class AssistantChat : Window
     private async Task PrepareAttachment(Func<AjaxAttachment> load)
     {
         if (reading || sending != null) return;
+        attachment = null;
         reading = true;
         Sync();
         try
         {
             var loaded = await Task.Run(load);
-            if (loaded.Image != null && !allowImages) Bubble(ImagesOff, false);
+            if (loaded.NeedsVision && !allowImages) Bubble(ImagesOff, false);
             else attachment = loaded;
         }
-        catch (Exception) { Bubble("No pude leer el archivo. Elegí un PNG, JPG, DOCX o texto UTF-8 de hasta 8 MiB.", false); }
+        catch (InvalidDataException ex) when (ex.Message.Contains("PDF") || ex.Message.Contains("página"))
+        { Bubble(ex.Message, false); }
+        catch (Exception) { Bubble("No pude leer el archivo. Elegí un PDF de hasta 16 MiB y 32 páginas, o un PNG, JPG, DOCX o texto UTF-8 de hasta 8 MiB.", false); }
         finally { reading = false; Sync(); Prompt.Focus(); }
     }
 
@@ -201,18 +207,51 @@ public partial class AssistantChat : Window
 
     private void RemoveFile(object sender, RoutedEventArgs e) { attachment = null; Sync(); }
 
-    private void Bubble(string message, bool own)
+    private void Bubble(string message, bool own, IReadOnlyList<Uri>? links = null)
     {
-        var text = new TextBox
+        var paragraph = new Paragraph { Margin = new(0), LineHeight = 21 };
+        var plain = message;
+        if (own) paragraph.Inlines.Add(new Run(message));
+        else
         {
-            Text = message, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+            var lines = message.ReplaceLineEndings("\n").Split('\n');
+            var code = false;
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (i > 0) paragraph.Inlines.Add(new LineBreak());
+                var line = lines[i];
+                if (line.TrimStart().StartsWith("```")) code = !code;
+                if (code || line.TrimStart().StartsWith("```")) { paragraph.Inlines.Add(new Run(line)); continue; }
+                line = Regex.Replace(line, @"^(\s*)[-*]\s+", "$1• ");
+                var heading = Regex.IsMatch(line, @"^#{1,6}\s+");
+                line = Regex.Replace(line, @"^#{1,6}\s+", "");
+                var formatted = new System.Text.StringBuilder();
+                void Append(string value, bool bold)
+                {
+                    formatted.Append(value);
+                    paragraph.Inlines.Add(new Run(value) { FontWeight = bold || heading ? FontWeights.Bold : FontWeights.Normal });
+                }
+                var start = 0;
+                foreach (Match match in Regex.Matches(line, @"`[^`]+`|\*\*([^*]+)\*\*"))
+                {
+                    Append(line[start..match.Index], false);
+                    Append(match.Groups[1].Success ? match.Groups[1].Value : match.Value, match.Groups[1].Success);
+                    start = match.Index + match.Length;
+                }
+                Append(line[start..], false);
+                lines[i] = formatted.ToString();
+            }
+            plain = string.Join(Environment.NewLine, lines);
+        }
+        var text = new RichTextBox(new FlowDocument(paragraph) { PagePadding = new(0), ColumnWidth = double.PositiveInfinity })
+        {
+            IsReadOnly = true, AcceptsTab = false,
             Background = Brushes.Transparent, Foreground = Foreground, BorderThickness = new(0),
             Padding = new(0), FontSize = 14, IsUndoEnabled = false, IsReadOnlyCaretVisible = false,
             IsInactiveSelectionHighlightEnabled = true, SelectionBrush = Brushes.MediumPurple,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        TextBlock.SetLineHeight(text, 21);
         text.PreviewMouseWheel += (_, e) =>
         {
             Scroll.ScrollToVerticalOffset(Scroll.VerticalOffset - e.Delta * 0.4);
@@ -220,6 +259,13 @@ public partial class AssistantChat : Window
         };
         var panel = new StackPanel();
         panel.Children.Add(text);
+        if (own)
+        {
+            var size = new FormattedText(message, System.Globalization.CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight, new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
+                text.FontSize, Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            text.MaxWidth = Math.Min(292, Math.Ceiling(size.WidthIncludingTrailingWhitespace) + 10);
+        }
         var bubble = new Border
         {
             Background = own ? new SolidColorBrush(Color.FromRgb(98,66,151)) : Brushes.Transparent,
@@ -234,20 +280,45 @@ public partial class AssistantChat : Window
         }
         var selected = new MenuItem { Header = "Copiar selección", InputGestureText = "Ctrl+C" };
         text.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy,
-            (_, e) => { Copy(text.SelectedText); e.Handled = true; },
-            (_, e) => { e.CanExecute = text.SelectionLength > 0; e.Handled = true; }));
-        selected.Click += (_, _) => Copy(text.SelectedText);
+            (_, e) => { Copy(text.Selection.Text); e.Handled = true; },
+            (_, e) => { e.CanExecute = !text.Selection.IsEmpty; e.Handled = true; }));
+        selected.Click += (_, _) => Copy(text.Selection.Text);
         var all = new MenuItem { Header = "Copiar todo" };
-        all.Click += (_, _) => Copy(message);
+        all.Click += (_, _) => Copy(plain);
         text.ContextMenu = new ContextMenu { Items = { selected, all } };
-        text.ContextMenu.Opened += (_, _) => selected.IsEnabled = text.SelectionLength > 0;
+        text.ContextMenu.Opened += (_, _) => selected.IsEnabled = !text.Selection.IsEmpty;
         if (!own)
         {
             var copy = new Button { Content = "Copiar", ToolTip = "Copiar respuesta completa", FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Left, Padding = new(4,2,4,2), Margin = new(0,4,0,0),
-                Background = Brushes.Transparent, Foreground = Brushes.LightGray };
-            copy.Click += (_, _) => Copy(message);
-            panel.Children.Add(copy);
+                Background = Brushes.Transparent, BorderThickness = new(0), Foreground = Brushes.LightGray };
+            copy.Click += (_, _) => Copy(plain);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            actions.Children.Add(copy);
+            if (links is { Count: > 0 })
+            {
+                var sources = new Button { Content = $"Fuentes ({links.Count}) ▾", FontSize = 12,
+                    Padding = new(5,2,5,2), Margin = new(6,4,0,0), Background = Brushes.Transparent,
+                    BorderThickness = new(0), Foreground = new SolidColorBrush(Color.FromRgb(184, 226, 218)) };
+                var menu = new ContextMenu { PlacementTarget = sources, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                foreach (var link in links)
+                {
+                    var item = new MenuItem { Header = $"[{menu.Items.Count + 1}]  {link.IdnHost}", ToolTip = link.AbsoluteUri };
+                    item.Click += (_, _) =>
+                    {
+                        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true }); }
+                        catch (Exception) { Notice.Text = "No se pudo abrir la fuente en el navegador."; }
+                    };
+                    menu.Items.Add(item);
+                }
+                menu.Items.Add(new Separator());
+                var copySources = new MenuItem { Header = "Copiar con fuentes" };
+                copySources.Click += (_, _) => Copy(plain + "\n\n" + string.Join("\n", links.Select((url,i) => $"[{i+1}] {url.AbsoluteUri}")));
+                menu.Items.Add(copySources);
+                sources.Click += (_, _) => menu.IsOpen = true;
+                actions.Children.Add(sources);
+            }
+            panel.Children.Add(actions);
         }
         Messages.Children.Add(bubble);
         Scroll.ScrollToEnd();
@@ -277,9 +348,9 @@ public partial class AssistantChat : Window
         var question = Prompt.Text.Trim();
         var file = attachment;
         if (reading || (question.Length == 0 && file == null) || engine?.Alive != true) { Sync(); return; }
-        if (file?.Image != null && (!allowImages || !engine.Vision)) { Bubble(ImagesOff, false); return; }
+        if (file?.NeedsVision == true && (!allowImages || !engine.Vision)) { Bubble(ImagesOff, false); return; }
         if (question.Length == 0) question = file?.Image != null ? "Describí esta imagen." : "Resumí este documento.";
-        attachment = null;
+        if (file?.IsPdf != true) attachment = null;
         Prompt.Clear();
         Bubble(file == null ? question : file.Name + "\n" + question, true);
         using var source = sending = new CancellationTokenSource();
@@ -290,11 +361,12 @@ public partial class AssistantChat : Window
             var intent = file == null ? AjaxContext.Intent(question) : AjaxIntent.Chat;
             if (intent == AjaxIntent.Computer) StateLabel.Text = "Leyendo procesos…";
             if (intent == AjaxIntent.Web && web) StateLabel.Text = "Consultando la web…";
+            var links = new List<Uri>();
             var reply = await engine.ReplyAsync(history, question, source.Token, file, web,
-                new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }));
+                new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }), links);
             source.Token.ThrowIfCancellationRequested();
             history.Add((question, reply));
-            Bubble(reply, false);
+            Bubble(reply, false, links);
             motion.Speak(reply.Length);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { Bubble("Respuesta cancelada.", false); }

@@ -6,10 +6,15 @@ namespace MiIALocal.Core;
 
 public sealed record AjaxAttachment(string Name, string? Text, byte[]? Image)
 {
+    internal IReadOnlyList<AjaxPdfPage>? Pages { get; init; }
+    public bool IsPdf => Pages != null;
+    public bool NeedsVision => Image != null || Pages?.Any(p => p.Image != null) == true;
+
     public static AjaxAttachment ReadDocument(string path)
     {
         var extension = Path.GetExtension(path).ToLowerInvariant();
         using var input = File.OpenRead(path);
+        if (extension == ".pdf") return AjaxPdf.Read(input, Path.GetFileName(path));
         if (input.Length is 0 or > 8388608) throw new InvalidDataException("Elegí un archivo de hasta 8 MiB.");
         string text;
         if (extension == ".docx")
@@ -35,7 +40,7 @@ public sealed record AjaxAttachment(string Name, string? Text, byte[]? Image)
             var buffer = new char[5200];
             text = new string(buffer, 0, reader.ReadBlock(buffer, 0, buffer.Length));
         }
-        else throw new InvalidDataException("Elegí una imagen, un DOCX o un archivo de texto.");
+        else throw new InvalidDataException("Elegí una imagen, un PDF, un DOCX o un archivo de texto.");
         if (string.IsNullOrWhiteSpace(text) || text.Contains('\0')) throw new InvalidDataException("No encontré texto legible.");
         return new(Path.GetFileName(path), text, null);
     }

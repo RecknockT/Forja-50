@@ -89,13 +89,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.50-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.51-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Ajax consulta DuckDuckGo, lee páginas públicas, compara fuentes y reformula búsquedas. Usá /local para evitar búsquedas o /web para pedirlas. Los adjuntos y el historial quedan fuera de las consultas.
-            - Visión bajo demanda se carga al enviar una imagen y libera memoria al volver a texto. La primera vez descarga 918 MB si falta el componente. El cambio de motor puede tardar unos segundos.
-            - Mové el mini chat desde su encabezado. Copiá una respuesta completa con Copiar o seleccioná un fragmento y usá Ctrl+C.
-            - En Asistente → Ajustes avanzados podés configurar búsqueda web, Visión e imágenes. Las tres opciones están activadas por defecto.
-            - En modo Automático, al detectar un juego, Ajax usa dos hilos de CPU y deja la GPU libre para jugar. Las respuestas pueden tardar más. Al salir del juego recupera el reparto automático.
+            - El mini chat muestra negritas y listas sin marcas de formato. Abrí Fuentes para consultar los sitios o copiar la respuesta con enlaces.
+            - Ajax lee PDF locales de hasta 16 MiB y 32 páginas. Adjuntá el documento con el botón +, arrastralo o pegalo. Queda disponible para repreguntar hasta que lo quites o inicies otro chat.
+            - Visión se activa bajo demanda para escaneos e imágenes. Ajax combina tablas y páginas, verifica cifras en el texto y vuelve al chat al terminar. Comprobá los datos importantes con el original.
+            - Las consultas breves sobre procesos, RAM y VRAM muestran mediciones locales. La VRAM corresponde al total de la placa.
+            - La búsqueda de próximos partidos filtra fechas pasadas y comprueba días, horarios y versiones con mayor precisión.
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'

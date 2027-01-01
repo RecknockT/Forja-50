@@ -483,6 +483,10 @@ await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credencia
         AjaxContext.IgnoredSources("No tengo acceso a internet ni a bases de datos externas"), "No detectó la consulta o el rechazo.");
     var reply = await Ask("/web tema publico");
     Assert(calls == 2 && last.Contains("extracto") && !last.Contains("omitir") && reply.Contains("https://example.org/nota"), "Fuentes incorrectas.");
+    var links = new List<Uri>();
+    var compact = await AjaxAssistant.AnswerAsync(model, [], "/web tema publico", _ => throw new Exception(), default, search, links: links);
+    Assert(!compact.Contains("https://") && links.Count == 1 && links[0].AbsoluteUri == "https://example.org/nota",
+        "La respuesta compacta debe conservar su fuente por separado.");
     Assert(AjaxContext.Intent("¿Qué noticias hay hoy?") == AjaxIntent.Web &&
         AjaxContext.Intent("sin internet, noticias") == AjaxIntent.Chat, "Enrutamiento incorrecto.");
 });
@@ -534,12 +538,29 @@ await Test("Ajax: rechazar destinos internos y protocolos no admitidos", () =>
     return Task.CompletedTask;
 });
 
+await Test("Ajax: descarta partidos vencidos aunque la noticia los llame próximos", () =>
+{
+    var today = new DateTime(2027, 1, 1);
+    bool Past(string text) => AjaxContext.PastFixture(new("Próximo partido", text, "https://example.org",
+        new DateTime(2026, 11, 17)), today);
+    Assert(Past("El martes 17 de noviembre enfrenta a Costa Rica.") && Past("17/11/2026") &&
+        Past("2026-11-17") && Past("El 15 de enero de 2026"), "Aceptó un partido pasado.");
+    Assert(!Past("El 15 de enero") && !Past("El 17 de noviembre de 2027") &&
+        !Past("17 de noviembre. Volverá el 1 de enero.") && !Past("En marzo, rival confirmado."),
+        "Descartó una fecha futura, de hoy o sin día exacto.");
+    return Task.CompletedTask;
+});
+
 await Test("Ajax: fechas de publicación, temas separados y búsqueda sin resultados", async () =>
 {
     var day = new DateTime(2027, 1, 1);
     const string evidence = "El 23 de enero de 2027 a las 20.00. Versión 3.12.1.";
     Assert(!AjaxContext.Unsupported("23 de enero de 2027, 20:00 [1]", evidence, 1) &&
         AjaxContext.Unsupported("24 de enero a las 20:00", evidence, 1) &&
+        AjaxContext.Unsupported("3 de enero", evidence, 1) &&
+        AjaxContext.Unsupported("A las 0:00", evidence, 1) &&
+        AjaxContext.Unsupported("Versión 3.12.1", "Versión 3.12.10", 1) &&
+        !AjaxContext.Unsupported("23 enero a las 20:00", evidence, 1) &&
         AjaxContext.Unsupported("23 de enero [2]", evidence, 1) &&
         AjaxContext.Unsupported("Versión 3.12.2", evidence, 1), "Falló la comprobación de cifras o referencias.");
     Assert(AjaxContext.PublishedDate("""<meta property="article:published_time" content="2026-12-30T08:15:00Z">""") == day.AddDays(-2) &&
@@ -560,6 +581,82 @@ await Test("Ajax: fechas de publicación, temas separados y búsqueda sin result
     using var unavailable = new HttpClient(new Handler(_ => throw new HttpRequestException()));
     var offline = await AjaxAssistant.AnswerAsync(empty, [], "¿Qué noticias hay hoy?", _ => throw new Exception(), default, unavailable);
     Assert(offline.Contains("No pude consultar") && count == 2, "No distinguió un error de conexión de una búsqueda vacía.");
+});
+
+await Test("Ajax: consultas breves de recursos consultan la PC", () =>
+{
+    foreach (var query in new[] { "Procesos abiertos?", "RAM consumida?", "VRAM?", "¿CPU?", "¿Cuánta VRAM está ocupada?", "RAM y VRAM" })
+        Assert(AjaxContext.Intent(query) == AjaxIntent.Computer && AjaxContext.DirectReport(query), query);
+    Assert(AjaxContext.Intent("¿Qué es la VRAM?") == AjaxIntent.Chat, "Una definición no requiere diagnósticos.");
+    return Task.CompletedTask;
+});
+
+await Test("Ajax: PDF con tabla, escaneo y páginas mixtas sin enviar datos a internet", async () =>
+{
+    var calls = new List<string>();
+    using var model = new HttpClient(new Handler(request =>
+    {
+        calls.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"dato de prueba"}}]}""") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    using var search = new HttpClient(new Handler(_ => throw new Exception("Consulta externa.")));
+    Task<string> Ask(AjaxAttachment file, CancellationToken ct = default) => AjaxAssistant.AnswerAsync(model, [], "/web procesos",
+        _ => throw new Exception("Consulta local inesperada."), ct, search, file);
+    var table = AjaxAttachment.ReadDocument(AjaxPdfSamples.Create(root, "table"));
+    Assert(table.IsPdf && !table.NeedsVision && table.Pages![0].Text.Contains("Manzanas | 37 | 850"), table.Pages![0].Text);
+    await Ask(table);
+    Assert(calls.Count == 1 && !calls[0].Contains("image_url") && calls[0].Contains("Manzanas"), "Texto enviado como imagen.");
+    calls.Clear();
+    var mixed = AjaxAttachment.ReadDocument(AjaxPdfSamples.Create(root, "table", "blank", "scan", "Ultimo dato"));
+    Assert(mixed.NeedsVision && mixed.Pages!.Count == 3 && mixed.Pages[1].Number == 3 &&
+        mixed.Pages[1].Image is [255, 216, ..], "No se conservó el número o la imagen del escaneo.");
+    await Ask(mixed);
+    Assert(calls.Count == 1 && calls[0].Contains("image_url") && calls[0].Contains("Ultimo dato") &&
+        calls[0].Contains("Manzanas") && !calls[0].Contains(mixed.Name), "Faltó la imagen o el texto del PDF mixto.");
+    calls.Clear();
+    await Ask(AjaxAttachment.ReadDocument(AjaxPdfSamples.Create(root, "scan", "table", "scan")));
+    Assert(calls.Count == 4 && calls.Count(s => s.Contains("image_url")) == 2 &&
+        calls[^1].Contains("dato de prueba"), "Falló la síntesis de varios escaneos.");
+    calls.Clear();
+    var large = AjaxAttachment.ReadDocument(AjaxPdfSamples.Create(root, [.. Enumerable.Repeat("long", 9), "ClaveFinal"]));
+    await Ask(large);
+    Assert(calls.Any(s => s.Contains("ClaveFinal")) && calls.All(s => !s.Contains("image_url")), "Faltó el final.");
+    try { await Ask(mixed, new CancellationToken(true)); throw new Exception("Ignoró la cancelación."); }
+    catch (OperationCanceledException) { }
+});
+
+await Test("Ajax: verifica cifras del PDF y descarta referencias inventadas", async () =>
+{
+    Assert(AjaxPdf.ExtraNumbers("Hay 50 unidades", "Hay 500 unidades") &&
+        !AjaxPdf.ExtraNumbers("1. Total 850\n2. Frutas", "Precio 850"), "Validación numérica incorrecta.");
+    var calls = 0;
+    using var model = new HttpClient(new Handler(_ =>
+    {
+        calls++;
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"Referencia 500"}}]}""") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    var file = AjaxAttachment.ReadDocument(AjaxPdfSamples.Create(root, "Proveedor Saturno", "Entrega en abril"));
+    var result = await AjaxAssistant.AnswerAsync(model, [], "Resumí", _ => throw new Exception(), default, file: file);
+    Assert(calls == 2 && !result.Contains("500") && result.Contains("Saturno"), "Se mostró una referencia falsa.");
+});
+
+await Test("Ajax: rechaza PDF vacíos, dañados y fuera de límite", () =>
+{
+    var invalid = Path.Combine(root, "invalid.pdf");
+    void Reject(string path)
+    {
+        try { AjaxAttachment.ReadDocument(path); throw new Exception("Aceptó un PDF inválido."); }
+        catch (InvalidDataException) { }
+    }
+    File.WriteAllText(invalid, "otro formato");
+    Reject(invalid);
+    File.WriteAllText(invalid, "%PDF-1.7\nincompleto");
+    Reject(invalid);
+    using (var f = File.Create(invalid)) f.SetLength(16777217);
+    Reject(invalid);
+    Reject(AjaxPdfSamples.Create(root, "blank"));
+    Reject(AjaxPdfSamples.Create(root, Enumerable.Repeat("texto", 33).ToArray()));
+    return Task.CompletedTask;
 });
 
 await Test("Ajax: archivos e imágenes solo en el motor local, sin consultar web ni procesos", async () =>

@@ -32,7 +32,8 @@ public static partial class AjaxContext
         if (Match(@"\b(hora|fecha|reloj)\b.*\b(de|en|marca|tiene) (mi |el )?(dispositivo|equipo|pc|windows|computadora)\b") &&
             !Match(@"\b(cpu|ram|procesos?|vram|gpu)\b")) return AjaxIntent.Clock;
         if (Match(@"^/pc\b|\b(procesos?|servicios de windows|administrador de tareas|mi (pc|equipo|computadora|ordenador|dispositivo)|mi (cpu|ram|gpu|vram)|memoria libre|consumo de (ram|cpu|gpu|vram))\b") ||
-            Match(@"\b(cpu|ram|gpu|vram|procesador|memoria)\b") && Match(@"\b(uso|usando|usa|libre|tengo|quedan?|gastando|consumiendo|consume|consumen|consumo|ocupando|utilizando)\b"))
+            Match(@"^¿?(?:ram|vram|cpu|gpu)(?: (?:y |e )?(?:ram|vram|cpu|gpu))*[\s?.!]*$") ||
+            Match(@"\b(cpu|ram|gpu|vram|procesador|memoria)\b") && Match(@"\b(uso|usando|usa|libre|disponible|tengo|quedan?|gastando|consumiendo|consume|consumen|consumo|ocupando|utilizando|(?:consumid|usad|ocupad|utilizad)[oa])\b"))
             return AjaxIntent.Computer;
         if (Match(@"^(¿\s*)?(que hora es|que hora tienes|que hora tenes|hora( actual| local)?|que (dia|fecha) es( hoy)?|fecha( de hoy)?|hora y fecha|fecha y hora)[\s?.!]*$"))
             return AjaxIntent.Clock;
