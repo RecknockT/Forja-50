@@ -484,7 +484,8 @@ await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credencia
     var reply = await Ask("/web tema publico");
     Assert(calls == 2 && last.Contains("extracto") && !last.Contains("omitir") && reply.Contains("https://example.org/nota"), "Fuentes incorrectas.");
     var links = new List<Uri>();
-    var compact = await AjaxAssistant.AnswerAsync(model, [], "/web tema publico", _ => throw new Exception(), default, search, links: links);
+    var compact = await AjaxAssistant.AnswerAsync(model, [], "/web tema publico", _ => throw new Exception(), default, search, links: links,
+        onText: _ => throw new Exception("Se mostró texto web sin revisar."));
     Assert(!compact.Contains("https://") && links.Count == 1 && links[0].AbsoluteUri == "https://example.org/nota",
         "La respuesta compacta debe conservar su fuente por separado.");
     Assert(AjaxContext.Intent("¿Qué noticias hay hoy?") == AjaxIntent.Web &&
@@ -583,6 +584,39 @@ await Test("Ajax: fechas de publicación, temas separados y búsqueda sin result
     Assert(offline.Contains("No pude consultar") && count == 2, "No distinguió un error de conexión de una búsqueda vacía.");
 });
 
+await Test("Ajax: respuesta progresiva, Unicode, cierre y cancelación", async () =>
+{
+    const string first = "data: {\"choices\":[{\"delta\":{\"content\":\"¡Hola\"}}]}\n\n";
+    const string events = ": ping\n\ndata: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n" +
+        first + "data: {\"choices\":[{\"delta\":{\"content\":\" mundo! 🌎\"}}]}\n\ndata: [DONE]\n\n";
+    var seen = new List<string>();
+    var body = events;
+    using var client = new HttpClient(new Handler(r =>
+    {
+        Assert(r.Content!.ReadAsStringAsync().GetAwaiter().GetResult().Contains("\"stream\":true"), "Se desactivó el flujo.");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "text/event-stream") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    var reply = await AjaxAssistant.SendAsync(client, [], "Hola", default, onText: seen.Add);
+    Assert(seen[0] == "¡Hola" && reply == "¡Hola mundo! 🌎" && seen[^1] == reply, "Texto mal concatenado.");
+    body = first;
+    try { await AjaxAssistant.SendAsync(client, [], "Hola", default, onText: seen.Add); throw new Exception("Flujo truncado aceptado."); }
+    catch (EndOfStreamException) { }
+    body = events;
+    using var cancel = new CancellationTokenSource();
+    try { await AjaxAssistant.SendAsync(client, [], "Hola", cancel.Token, onText: _ => cancel.Cancel()); throw new Exception("Cancelación ignorada."); }
+    catch (OperationCanceledException) { }
+});
+
+await Test("Ajax: Visión temporal, presión de memoria y juego", () =>
+{
+    Assert(AjaxAssistant.KeepVision(false, 3000, 5000, 45000, 44999) &&
+        !AjaxAssistant.KeepVision(false, 3000, 5000, 45000, 45000) &&
+        !AjaxAssistant.KeepVision(false, 2047, 5000, 45000, 1) &&
+        !AjaxAssistant.KeepVision(false, 3000, 3071, 45000, 1) &&
+        !AjaxAssistant.KeepVision(true, 3000, 5000, 45000, 1), "Política de retención incorrecta.");
+    return Task.CompletedTask;
+});
+
 await Test("Ajax: consultas breves de recursos consultan la PC", () =>
 {
     foreach (var query in new[] { "Procesos abiertos?", "RAM consumida?", "VRAM?", "¿CPU?", "¿Cuánta VRAM está ocupada?", "RAM y VRAM" })
@@ -610,6 +644,12 @@ await Test("Ajax: PDF con tabla, escaneo y páginas mixtas sin enviar datos a in
     var mixed = AjaxAttachment.ReadDocument(AjaxPdfSamples.Create(root, "table", "blank", "scan", "Ultimo dato"));
     Assert(mixed.NeedsVision && mixed.Pages!.Count == 3 && mixed.Pages[1].Number == 3 &&
         mixed.Pages[1].Image is [255, 216, ..], "No se conservó el número o la imagen del escaneo.");
+    var selected = AjaxPdf.SelectPages(mixed, "Página 1: precio");
+    Assert(!selected.NeedsVision && selected.Pages!.Single().Number == 1 && mixed.NeedsVision &&
+        AjaxPdf.SelectPages(mixed, "página 3: destino").NeedsVision &&
+        AjaxPdf.SelectPages(mixed, "compará las páginas 1 y 3") == mixed, "Se descartó evidencia sin indicación explícita.");
+    Assert((await Ask(AjaxPdf.SelectPages(mixed, "Página 2: destino"))).Contains("legible") && calls.Count == 0,
+        "Se inventó contenido para una página vacía.");
     await Ask(mixed);
     Assert(calls.Count == 1 && calls[0].Contains("image_url") && calls[0].Contains("Ultimo dato") &&
         calls[0].Contains("Manzanas") && !calls[0].Contains(mixed.Name), "Faltó la imagen o el texto del PDF mixto.");
@@ -636,7 +676,8 @@ await Test("Ajax: verifica cifras del PDF y descarta referencias inventadas", as
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"Referencia 500"}}]}""") };
     })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
     var file = AjaxAttachment.ReadDocument(AjaxPdfSamples.Create(root, "Proveedor Saturno", "Entrega en abril"));
-    var result = await AjaxAssistant.AnswerAsync(model, [], "Resumí", _ => throw new Exception(), default, file: file);
+    var result = await AjaxAssistant.AnswerAsync(model, [], "Resumí", _ => throw new Exception(), default, file: file,
+        onText: _ => throw new Exception("Se mostró una cifra sin validar."));
     Assert(calls == 2 && !result.Contains("500") && result.Contains("Saturno"), "Se mostró una referencia falsa.");
 });
 

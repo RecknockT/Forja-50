@@ -309,6 +309,7 @@ public partial class MainWindow
         AssistantToggle.Content = mascot!.IsVisible ? "Ocultar avatar" : "Mostrar avatar";
         AssistantDevice.IsEnabled = !active && !ready && !stoppingAjax;
         AssistantVision.IsEnabled = AssistantDevice.IsEnabled;
+        AssistantVerify.IsEnabled = AssistantDevice.IsEnabled && !unavailable;
         AssistantImages.IsEnabled = companion.Vision;
         AssistantAction.IsEnabled = !stoppingAjax && (!unavailable || ready || active);
         var missing = active || ready ? 0 : AjaxAssistant.MissingBytes(paths, settings, companion.Mode);
@@ -324,6 +325,36 @@ public partial class MainWindow
             };
         mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text,
             companion.AllowImages && companion.Vision, companion.WebSearch);
+    }
+
+    private async void AssistantVerify_Click(object sender, RoutedEventArgs e)
+    {
+        if (closing || stoppingAjax || ajaxStart != null || ajax?.Alive == true) return;
+        pendingAjax = VerifyAjaxAsync();
+        await pendingAjax;
+    }
+
+    private async Task VerifyAjaxAsync()
+    {
+        using var source = ajaxStart = new CancellationTokenSource();
+        assistantNote = "Comprobando archivos de Ajax…";
+        UpdateAssistant();
+        try
+        {
+            await AjaxAssistant.VerifyWeightsAsync(paths, settings, new Progress<PreparationProgress>(p =>
+            {
+                if (ajaxStart == source && !closing)
+                    AssistantStatus.Text = p.Stage + (p.Percentage is double n ? $" · {n:0} %" : "");
+            }), source.Token);
+            assistantNote = "Verificación completa de los pesos instalados de Ajax correcta.";
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { assistantNote = "Verificación cancelada."; }
+        catch (Exception ex)
+        {
+            LogError(ex);
+            assistantNote = ex is InvalidDataException ? ex.Message : "No se pudieron comprobar los archivos de Ajax.";
+        }
+        finally { ajaxStart = null; if (!closing) UpdateAssistant(); }
     }
 
     private async void AssistantAction_Click(object sender, RoutedEventArgs e)

@@ -4,7 +4,7 @@
     <AssemblyName>Forja 50</AssemblyName><ApplicationIcon>Assets\app.ico</ApplicationIcon><Product>Forja 50</Product><Title>Forja 50</Title><ApplicationManifest>app.manifest</ApplicationManifest>
     <OutputPath Condition="'$(ForjaDevelopment)' == 'true'">bin/dev/$(Configuration)/</OutputPath>
     <DefineConstants Condition="'$(ForjaDevelopment)' == 'true'">$(DefineConstants);FORJA_DEVELOPMENT</DefineConstants>
-    <Version>0.5.51</Version><AssemblyVersion>0.5.51.0</AssemblyVersion>
+    <Version>0.5.52</Version><AssemblyVersion>0.5.52.0</AssemblyVersion>
   </PropertyGroup>
   <ItemGroup><EmbeddedResource Include="Workspace\Chat.*" LogicalName="Workspace.%(Filename)%(Extension)" />
     <Resource Include="Assets\logo.png" /><Resource Include="Assets\app.ico" />

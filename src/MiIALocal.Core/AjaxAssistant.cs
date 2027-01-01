@@ -61,7 +61,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
         "9829109f27c7cd01a9ab11e3e9a1a4d8ed1b000d776d373aad05aec43428184f", "ajax-adapter-f32.gguf", 346260896);
     // Mismo paquete CPU verificado, con instalación y proceso independientes.
     internal static readonly DownloadAsset Engine = GromiLight.Engine with { Id = "assistant-" + GromiLight.Engine.Id };
-    private sealed record Session(OwnedProcess Server, HttpClient Client, int Budget, bool Gaming) : IAsyncDisposable
+    private sealed record Session(OwnedProcess Server, HttpClient Client, int Budget, bool Gaming, bool Visual) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -92,11 +92,23 @@ public sealed class AjaxAssistant : IAsyncDisposable
         balance = new(setup.Mode, running.Budget, Environment.TickCount64, running.Gaming);
     }
 
+    private long visualUntil;
+    internal const int VisualWindowMs = 45000;
+    internal static bool KeepVision(bool gaming, long freeGpu, long available, long until, long now) =>
+        !gaming && freeGpu >= 2048 && available >= 3072 && now < until;
+
     public int? SuggestBudget(int index, long freeMiB, bool busy)
     {
-        if (switching || index != prepared.Card.Index || prepared.Mode == AjaxMode.Cpu) return null;
+        if (switching || index != prepared.Card.Index || session is not { } running) return null;
         var memory = HardwareDetector.AvailableMemoryMiB();
-        return balance.Observe(freeMiB, memory.FreeRam, memory.FreeCommit, busy, Environment.TickCount64, GameMode(prepared.Mode));
+        var now = Environment.TickCount64;
+        var gameDetected = (prepared.Mode == AjaxMode.Automatic || running.Visual) && GromiGame.Game() != 0;
+        var gaming = prepared.Mode == AjaxMode.Automatic && gameDetected;
+        var next = balance.Observe(freeMiB, memory.FreeRam, memory.FreeCommit, busy, now, gaming);
+        if (next.HasValue) return next;
+        if (!busy && running.Visual && !KeepVision(gameDetected, freeMiB, Math.Min(memory.FreeRam, memory.FreeCommit), visualUntil, now))
+            return gaming ? 0 : running.Budget;
+        return null;
     }
 
     private static bool GameMode(AjaxMode mode) => mode == AjaxMode.Automatic && GromiGame.Game() != 0;
@@ -132,6 +144,29 @@ public sealed class AjaxAssistant : IAsyncDisposable
          "--threads", gaming ? "2" : "4",
          "--threads-batch", gaming ? "2" : "4", "--poll", "0", "--poll-batch", "0", "--reasoning", "off", "--cache-ram", "0"];
 
+    private static async Task CheckWeightAsync(AppPaths local, string folder, DownloadAsset asset,
+        VerifiedDownloader? downloader, IProgress<PreparationProgress> progress, CancellationToken ct)
+    {
+        var file = Path.Combine(folder, asset.FileName);
+        var label = $"Comprobando {asset.Name}";
+        progress.Report(new(label));
+        if (await ModelIntegrity.VerifyAsync(local, file, asset, ct, force: downloader == null,
+            progress: (done, total) => progress.Report(new(label, done, total))).ConfigureAwait(false)) return;
+        if (downloader == null) throw new InvalidDataException($"Falta {asset.Name} o el archivo no coincide. Iniciá Ajax para repararlo.");
+        await downloader.DownloadAsync(asset, file, progress, ct).ConfigureAwait(false);
+    }
+
+    public static async Task VerifyWeightsAsync(AppPaths paths, AppSettings settings,
+        IProgress<PreparationProgress> progress, CancellationToken ct)
+    {
+        var folder = DirectoryFor(paths, settings);
+        foreach (var asset in Weights.Append(Projector))
+        {
+            if (asset == Projector && !File.Exists(Path.Combine(folder, asset.FileName))) continue;
+            await CheckWeightAsync(PrivatePaths(paths), folder, asset, null, progress, ct).ConfigureAwait(false);
+        }
+    }
+
     public static async Task<AjaxAssistant> StartAsync(AppPaths paths, AppSettings settings, HttpClient downloads,
         AjaxMode mode, IProgress<PreparationProgress> progress, CancellationToken ct, bool vision = true)
     {
@@ -141,9 +176,19 @@ public sealed class AjaxAssistant : IAsyncDisposable
         var folder = DirectoryFor(paths, settings);
         var local = PrivatePaths(paths);
         var downloader = new VerifiedDownloader(downloads, TransferOptions);
-        foreach (var asset in Weights)
-            await downloader.DownloadAsync(asset, Path.Combine(folder, asset.FileName), progress, ct);
-        await new Provisioner(local, downloader).PrepareComponentsAsync(Components(mode), progress, ct);
+        async Task PrepareWeights()
+        {
+            foreach (var asset in Weights)
+                await CheckWeightAsync(local, folder, asset, downloader, progress, ct).ConfigureAwait(false);
+        }
+        var components = new Provisioner(local, downloader);
+        if (MissingBytes(paths, settings, mode) == 0)
+            await Task.WhenAll(PrepareWeights(), components.PrepareComponentsAsync(Components(mode), progress, ct));
+        else
+        {
+            await PrepareWeights();
+            await components.PrepareComponentsAsync(Components(mode), progress, ct);
+        }
         return await LaunchAsync(new(local, folder, hardware.SelectedGpu, mode, vision) { Downloader = downloader }, AjaxBalance.Capacity(mode), progress, ct, GameMode(mode));
     }
 
@@ -203,7 +248,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
             await process.WaitForReadyAsync(http, new Uri(http.BaseAddress, "health"), "Bearer " + key, TimeSpan.FromMinutes(3), ct);
             ct.ThrowIfCancellationRequested();
             http.DefaultRequestHeaders.Authorization = new("Bearer", key);
-            return new(process, http, budget, gaming);
+            return new(process, http, budget, gaming, vision);
         }
         catch { http.Dispose(); await process.DisposeAsync(); throw; }
     }
@@ -211,36 +256,53 @@ public sealed class AjaxAssistant : IAsyncDisposable
     private readonly PcDiagnostics diagnostics = new();
 
     public async Task<string> ReplyAsync(IReadOnlyList<(string User, string Reply)> history, string prompt, CancellationToken ct,
-        AjaxAttachment? file = null, bool webEnabled = true, IProgress<string>? stage = null, List<Uri>? links = null)
+        AjaxAttachment? file = null, bool webEnabled = true, IProgress<string>? stage = null, List<Uri>? links = null, Action<string>? onText = null)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
         await turn.WaitAsync(linked.Token);
         try
         {
             var current = session ?? throw new InvalidOperationException("Reiniciá Ajax.");
-            if (file?.NeedsVision != true) return await RespondAsync(current.Client, history, prompt, linked.Token, file, webEnabled, stage, links);
+            if (file?.IsPdf == true) file = AjaxPdf.SelectPages(file, prompt);
+            if (file?.NeedsVision != true) return await RespondAsync(current.Client, history, prompt, linked.Token, file, webEnabled, stage, links, onText);
             if (!Vision) return "Activá Visión en los ajustes avanzados de Asistente.";
-            stage?.Report("Preparando Visión…");
-            await prepared.Downloader.DownloadAsync(Projector, Path.Combine(prepared.Folder, Projector.FileName),
-                new Progress<PreparationProgress>(p => stage?.Report(p.Percentage is double n ? $"Preparando Visión · {n:0} %" : p.Stage)), linked.Token);
-            linked.Token.ThrowIfCancellationRequested();
-            switching = true;
-            session = null;
-            await current.DisposeAsync();
             var target = current.Gaming ? AjaxBalance.Capacity(prepared.Mode) : current.Budget;
             var gaming = GameMode(prepared.Mode);
+            if (!current.Visual)
+            {
+                stage?.Report("Preparando Visión…");
+                await CheckWeightAsync(prepared.Local, prepared.Folder, Projector, prepared.Downloader,
+                    new Progress<PreparationProgress>(p => stage?.Report(p.Percentage is double n ? $"Preparando Visión · {n:0} %" : p.Stage)), linked.Token);
+                linked.Token.ThrowIfCancellationRequested();
+                switching = true;
+                session = null;
+                await current.DisposeAsync();
+            }
+            var retain = false;
             try
             {
-                stage?.Report("Cargando Visión…");
-                await using var visual = await OpenSessionAsync(prepared, target, null, linked.Token, gaming, true);
+                if (session == null)
+                {
+                    stage?.Report("Cargando Visión…");
+                    session = await OpenSessionAsync(prepared, target, null, linked.Token, gaming, true);
+                    balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming);
+                }
                 stage?.Report(file.IsPdf ? "Analizando PDF…" : "Analizando imagen…");
-                return await RespondAsync(visual.Client, history, prompt, linked.Token, file, false, stage);
+                var answer = await RespondAsync(session.Client, history, prompt, linked.Token, file, false, stage, onText: onText);
+                linked.Token.ThrowIfCancellationRequested();
+                var available = HardwareDetector.AvailableMemoryMiB();
+                retain = !session.Gaming && GromiGame.Game() == 0 &&
+                    Math.Min(available.FreeRam, available.FreeCommit) >= 3072;
+                if (retain) visualUntil = Environment.TickCount64 + VisualWindowMs;
+                return answer;
             }
             finally
             {
-                if (!lifetime.IsCancellationRequested)
+                if (!retain && !lifetime.IsCancellationRequested)
                 {
+                    switching = true;
                     stage?.Report("Volviendo al chat…");
+                    if (session != null) await session.DisposeAsync();
                     session = await OpenSessionAsync(prepared, target, null, lifetime.Token, GameMode(prepared.Mode), false);
                     balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming);
                 }
@@ -250,14 +312,14 @@ public sealed class AjaxAssistant : IAsyncDisposable
     }
 
     private Task<string> RespondAsync(HttpClient client, IReadOnlyList<(string User, string Reply)> history,
-        string prompt, CancellationToken ct, AjaxAttachment? file, bool webEnabled, IProgress<string>? stage, List<Uri>? links = null) =>
+        string prompt, CancellationToken ct, AjaxAttachment? file, bool webEnabled, IProgress<string>? stage, List<Uri>? links = null, Action<string>? onText = null) =>
         AnswerAsync(client, history, prompt, token => AjaxContext.DirectReport(prompt)
             ? PcDiagnostics.ReadForChatAsync(prepared.Card, prompt.Contains("cpu", StringComparison.OrdinalIgnoreCase) ||
                 prompt.Contains("procesador", StringComparison.OrdinalIgnoreCase), prompt.Contains("servicio", StringComparison.OrdinalIgnoreCase), token)
-            : diagnostics.ReadAsync(prepared.Card, token), ct, file: file, webEnabled: webEnabled, stage: stage, links: links);
+            : diagnostics.ReadAsync(prepared.Card, token), ct, file: file, webEnabled: webEnabled, stage: stage, links: links, onText: onText);
 
     internal static async Task<string> AnswerAsync(HttpClient http, IReadOnlyList<(string User, string Reply)> history,
-        string prompt, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null, bool webEnabled = true, IProgress<string>? stage = null, List<Uri>? links = null)
+        string prompt, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null, bool webEnabled = true, IProgress<string>? stage = null, List<Uri>? links = null, Action<string>? onText = null)
     {
         ct.ThrowIfCancellationRequested();
         if (file?.Pages != null) return await AjaxPdf.AnswerAsync(http, history, prompt, file.Pages, ct, stage);
@@ -265,7 +327,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
         {
             var limit = 5100 - System.Text.Encoding.UTF8.GetByteCount(prompt);
             var excerpt = AjaxAttachment.Excerpt(file.Text ?? "", Math.Max(256, limit));
-            var answer = await SendAsync(http, history, prompt, ct, excerpt, file.Image);
+            var answer = await SendAsync(http, history, prompt, ct, excerpt, file.Image, onText: onText);
             return file.Text != null && excerpt != file.Text ? "Leí solo el inicio del archivo por el límite de contexto.\n\n" + answer : answer;
         }
         var data = "";
@@ -328,12 +390,12 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 return System.Text.RegularExpressions.Regex.Replace(summary, @"\[(\d+)\]",
                     m => int.TryParse(m.Groups[1].Value, out var i) && i > 0 && i <= hits.Count ? $"[{offset + i}]" : m.Value);
         }
-        return await SendAsync(http, history, prompt, ct, data);
+        return await SendAsync(http, history, prompt, ct, data, onText: onText);
     }
 
     internal static async Task<string> SendAsync(HttpClient http, IReadOnlyList<(string User, string Reply)> history,
         string prompt, CancellationToken ct, string data = "", byte[]? image = null, string? webInstructions = null,
-        string? pdfInstructions = null)
+        string? pdfInstructions = null, Action<string>? onText = null)
     {
         var system = "Sos el asistente personal local de Forja. Respondé en español claro. Reloj de Windows " +
             AjaxContext.LocalTime(DateTimeOffset.Now) + ". Solo Forja consulta la web y mide el equipo. No ejecutes acciones ni inventes mediciones o búsquedas. " +
@@ -360,8 +422,10 @@ public sealed class AjaxAssistant : IAsyncDisposable
             new { type = "text", text = question } };
         messages.Add(new { role = "user", content });
         object request = webInstructions == null && pdfInstructions == null
-            ? new { model = "ajax", messages, max_tokens = 1536, stream = false }
-            : new { model = "ajax", messages, max_tokens = 768, stream = false, temperature = 0.1 };
+            ? new { model = "ajax", messages, max_tokens = 1536, stream = onText != null }
+            : new { model = "ajax", messages, max_tokens = 768, stream = false, temperature = 0.1, cache_prompt = true };
+        if (onText != null && webInstructions == null && pdfInstructions == null)
+            return await AjaxStream.ReadAsync(http, request, onText, ct);
         using var response = await http.PostAsJsonAsync("v1/chat/completions", request, ct);
         response.EnsureSuccessStatusCode();
         using var body = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));

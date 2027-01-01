@@ -85,7 +85,7 @@ public partial class AssistantChat : Window
         OpenSetup.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         Notice.Text = reading ? "Leyendo archivo…" : attachment != null ? "Adjunto local · Sin búsqueda web" :
             ready ? $"{(web ? "Web automática" : "Solo local")} · {engine!.Device}" : status;
-        if (!reading && attachment?.IsPdf == true) Notice.Text = "PDF local · Clic en el archivo para quitarlo";
+        if (!reading && attachment?.IsPdf == true) Notice.Text = "PDF local · Para consultar una hoja, escribí «Página 2: …»";
         if (!allowImages && attachment?.NeedsVision == true) Notice.Text = ImagesOff;
     }
 
@@ -354,6 +354,21 @@ public partial class AssistantChat : Window
         Prompt.Clear();
         Bubble(file == null ? question : file.Name + "\n" + question, true);
         using var source = sending = new CancellationTokenSource();
+        TextBlock? draft = null;
+        var updates = new Progress<string>(value =>
+        {
+            if (sending != source || source.IsCancellationRequested) return;
+            if (draft == null)
+            {
+                draft = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 21,
+                    Foreground = Foreground, Margin = new(11,10,11,12), MaxWidth = 292, HorizontalAlignment = HorizontalAlignment.Left };
+                Messages.Children.Add(draft);
+                StateLabel.Text = "Escribiendo…";
+            }
+            var follow = Scroll.ScrollableHeight - Scroll.VerticalOffset < 35;
+            draft.Text = value.Replace("**", "");
+            if (follow) Scroll.ScrollToEnd();
+        });
         motion.Think(true);
         Sync();
         try
@@ -363,7 +378,8 @@ public partial class AssistantChat : Window
             if (intent == AjaxIntent.Web && web) StateLabel.Text = "Consultando la web…";
             var links = new List<Uri>();
             var reply = await engine.ReplyAsync(history, question, source.Token, file, web,
-                new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }), links);
+                new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }),
+                links, ((IProgress<string>)updates).Report);
             source.Token.ThrowIfCancellationRequested();
             history.Add((question, reply));
             Bubble(reply, false, links);
@@ -371,6 +387,12 @@ public partial class AssistantChat : Window
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { Bubble("Respuesta cancelada.", false); }
         catch (Exception) { Bubble("Ajax no pudo responder. Revisá el motor en Asistente.", false); }
-        finally { motion.Think(false); sending = null; Sync(); }
+        finally
+        {
+            if (draft != null) Messages.Children.Remove(draft);
+            motion.Think(false);
+            sending = null;
+            Sync();
+        }
     }
 }
