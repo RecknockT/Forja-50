@@ -1,0 +1,171 @@
+--- a/src/models/museglimmer/kernels/attn_prompt.cu
++++ b/src/models/museglimmer/kernels/attn_prompt.cu
+@@ -45,4 +45,10 @@
+                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+ }
++__device__ __forceinline__ void mma_h(unsigned (&c)[2], const unsigned (&a)[4], unsigned b0, unsigned b1) {
++    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%0,%1};\n"
++                 : "+r"(c[0]), "+r"(c[1])
++                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
++}
++__device__ __forceinline__ float2 halves(unsigned v) { return __half22float2(*reinterpret_cast<const __half2*>(&v)); }
+ __device__ __forceinline__ unsigned h2(float lo, float hi) {
+     const __half2 h = __floats2half2_rn(lo, hi);
+@@ -203,5 +209,5 @@
+ };
+ 
+-template <int KF, int kKeys, int kStages, int kRawStages>
++template <int KF, int kKeys, int kStages, int kRawStages, bool kHalf>
+ __global__ void __launch_bounds__(Cfg<KF, kKeys, kStages, kRawStages>::kThreads, 1)
+     attn_prompt_kernel(const __grid_constant__ PromptArgs a, int rows) {
+@@ -365,17 +371,81 @@
+     const auto keys_of = [&](int s) { return reinterpret_cast<const __half*>(sm + s * C::kStage); };
+     const auto qk = [&](const __half* Kt, float (&s)[NK][4]) {
+-#pragma unroll
+-        for (int ks = 0; ks < KS; ++ks)
+-#pragma unroll
+-            for (int kb = 0; kb < kKeys / 16; ++kb) {   // the chains of every key tile in turn
++        if constexpr (kHalf) {
++            constexpr int kPart = 32 / 16;
++#pragma unroll
++            for (int part = 0; part < KS / kPart; ++part) {
++                if constexpr (kKeys > 32) {
++#pragma unroll
++                    for (int kb = 0; kb < kKeys / 16; ++kb) {
++                        unsigned d0[2] = {}, d1[2] = {};
++#pragma unroll
++                        for (int ks = part * kPart; ks < (part + 1) * kPart; ++ks) {
++                            unsigned b0, b1, b2, b3;
++                            ldsm4(b0, b1, b2, b3,
++                                  Kt + sw<kKeys>(kb * 16 + (lane & 7) + ((lane >> 4) << 3), ks * 16 + ((lane >> 3) & 1) * 8));
++                            mma_h(d0, qf[ks], b0, b1);
++                            mma_h(d1, qf[ks], b2, b3);
++                        }
++                        const float2 x0 = halves(d0[0]), y0 = halves(d0[1]);
++                        s[2 * kb][0] += x0.x, s[2 * kb][1] += x0.y, s[2 * kb][2] += y0.x, s[2 * kb][3] += y0.y;
++                        const float2 x1 = halves(d1[0]), y1 = halves(d1[1]);
++                        s[2 * kb + 1][0] += x1.x, s[2 * kb + 1][1] += x1.y, s[2 * kb + 1][2] += y1.x, s[2 * kb + 1][3] += y1.y;
++                    }
++                } else {
++                    unsigned d[NK][2] = {};
++#pragma unroll
++                    for (int ks = part * kPart; ks < (part + 1) * kPart; ++ks)
++#pragma unroll
++                        for (int kb = 0; kb < kKeys / 16; ++kb) {
++                            unsigned b0, b1, b2, b3;
++                            ldsm4(b0, b1, b2, b3,
++                                  Kt + sw<kKeys>(kb * 16 + (lane & 7) + ((lane >> 4) << 3), ks * 16 + ((lane >> 3) & 1) * 8));
++                            mma_h(d[2 * kb], qf[ks], b0, b1);
++                            mma_h(d[2 * kb + 1], qf[ks], b2, b3);
++                        }
++#pragma unroll
++                    for (int n = 0; n < NK; ++n) {
++                        const float2 x = halves(d[n][0]), y = halves(d[n][1]);
++                        s[n][0] += x.x, s[n][1] += x.y, s[n][2] += y.x, s[n][3] += y.y;
++                    }
++                }
++            }
++        } else {
++#pragma unroll
++            for (int ks = 0; ks < KS; ++ks)
++#pragma unroll
++                for (int kb = 0; kb < kKeys / 16; ++kb) {   // the chains of every key tile in turn
++                    unsigned b0, b1, b2, b3;
++                    ldsm4(b0, b1, b2, b3,
++                          Kt + sw<kKeys>(kb * 16 + (lane & 7) + ((lane >> 4) << 3), ks * 16 + ((lane >> 3) & 1) * 8));
++                    mma(s[2 * kb], qf[ks], b0, b1);
++                    mma(s[2 * kb + 1], qf[ks], b2, b3);
++                }
++        }
++    };
++    // kHalf: a tile's P V in fp16, added to the fp32 rows as they are rescaled
++    const auto tile_values = [&](const unsigned (&pa)[kKeys / 16][4], const __half* Vt, const float (&gain)[2]) {
++#pragma unroll
++        for (int dt = 0; dt < NT; dt += 2) {
++            unsigned d0[2] = {}, d1[2] = {};
++#pragma unroll
++            for (int kb = 0; kb < kKeys / 16; ++kb) {
+                 unsigned b0, b1, b2, b3;
+-                ldsm4(b0, b1, b2, b3,
+-                      Kt + sw<kKeys>(kb * 16 + (lane & 7) + ((lane >> 4) << 3), ks * 16 + ((lane >> 3) & 1) * 8));
+-                mma(s[2 * kb], qf[ks], b0, b1);
+-                mma(s[2 * kb + 1], qf[ks], b2, b3);
+-            }
++                ldsm4t(b0, b1, b2, b3, Vt + sw<kKeys>(kb * 16 + (lane & 7) + ((lane >> 3) & 1) * 8, dt * 8 + (lane >> 4) * 8));
++                mma_h(d0, pa[kb], b0, b1);
++                mma_h(d1, pa[kb], b2, b3);
++            }
++#pragma unroll
++            for (int e = 0; e < 2; ++e) {
++                const float2 x = halves(d0[e]), y = halves(d1[e]);
++                o[dt][2 * e] = fmaf(o[dt][2 * e], gain[e], x.x);
++                o[dt][2 * e + 1] = fmaf(o[dt][2 * e + 1], gain[e], x.y);
++                o[dt + 1][2 * e] = fmaf(o[dt + 1][2 * e], gain[e], y.x);
++                o[dt + 1][2 * e + 1] = fmaf(o[dt + 1][2 * e + 1], gain[e], y.y);
++            }
++        }
+     };
+     const auto soft_pv = [&](int tile, const float (&s)[NK][4], const __half* Vt) {
+-        float p[2][NK][2];
++        float p[2][NK][2], gain[2];
+ #pragma unroll
+         for (int e = 0; e < 2; ++e) {
+@@ -412,20 +482,34 @@
+             l[e] = l[e] * corr + sum;
+             m[e] = mn;
+-#pragma unroll
+-            for (int dt = 0; dt < NT; ++dt) {
+-                o[dt][2 * e] *= corr;
+-                o[dt][2 * e + 1] *= corr;
+-            }
+-        }
+-#pragma unroll
+-        for (int kb = 0; kb < kKeys / 16; ++kb) {
+-            const unsigned pa[4] = {h2(p[0][2 * kb][0], p[0][2 * kb][1]), h2(p[1][2 * kb][0], p[1][2 * kb][1]),
+-                                    h2(p[0][2 * kb + 1][0], p[0][2 * kb + 1][1]), h2(p[1][2 * kb + 1][0], p[1][2 * kb + 1][1])};
+-#pragma unroll
+-            for (int dt = 0; dt < NT; dt += 2) {
+-                unsigned b0, b1, b2, b3;
+-                ldsm4t(b0, b1, b2, b3, Vt + sw<kKeys>(kb * 16 + (lane & 7) + ((lane >> 3) & 1) * 8, dt * 8 + (lane >> 4) * 8));
+-                mma(o[dt], pa, b0, b1);
+-                mma(o[dt + 1], pa, b2, b3);
++            if constexpr (kHalf) gain[e] = corr;
++            else {
++#pragma unroll
++                for (int dt = 0; dt < NT; ++dt) {
++                    o[dt][2 * e] *= corr;
++                    o[dt][2 * e + 1] *= corr;
++                }
++            }
++        }
++        if constexpr (kHalf) {
++            unsigned pa32[kKeys / 16][4];
++#pragma unroll
++            for (int kb = 0; kb < kKeys / 16; ++kb) {
++                pa32[kb][0] = h2(p[0][2 * kb][0], p[0][2 * kb][1]), pa32[kb][1] = h2(p[1][2 * kb][0], p[1][2 * kb][1]);
++                pa32[kb][2] = h2(p[0][2 * kb + 1][0], p[0][2 * kb + 1][1]);
++                pa32[kb][3] = h2(p[1][2 * kb + 1][0], p[1][2 * kb + 1][1]);
++            }
++            tile_values(pa32, Vt, gain);
++        } else {
++#pragma unroll
++            for (int kb = 0; kb < kKeys / 16; ++kb) {
++                const unsigned pa[4] = {h2(p[0][2 * kb][0], p[0][2 * kb][1]), h2(p[1][2 * kb][0], p[1][2 * kb][1]),
++                                        h2(p[0][2 * kb + 1][0], p[0][2 * kb + 1][1]), h2(p[1][2 * kb + 1][0], p[1][2 * kb + 1][1])};
++#pragma unroll
++                for (int dt = 0; dt < NT; dt += 2) {
++                    unsigned b0, b1, b2, b3;
++                    ldsm4t(b0, b1, b2, b3, Vt + sw<kKeys>(kb * 16 + (lane & 7) + ((lane >> 3) & 1) * 8, dt * 8 + (lane >> 4) * 8));
++                    mma(o[dt], pa, b0, b1);
++                    mma(o[dt + 1], pa, b2, b3);
++                }
+             }
+         }
+@@ -553,5 +637,6 @@
+     }
+     const dim3 grid((unsigned) shape(a, rows, G, C::kCons));
+-    const auto kernel = attn_prompt_kernel<KF, kKeys, kStages, kRawStages>;
++    auto kernel = attn_prompt_kernel<KF, kKeys, kStages, kRawStages, true>;
++    if (a.sh.window > 0) kernel = attn_prompt_kernel<KF, kKeys, kStages, kRawStages, false>;
+     cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) C::smem());
+     bk::launch_pdl(kernel, grid, dim3(C::kThreads), C::smem(), st, a, rows);

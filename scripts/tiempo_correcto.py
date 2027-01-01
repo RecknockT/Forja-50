@@ -93,7 +93,7 @@ def attempt(base, key, model, case, work, prev, feedback, prompt, expected, k):
                 diagnostico=" | ".join(errors)[:1200])
 
 
-def run(model,k,data,root,optimized=False):
+def run(model,k,data,root,optimized=False, *, binary_dir=None, edits_only=False):
     root=root.resolve()
     if not root.is_relative_to(bench.ROOT.resolve()):
         raise ValueError("Usar artifacts")
@@ -101,14 +101,15 @@ def run(model,k,data,root,optimized=False):
     folder.mkdir(parents=True)
     args=SimpleNamespace(model=model,data=data.resolve(),context=k*1024,wait=60,work=folder,
                          serie_basalt=model=="qwen",checkpoint_mib=None,paired_high=True,xhigh=False,
-                         muse_lab=bench.ROOT/("muse-optimized" if optimized else "muse-direct-tools"))
+                         muse_lab=binary_dir or bench.ROOT/("muse-optimized" if optimized else "muse-direct-tools"))
     engine=bench.muse_binary(args.muse_lab) if model=="glimmer" else bench.basalt_launcher(data/"runtime")[0]/"bin/basalt.exe"
     _,_,prompt,expected=next(j for j in pair["jobs"]() if j[0]=="edicion-high-inicial")
     save(folder/"profile.json",dict(rev=REV,engine=digest(engine),pack=bench.PACKS[model][1],effort="high",
                                     sha=hashlib.sha256(prompt.encode()).hexdigest(),context=k*1024))
 
     def suite(base,key,model):
-        for case in COUNTS:
+        tasks = [case for case in COUNTS if not edits_only or case != "largo"]
+        for case in tasks:
             prev, feedback, total = None,"",0
             for n in range(1,4):
                 work=folder/f"{case}-{n}"
@@ -122,7 +123,7 @@ def run(model,k,data,root,optimized=False):
                     break
                 feedback=row["diagnostico"][:200 if case=="largo" else 1200]
                 prev=work
-        save(folder/"complete.json",list(COUNTS))
+        save(folder/"complete.json",tasks)
     bench.run(args,suite)
 
 

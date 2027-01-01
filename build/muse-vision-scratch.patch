@@ -1,0 +1,53 @@
+--- a/src/models/museglimmer/vision/encoder.cpp
++++ b/src/models/museglimmer/vision/encoder.cpp
+@@ -111,6 +111,4 @@
+         const int W = g.width, F = g.ff, P = g.proj_hidden, E = g.text_width, m = n / 4;
+         r.globals = take(g_bytes);
+-        r.layer[0] = take(ls.bytes);
+-        r.layer[1] = take(ls.bytes);
+         size_t borrowed = 0;
+         auto temporary = [&](uint64_t bytes) {
+@@ -124,14 +122,18 @@
+                                  (uint64_t) m * 4 * W * 2});
+         // Stream s consumes QKV before the MLP and finishes the MLP before the next QKV.
+-        r.big1 = take(std::max<uint64_t>(r.big1_bytes, (uint64_t) F * W * 2));
++        r.big1 = temporary(std::max<uint64_t>(r.big1_bytes, (uint64_t) F * W * 2));
+         r.fc1w = reinterpret_cast<uint16_t*>(r.big1);
+         r.big2_bytes = std::max({(uint64_t) n * W * 4, (uint64_t) m * P * 4});
+         r.big2 = temporary(r.big2_bytes);
++        // The engine holds its mutex and synchronizes before lending scratch.
++        // Keep globals in base. Each temporary gets a disjoint aligned range.
++        r.layer[0] = temporary(ls.bytes);
++        r.layer[1] = temporary(ls.bytes);
+         const int wide = std::max(3 * W, F);
+         // Patch extraction consumes RGB before the first product on stream s.
+-        r.rgb = take(std::max<uint64_t>((uint64_t) kChunk * wide * 4, (uint64_t) 2 * n * 14 * 14 * 3));
++        r.rgb = temporary(std::max<uint64_t>((uint64_t) kChunk * wide * 4, (uint64_t) 2 * n * 14 * 14 * 3));
+         r.cbuf = reinterpret_cast<float*>(r.rgb);
+         // The BF16 input is consumed by the GEMM before MXFP8 packing on the same stream.
+-        r.act = take(std::max<uint64_t>(mx::act_bytes(kChunk, std::max(W, F)), (uint64_t) kChunk * W * 2));
++        r.act = temporary(std::max<uint64_t>(mx::act_bytes(kChunk, std::max(W, F)), (uint64_t) kChunk * W * 2));
+         r.hb = reinterpret_cast<uint16_t*>(r.act);
+         r.order = (int32_t*) take((uint64_t) n * 4);
+@@ -141,5 +143,5 @@
+         r.bounds = (int32_t*) take(8);
+         r.blk_off = (int32_t*) take(8);
+-        r.ws = take(kCublasWorkspace);
++        r.ws = temporary(kCublasWorkspace);
+         r.bytes = o;
+         return r;
+@@ -175,8 +177,13 @@
+         if (scratch) {
+             size_t free = 0, total = 0;
+-            if (cudaMemGetInfo(&free, &total) != cudaSuccess || free < bytes + (1032ull << 20)) {
++            // Keep the public reserve for small scratch. With the larger shared
++            // workspace tolerate a narrow transient dip, never below 960 MiB.
++            const size_t floor_mib = available >= (128ull << 20) ? 960 : 1032;
++            if (cudaMemGetInfo(&free, &total) != cudaSuccess || free < bytes + (floor_mib << 20)) {
+                 err = "no device memory for the image encoder within reserve";
+                 return false;
+             }
++            std::fprintf(stderr, "[muse] vision reserve MiB=%zu projected MiB=%zu borrowed limit MiB=%zu\n",
++                         floor_mib, size_t((free - bytes) >> 20), available >> 20);
+         }
+         if (cudaMalloc((void**) &base, bytes) != cudaSuccess) {

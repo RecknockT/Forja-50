@@ -1,5 +1,7 @@
 # Optimización de Forja 50
 
+[Glimmer 0.5.41-dev](GLIMMER-0541.md) incorpora atención mixta, bloques de 512 en 96K y 128K manuales y ajustes de caché y memoria visual. Se mantienen los pesos y Basalt 0.10.
+
 Para comparar tiempos usá la [serie con los dos modelos en el mismo SSD](SSD-5080.md). Las series anteriores se conservan como historial.
 
 [Mapa del repositorio](MAP.md) · Actualizado el 31 de diciembre de 2026

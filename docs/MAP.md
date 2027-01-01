@@ -1,5 +1,7 @@
 # Forja 50 · Mapa del repositorio
 
+**Glimmer en 0.5.41-dev** · [Decisión y reproducción](GLIMMER-0541.md) · [Ediciones](ediciones-glimmer-0541.csv) · [Código largo](atencion-mixta-5080.csv) · [Controles](atencion-mixta-controles.csv) · [Chat](atencion-mixta-chat.csv) · [Referencia del chat](glimmer-auditoria-chat.csv)
+
 **Glimmer en Setup y portable** · [Perfil público y verificación](GLIMMER-PUBLICO.md) · [Integración en el empaquetado](../scripts/Integrar-Glimmer.ps1) · [Avisos](../licenses/glimmer/NOTICE.md)
 
 **Glimmer en Setup y portable · 0.5.39-dev** · [Resultados de visión](GLIMMER-PUBLICO.md) · [Mediciones](glimmer-publico-0539.csv) · [Verificador](../scripts/resumir_glimmer_publico.py)

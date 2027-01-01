@@ -1,6 +1,9 @@
 #Requires -Version 7.4
 [CmdletBinding()]
-param([ValidateRange(1,8)][int]$Jobs=4, [switch]$DecodeScratch, [switch]$TextoAntesDeImagen, [switch]$PrefijoCompacto, [switch]$PrefijoCruzado, [switch]$ProgresoVisual)
+param([ValidateRange(1,8)][int]$Jobs=4, [switch]$DecodeScratch, [switch]$TextoAntesDeImagen, [switch]$PrefijoCompacto, [switch]$PrefijoCruzado, [switch]$ProgresoVisual, [switch]$Auditoria, [switch]$AtencionMixta)
+if (($Auditoria -and $AtencionMixta) -or (($Auditoria -or $AtencionMixta) -and ($DecodeScratch -or $TextoAntesDeImagen -or $PrefijoCompacto -or $PrefijoCruzado -or $ProgresoVisual))) {
+    throw 'La auditoría necesita la configuración de referencia sin variantes adicionales.'
+}
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location (Split-Path $PSScriptRoot -Parent)
@@ -66,12 +69,18 @@ try {
     $out = if ($PrefijoCompacto) { 'artifacts/muse-compact' } elseif ($TextoAntesDeImagen) { 'artifacts/muse-text-first' } elseif ($DecodeScratch) { 'artifacts/muse-decode' } else { 'artifacts/muse-optimized' }
     if ($PrefijoCruzado) { $out = 'artifacts/muse-cross' }
     if ($ProgresoVisual) { $out = 'artifacts/muse-progress' }
+    if ($Auditoria) {
+        $out = 'artifacts/muse-audit'
+        $inc = (Resolve-Path build/muse-audit.cmake).Path.Replace([char]92,[char]47)
+    }
+    if ($AtencionMixta) { $out = 'artifacts/muse-mixed' }
+    $mixed = if ($Auditoria -or $DecodeScratch) { 'OFF' } else { 'ON' }
     $progressFlag = if ($ProgresoVisual) { 'ON' } else { 'OFF' }
     $compact = if ($PrefijoCruzado) { 'CROSS' } elseif ($PrefijoCompacto) { 'ON' } else { 'OFF' }
     $beforeImage = if ($TextoAntesDeImagen) { 'ON' } else { 'OFF' }
     $scratch = if ($DecodeScratch) { 'ON' } else { 'OFF' }
-    cmake -S $src -B $out -G Ninja "-DFORJA_TEST_VISUAL_PROGRESS=$progressFlag" "-DFORJA_TEST_COMPACT_PREFIX=$compact" "-DFORJA_TEST_TEXT_BEFORE_IMAGE=$beforeImage" "-DFORJA_TEST_DECODE_SCRATCH=$scratch" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=120a -DBASALT_NVTX=OFF -DFORJA_TEST_DRAFT_VISION=ON -DFORJA_TEST_DIRECT_TOOLS=ON "-DCMAKE_PROJECT_muse_INCLUDE=$inc"
-    if ($DecodeScratch) {
+    cmake -S $src -B $out -G Ninja "-DFORJA_TEST_MIXED_ATTN=$mixed" "-DFORJA_TEST_VISUAL_PROGRESS=$progressFlag" "-DFORJA_TEST_COMPACT_PREFIX=$compact" "-DFORJA_TEST_TEXT_BEFORE_IMAGE=$beforeImage" "-DFORJA_TEST_DECODE_SCRATCH=$scratch" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=120a -DBASALT_NVTX=OFF -DFORJA_TEST_DRAFT_VISION=ON -DFORJA_TEST_DIRECT_TOOLS=ON "-DCMAKE_PROJECT_muse_INCLUDE=$inc"
+    if ($DecodeScratch -or $Auditoria -or $AtencionMixta) {
         cmake --build $out --target muse --parallel $Jobs
         & "$out/muse.exe" --help
         return

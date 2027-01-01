@@ -1,5 +1,7 @@
 # Glimmer en el instalador y el portable
 
+En [0.5.41-dev](GLIMMER-0541.md) el paquete glimmer-sm120a-4 incorpora atención mixta en las capas globales, reutilización de caché al editar y más memoria compartida con el codificador visual. El archivo de pesos se conserva. Los apartados siguientes registran las versiones anteriores.
+
 Desde 0.5.38-dev el perfil recomendado para RTX 5080 y 5070 Ti de escritorio usa Glimmer 1.5 con razonamiento alto y contexto de 128K. Se puede fijar 96K. El inicio requiere 14 600 MiB de VRAM y 19 456 MiB de RAM libres. El margen observado a 128K en una RTX 5080 fue estrecho. Consultá la [comparación](GLIMMER-QWEN-RAM.md) y los [ensayos de cachés](GLIMMER-RAM.md).
 
 ## Visión en 0.5.40-dev

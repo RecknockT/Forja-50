@@ -1,0 +1,41 @@
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -51,5 +51,5 @@
+         "  --spec N               max speculative draft tokens, 0 disables (default 15)\n"
+         "  --max-tokens N         max tokens per response (default: uncapped; 0 = uncapped)\n"
+-        "  --prompt-chunk N       prompt chunk size (default 256)\n"
++        "  --prompt-chunk N       prompt chunk size (server 96K/128K: 512, otherwise 256)\n"
+         "  --temp T --top-p P --top-k K --seed S   sampling (default greedy)\n"
+         "  --image FILE           image for one-shot --prompt (repeatable)\n"
+@@ -201,4 +201,5 @@
+     int max_new = 0;
+     int prompt_chunk = 256;
++    bool explicit_chunk = false;
+     bool stop_eos = true;
+     bool print_text = true;
+@@ -251,5 +252,5 @@
+         else if (a == "--image-max-tokens") image_max_tokens = std::stoi(need("--image-max-tokens"));
+         else if (a == "--score-file") score_file = need("--score-file");
+-        else if (a == "--prompt-chunk") prompt_chunk = std::stoi(need("--prompt-chunk"));
++        else if (a == "--prompt-chunk") { prompt_chunk = std::stoi(need("--prompt-chunk")); explicit_chunk = true; }
+         else if (a == "--temp") { opt.temperature = std::stof(need("--temp")); opt.greedy = opt.temperature <= 0.f; }
+         else if (a == "--top-p") opt.top_p = std::stof(need("--top-p"));
+@@ -302,4 +303,6 @@
+     eng.m.elastic = score_file.empty();
+     std::string err;
++    if (serve && !auto_ctx && !explicit_chunk && (ctx == 98304 || ctx == 131072))
++        prompt_chunk = 512;
+     if (!eng.init(model_path, ctx, spec, prompt_chunk, err)) {
+         std::fprintf(stderr, "init failed: %s\n", err.c_str());
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -673,5 +673,8 @@
+     const bool snapshot = cache && m.has_drafter && m.draft_ring_buf && n >= 8192 &&
+                           !std::getenv("FORJA_MUSE_REPLAY_DRAFT");
+-    const int64_t replay = snapshot ? 768 : tail + 1024;
++    // Only shorten replay when restoring the drafter ring is possible.
++    // Prefix matching still compares every token before the first image.
++    const bool fast = m.prompt_chunk == 512 && (m.context == 98304 || m.context == 131072);
++    const int64_t replay = snapshot ? (fast ? 256 : 768) : tail + 1024;
+     const int64_t checkpoint = cache ? (span - replay) / m.prompt_chunk * m.prompt_chunk : 0;
+     ram::make_room(prefixes, prefix_bytes, ram::allowance(ram::text_cap, prefix_bytes), 0, 33);

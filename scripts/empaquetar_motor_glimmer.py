@@ -6,8 +6,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 root = Path(__file__).resolve().parents[1]
 artifacts = root / "artifacts"
 source = artifacts / "muse-src"
-binary = bytearray((artifacts / "muse-optimized/muse.exe").read_bytes())
-if sha256(binary).hexdigest() != "cc5ce253afddfb0e907d4177da0c3a276e40704ed6bde759f482acd4f244aa86":
+binary = bytearray((artifacts / "muse-mixed/muse.exe").read_bytes())
+if sha256(binary).hexdigest() != "30d7a852b30b87ebd5b5839677b666bb46eae7684f403096ea39c7a4823ae4cb":
     raise ValueError("Se requiere el binario validado para este paquete")
 
 # Solo acortar las tres cadenas de diagnóstico __FILE__ dentro de la copia.
@@ -24,7 +24,7 @@ for name in (b"http_server.hpp", b"mmq_host.cu", b"mmq.cuh"):
 if str(root).lower().encode() in binary.lower():
     raise ValueError("Quedan rutas locales en el binario")
 print("muse.exe", sha256(binary).hexdigest())
-dest = artifacts / "glimmer-sm120a-3.zip"
+dest = artifacts / "glimmer-sm120a-4.zip"
 with ZipFile(dest, "w", ZIP_DEFLATED) as archive:
     archive.writestr(ZipInfo("muse.exe"), binary, ZIP_DEFLATED)
     for notice in sorted((root / "licenses/glimmer").iterdir()):
