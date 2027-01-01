@@ -311,7 +311,7 @@ public partial class MainWindow
         AssistantVision.IsEnabled = AssistantDevice.IsEnabled;
         AssistantImages.IsEnabled = companion.Vision;
         AssistantAction.IsEnabled = !stoppingAjax && (!unavailable || ready || active);
-        var missing = active || ready ? 0 : AjaxAssistant.MissingBytes(paths, settings, companion.Mode, companion.Vision);
+        var missing = active || ready ? 0 : AjaxAssistant.MissingBytes(paths, settings, companion.Mode);
         AssistantAction.Content = stoppingAjax ? "Deteniendo…" : active ? "Cancelar" : ready ? "Detener Ajax" :
             missing > 0 ? $"Descargar e iniciar · {missing / 1e9:0.00} GB" : "Iniciar Ajax";
         AssistantStatus.Text = unavailable ? "Ajax no está disponible en la RTX 4080 experimental." :

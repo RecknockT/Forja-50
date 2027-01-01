@@ -7,7 +7,7 @@ namespace MiIALocal.Core;
 
 public enum AjaxIntent { Chat, Clock, Computer, Web, Private }
 
-public static class AjaxContext
+public static partial class AjaxContext
 {
     private static readonly HttpClient Search = new(new SocketsHttpHandler
     {
@@ -39,7 +39,7 @@ public static class AjaxContext
         if (Match(@"^(?:¿\s*)?(?:me (?:decis|dices|das) |decime |dime )?(?:la )?(?:hora|fecha|que hora es|que dia es)(?: actual| local| de hoy| hoy| ahora)?[\s?.!]*$"))
             return AjaxIntent.Clock;
         if (Match(@"^/local\b|\b(sin (usar )?(internet|web|buscar)|no (busques|uses internet))\b")) return AjaxIntent.Chat;
-        if (Match(@"\b(proxim[oa]s? (partidos?|fecha|encuentros?|carrera)|cuando juega|contra quien juega|a que hora juega)\b"))
+        if (Match(@"\b(proxim[oa]s? (partidos?|fecha|encuentros?|carrera)|cuando (vuelve a )?juegan?|contra quien juegan?|a que hora juegan?|cuando (es|sera) el partido|a que hora es el partido|version (actual|estable mas reciente)|ultimo lanzamiento)\b"))
             q = "/web " + q;
         if (!Match(@"^/web\b|\b(busca(me|r)?|investiga|consulta en|averigua|revisa en|noticias|novedades|clima|pronostico|cotizacion|precio actual|cuanto (cuesta|vale|sale)|ultima[s]? (version|versiones|actualizaciones|noticias)|mas reciente|actualmente|en vivo)\b") &&
             !Match(@"\b(que paso|quien gano|como salio|cuanto esta|resultados?|partidos?|dolar|tiempo)\b.*\b(hoy|ayer|esta semana|ahora)\b"))
@@ -52,17 +52,18 @@ public static class AjaxContext
     internal static string LocalTime(DateTimeOffset now) =>
         now.ToString("dddd d 'de' MMMM 'de' yyyy, HH:mm:ss 'UTC'zzz", CultureInfo.GetCultureInfo("es-AR"));
 
-    internal sealed record Result(string Title, string Snippet, string Url);
+    internal sealed record Result(string Title, string Snippet, string Url, DateTime? Published = null);
 
-    internal static async Task<List<Result>> LookupAsync(string question, CancellationToken ct, HttpClient? testClient = null)
+    internal static Task<List<Result>> LookupAsync(string question, CancellationToken ct, HttpClient? testClient = null)
+        => ResearchAsync(question, DateTime.Today, testClient ?? Search, testClient ?? Pages, ct);
+
+    private static async Task<List<Result>> SearchAsync(string query, CancellationToken ct, HttpClient client)
     {
-        if (Intent(question) != AjaxIntent.Web) return [];
-        var query = Regex.Replace(question.Trim(), @"^(?:/web|busc[aá](?:me)?|investig[aá]|averigu[aá])\s+(?:(?:en|por) (?:la )?(?:web|internet)\s+)?", "", RegexOptions.IgnoreCase).Trim();
         if (query.Length == 0) return [];
         var url = "https://html.duckduckgo.com/html/?q=" + Uri.EscapeDataString(query);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd("Forja50/" + ReleaseProfile.Version + " (https://github.com/RecknockT/Forja-50)");
-        using var response = await (testClient ?? Search).SendAsync(request, ct);
+        using var response = await client.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         return Parse(await response.Content.ReadAsStringAsync(ct));
     }
@@ -94,6 +95,7 @@ public static class AjaxContext
                     url = WebUtility.UrlDecode(Regex.Match(uri.Query, @"[?&]uddg=([^&]+)").Groups[1].Value);
                 if (url.Length > 600 || !Uri.TryCreate(url, UriKind.Absolute, out uri) ||
                     uri.Scheme != "https" || uri.IsLoopback || uri.UserInfo.Length > 0 || uri.HostNameType != UriHostNameType.Dns) continue;
+                if (!AllowedPage(uri)) continue;
                 link = uri.AbsoluteUri;
                 title = Clean(anchor.Groups[2].Value, 100);
             }

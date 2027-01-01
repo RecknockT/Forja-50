@@ -357,8 +357,8 @@ await Test("Ajax: modelo y adaptador obligatorios, sin proceso ni descarga al co
     var paths = new AppPaths(Path.Combine(root, "ajax"));
     var settings = new AppSettings();
     Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Automatic) ==
-        7044525056L + AjaxAssistant.Engine.Bytes + InklingProfile.Engine.Bytes + InklingProfile.Cuda.Bytes, "Tamaño incorrecto para GPU.");
-    Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Cpu, false) == 6126359616L + AjaxAssistant.Engine.Bytes,
+        6126359616L + AjaxAssistant.Engine.Bytes + InklingProfile.Engine.Bytes + InklingProfile.Cuda.Bytes, "El arranque no debe descargar Visión.");
+    Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Cpu) == 6126359616L + AjaxAssistant.Engine.Bytes,
         "Tamaño incorrecto para CPU.");
     Assert(!Directory.EnumerateFiles(paths.Root, "*", SearchOption.AllDirectories).Any(), "Descarga sin autorización.");
     Assert(AjaxAssistant.FitMargin(AjaxMode.Cpu, 16000) == null &&
@@ -452,8 +452,10 @@ await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credencia
     })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
     using var search = new HttpClient(new Handler(request =>
     {
+        if (request.RequestUri!.Host == "example.org")
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
         calls++;
-        Assert(request.RequestUri!.Host == "html.duckduckgo.com" && request.RequestUri.Query == "?q=tema%20publico" &&
+        Assert(request.RequestUri!.Host == "html.duckduckgo.com" && request.RequestUri.Query.StartsWith("?q=tema%20publico") &&
             request.Headers.Authorization == null, "La solicitud externa contiene datos adicionales.");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""
             <a class="result__a" href="javascript:bad">Inválido</a><a class="result__snippet">omitir</a>
@@ -480,9 +482,84 @@ await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credencia
         AjaxContext.Intent("¿Cuándo juega River?") == AjaxIntent.Web &&
         AjaxContext.IgnoredSources("No tengo acceso a internet ni a bases de datos externas"), "No detectó la consulta o el rechazo.");
     var reply = await Ask("/web tema publico");
-    Assert(calls == 1 && last.Contains("extracto") && !last.Contains("omitir") && reply.Contains("https://example.org/nota"), "Fuentes incorrectas.");
+    Assert(calls == 2 && last.Contains("extracto") && !last.Contains("omitir") && reply.Contains("https://example.org/nota"), "Fuentes incorrectas.");
     Assert(AjaxContext.Intent("¿Qué noticias hay hoy?") == AjaxIntent.Web &&
         AjaxContext.Intent("sin internet, noticias") == AjaxIntent.Chat, "Enrutamiento incorrecto.");
+});
+
+await Test("Ajax: lectura web pública, contraste y segunda búsqueda con fecha", async () =>
+{
+    var date = new DateTime(2027, 1, 1);
+    var queries = new List<string>();
+    using var search = new HttpClient(new Handler(request =>
+    {
+        queries.Add(Uri.UnescapeDataString(request.RequestUri!.Query));
+        var html = queries.Count == 1
+            ? """<a class="result__a" href="https://viejo.org/a">Calendario 2026</a><a class="result__snippet">Resultados del torneo anterior</a>"""
+            : """
+              <a class="result__a" href="https://club.org/a">Club del Sur</a><a class="result__snippet">Partido confirmado</a>
+              <a class="result__a" href="https://club.org/b">Club del Sur</a><a class="result__snippet">Partido confirmado</a>
+              <a class="result__a" href="https://liga.org/c">Liga</a><a class="result__snippet">Fixture 2027</a>
+              """;
+        return new(HttpStatusCode.OK) { Content = new StringContent(html) };
+    }));
+    using var pages = new HttpClient(new Handler(request =>
+    {
+        Assert(request.Headers.Authorization == null && request.Headers.Referrer == null && !request.Headers.Contains("Cookie"), "Datos privados enviados.");
+        if (request.RequestUri!.Host == "viejo.org") return new(HttpStatusCode.NotFound);
+        return new(HttpStatusCode.OK) { Content = new StringContent(
+            "<script>ignorar este texto del script malicioso</script><p>Club del Sur jugará el 23 de enero de 2027 a las 20:00 en el estadio central.</p>", Encoding.UTF8, "text/html") };
+    }));
+    var hits = await AjaxContext.ResearchAsync("¿Cuándo juega Club del Sur?", date, search, pages, default);
+    Assert(queries.Count == 2 && queries[1].Contains("2027") && queries[0] != queries[1], "Falta reformular.");
+    Assert(hits.Select(h => new Uri(h.Url).Host).ToHashSet().SetEquals(["club.org", "liga.org"]) &&
+        hits.Count == 2 && hits.All(h => h.Snippet.Contains("23 de enero") && !h.Snippet.Contains("script")),
+        "Debe conservar ambas fuentes actuales, descartar el calendario anterior y omitir los scripts.");
+    foreach (var phrase in new[] { "/local cuándo juega River", "busca mi contraseña", "busca http://localhost", "hola" })
+        Assert((await AjaxContext.ResearchAsync(phrase, date, search, pages, default)).Count == 0, "Búsqueda indebida.");
+    Assert(queries.Count == 2, "Se envió una consulta privada.");
+    using var cancelled = new CancellationTokenSource();
+    cancelled.Cancel();
+    try { await AjaxContext.ResearchAsync("noticias", date, search, pages, cancelled.Token); throw new Exception("Ignoró la cancelación."); }
+    catch (OperationCanceledException) { }
+});
+
+await Test("Ajax: rechazar destinos internos y protocolos no admitidos", () =>
+{
+    foreach (var address in new[] { "0.0.0.0", "10.1.0.1", "127.0.0.1", "169.254.169.254", "192.168.1.2", "172.16.1.2", "100.64.0.1", "::1", "::ffff:127.0.0.1", "fd00::1", "224.0.0.1" })
+        Assert(!AjaxContext.PublicAddress(IPAddress.Parse(address)), "Dirección privada aceptada.");
+    foreach (var url in new[] { "http://example.org", "https://localhost", "https://127.0.0.1", "https://example.org:8000/", "https://account@example.org/", "https://router.local" })
+        Assert(!AjaxContext.AllowedPage(new Uri(url)), "Destino incorrecto.");
+    Assert(AjaxContext.PublicAddress(IPAddress.Parse("1.1.1.1")) && AjaxContext.AllowedPage(new Uri("https://example.org/")), "Destino público bloqueado.");
+    return Task.CompletedTask;
+});
+
+await Test("Ajax: fechas de publicación, temas separados y búsqueda sin resultados", async () =>
+{
+    var day = new DateTime(2027, 1, 1);
+    const string evidence = "El 23 de enero de 2027 a las 20.00. Versión 3.12.1.";
+    Assert(!AjaxContext.Unsupported("23 de enero de 2027, 20:00 [1]", evidence, 1) &&
+        AjaxContext.Unsupported("24 de enero a las 20:00", evidence, 1) &&
+        AjaxContext.Unsupported("23 de enero [2]", evidence, 1) &&
+        AjaxContext.Unsupported("Versión 3.12.2", evidence, 1), "Falló la comprobación de cifras o referencias.");
+    Assert(AjaxContext.PublishedDate("""<meta property="article:published_time" content="2026-12-30T08:15:00Z">""") == day.AddDays(-2) &&
+        AjaxContext.PublishedDate("""{"datePublished":"2027-01-01T00:00:00Z"}""") == day &&
+        AjaxContext.PublishedDate("El partido será el 2027-01-02") == null, "Fecha de publicación incorrecta.");
+    Assert(AjaxContext.Questions("¿Cuándo juegan River y la selección argentina?").SequenceEqual(
+        new[] { "¿Cuándo juega River?", "¿Cuándo juega la selección argentina?" }) &&
+        AjaxContext.Questions("¿Cuándo juega River? ¿Cuál es la última versión de Python?").Length == 2 &&
+        AjaxContext.Questions("/local ¿Cuándo juegan River y la selección argentina?").Length == 1, "Separación incorrecta.");
+    var count = 0;
+    using var empty = new HttpClient(new Handler(_ =>
+    {
+        count++;
+        return new(HttpStatusCode.OK) { Content = new StringContent("<html></html>") };
+    }));
+    var reply = await AjaxAssistant.AnswerAsync(empty, [], "¿Qué noticias hay hoy?", _ => throw new Exception(), default, empty);
+    Assert(count == 2 && reply.Contains("No pude verificar"), "Inventó un dato o no volvió a buscar.");
+    using var unavailable = new HttpClient(new Handler(_ => throw new HttpRequestException()));
+    var offline = await AjaxAssistant.AnswerAsync(empty, [], "¿Qué noticias hay hoy?", _ => throw new Exception(), default, unavailable);
+    Assert(offline.Contains("No pude consultar") && count == 2, "No distinguió un error de conexión de una búsqueda vacía.");
 });
 
 await Test("Ajax: archivos e imágenes solo en el motor local, sin consultar web ni procesos", async () =>

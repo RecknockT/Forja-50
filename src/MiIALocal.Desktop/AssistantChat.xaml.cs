@@ -203,21 +203,52 @@ public partial class AssistantChat : Window
 
     private void Bubble(string message, bool own)
     {
+        var text = new TextBox
+        {
+            Text = message, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+            Background = Brushes.Transparent, Foreground = Foreground, BorderThickness = new(0),
+            Padding = new(0), FontSize = 14, IsUndoEnabled = false, IsReadOnlyCaretVisible = false,
+            IsInactiveSelectionHighlightEnabled = true, SelectionBrush = Brushes.MediumPurple,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        TextBlock.SetLineHeight(text, 21);
+        text.PreviewMouseWheel += (_, e) =>
+        {
+            Scroll.ScrollToVerticalOffset(Scroll.VerticalOffset - e.Delta * 0.4);
+            e.Handled = true;
+        };
+        var panel = new StackPanel();
+        panel.Children.Add(text);
         var bubble = new Border
         {
             Background = own ? new SolidColorBrush(Color.FromRgb(98,66,151)) : Brushes.Transparent,
             CornerRadius = new(14), Padding = new(11,8,11,8), Margin = new(0,2,0,7), MaxWidth = 314,
             HorizontalAlignment = own ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Child = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 21 }
+            Child = panel
         };
-        var copy = new MenuItem { Header = "Copiar" };
-        copy.Click += (_, _) =>
+        void Copy(string value)
         {
-            try { Clipboard.SetText(message); }
+            try { Clipboard.SetText(value); Notice.Text = "Copiado al portapapeles."; }
             catch (System.Runtime.InteropServices.COMException) { Notice.Text = "El portapapeles está ocupado."; }
-        };
-        bubble.ContextMenu = new ContextMenu();
-        bubble.ContextMenu.Items.Add(copy);
+        }
+        var selected = new MenuItem { Header = "Copiar selección", InputGestureText = "Ctrl+C" };
+        text.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy,
+            (_, e) => { Copy(text.SelectedText); e.Handled = true; },
+            (_, e) => { e.CanExecute = text.SelectionLength > 0; e.Handled = true; }));
+        selected.Click += (_, _) => Copy(text.SelectedText);
+        var all = new MenuItem { Header = "Copiar todo" };
+        all.Click += (_, _) => Copy(message);
+        text.ContextMenu = new ContextMenu { Items = { selected, all } };
+        text.ContextMenu.Opened += (_, _) => selected.IsEnabled = text.SelectionLength > 0;
+        if (!own)
+        {
+            var copy = new Button { Content = "Copiar", ToolTip = "Copiar respuesta completa", FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Left, Padding = new(4,2,4,2), Margin = new(0,4,0,0),
+                Background = Brushes.Transparent, Foreground = Brushes.LightGray };
+            copy.Click += (_, _) => Copy(message);
+            panel.Children.Add(copy);
+        }
         Messages.Children.Add(bubble);
         Scroll.ScrollToEnd();
     }
@@ -259,7 +290,8 @@ public partial class AssistantChat : Window
             var intent = file == null ? AjaxContext.Intent(question) : AjaxIntent.Chat;
             if (intent == AjaxIntent.Computer) StateLabel.Text = "Leyendo procesos…";
             if (intent == AjaxIntent.Web && web) StateLabel.Text = "Consultando la web…";
-            var reply = await engine.ReplyAsync(history, question, source.Token, file, web);
+            var reply = await engine.ReplyAsync(history, question, source.Token, file, web,
+                new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }));
             source.Token.ThrowIfCancellationRequested();
             history.Add((question, reply));
             Bubble(reply, false);

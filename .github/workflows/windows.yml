@@ -89,14 +89,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.49-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.50-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Adjuntá una imagen en el mini chat con el botón +, Ctrl+V o arrastrando el archivo. Podés revisar la miniatura y quitarla antes de enviar. Se admite un adjunto por mensaje.
-            - La búsqueda web automática queda habilitada. Para buscar se envía el texto de la consulta actual a DuckDuckGo. Escribí /local para evitar una búsqueda o /web para pedirla. El historial, los adjuntos y los datos de diagnóstico no se envían al buscador.
-            - Las preguntas directas sobre procesos muestran mediciones de Windows sin depender de la respuesta del modelo. Usá /pc para consultar el equipo.
-            - En Asistente elegí un avatar animado o tu propia imagen. Podés arrastrarlo entre monitores y cambiar el tamaño con la rueda del mouse.
-            - Ajax se descarga por separado con hasta 16 conexiones. Visión viene activada e incluye una descarga adicional de 918 MB. Podés desactivarla antes de iniciar el motor.
-            - La visión de Ajax se probó con adjuntos simulados. Queda pendiente validar la interpretación con los pesos reales. El asistente admite RTX 5080, 5070 Ti y 3090 de escritorio.
+            - Ajax consulta DuckDuckGo, lee páginas públicas, compara fuentes y reformula búsquedas. Usá /local para evitar búsquedas o /web para pedirlas. Los adjuntos y el historial quedan fuera de las consultas.
+            - Visión bajo demanda se carga al enviar una imagen y libera memoria al volver a texto. La primera vez descarga 918 MB si falta el componente. El cambio de motor puede tardar unos segundos.
+            - Mové el mini chat desde su encabezado. Copiá una respuesta completa con Copiar o seleccioná un fragmento y usá Ctrl+C.
+            - En Asistente → Ajustes avanzados podés configurar búsqueda web, Visión e imágenes. Las tres opciones están activadas por defecto.
+            - En modo Automático, al detectar un juego, Ajax usa dos hilos de CPU y deja la GPU libre para jugar. Las respuestas pueden tardar más. Al salir del juego recupera el reparto automático.
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'
