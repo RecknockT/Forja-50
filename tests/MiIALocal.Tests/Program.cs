@@ -357,8 +357,8 @@ await Test("Ajax: modelo y adaptador obligatorios, sin proceso ni descarga al co
     var paths = new AppPaths(Path.Combine(root, "ajax"));
     var settings = new AppSettings();
     Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Automatic) ==
-        6126359616L + AjaxAssistant.Engine.Bytes + InklingProfile.Engine.Bytes + InklingProfile.Cuda.Bytes, "Tamaño incorrecto para GPU.");
-    Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Cpu) == 6126359616L + AjaxAssistant.Engine.Bytes,
+        7044525056L + AjaxAssistant.Engine.Bytes + InklingProfile.Engine.Bytes + InklingProfile.Cuda.Bytes, "Tamaño incorrecto para GPU.");
+    Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Cpu, false) == 6126359616L + AjaxAssistant.Engine.Bytes,
         "Tamaño incorrecto para CPU.");
     Assert(!Directory.EnumerateFiles(paths.Root, "*", SearchOption.AllDirectories).Any(), "Descarga sin autorización.");
     Assert(AjaxAssistant.FitMargin(AjaxMode.Cpu, 16000) == null &&
@@ -370,6 +370,8 @@ await Test("Ajax: modelo y adaptador obligatorios, sin proceso ni descarga al co
     foreach (int? gpu in new int?[] { null, 0, 1 })
     {
         var command = AjaxAssistant.Arguments(root, 40500, "fixture", gpu, gpu.HasValue ? 10904 : null);
+        Assert(Value("--mmproj") == Path.Combine(root, "mmproj-ajax-f16.gguf") && command.Contains("--no-mmproj-offload") &&
+            !AjaxAssistant.Arguments(root, 40500, "fixture", null, null, false).Contains("--mmproj"), "Visión incorrecta.");
         string Value(string flag) => command[Array.IndexOf(command, flag) + 1];
         Assert(Value("--model") == Path.Combine(root, "ajax-base-Q4_K_M.gguf") &&
             Value("--lora") == Path.Combine(root, "ajax-adapter-f32.gguf"), "Faltan los pesos de Ajax.");
@@ -411,6 +413,69 @@ await Test("Ajax: ajuste dinámico entre respuestas con memoria simulada", () =>
     pressure.Observe(6000, 3000, 10000, false, 34000);
     Assert(pressure.Observe(6000, 3000, 10000, false, 42000) == 6512, "No alivió la presión en RAM.");
     return Task.CompletedTask;
+});
+
+await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credenciales", async () =>
+{
+    var calls = 0;
+    var samples = 0;
+    var last = "";
+    using var model = new HttpClient(new Handler(request =>
+    {
+        last = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"ok"}}]}""") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    using var search = new HttpClient(new Handler(request =>
+    {
+        calls++;
+        Assert(request.RequestUri!.Host == "html.duckduckgo.com" && request.RequestUri.Query == "?q=tema%20publico" &&
+            request.Headers.Authorization == null, "La solicitud externa contiene datos adicionales.");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""
+            <a class="result__a" href="javascript:bad">Inválido</a><a class="result__snippet">omitir</a>
+            <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fnota&amp;rut=123">Fuente</a>
+            <a class="result__snippet">Un <b>extracto</b> público</a>
+            """) };
+    }));
+    Task<string> Ask(string question, bool enabled = true) => AjaxAssistant.AnswerAsync(model,
+        [("historial privado", "anterior")], question, enabled, _ => { samples++; return Task.FromResult("procesoLocal"); }, default, search);
+    Assert((await Ask("¿Qué hora es?")).Contains("UTC") && last == "", "El reloj no fue local.");
+    await Ask("Qué procesos usan mi CPU hoy y cuánta RAM tengo?");
+    Assert(last.Contains("procesoLocal") && samples == 1, "No consultó el equipo.");
+    await Ask("buscá en internet los procesos de mi PC");
+    await Ask("/web mi contraseña es 12345678");
+    await Ask("última versión de Python", false);
+    await Ask("hoy estoy cansado");
+    Assert(calls == 0 && samples == 2, "Se envió información local.");
+    var reply = await Ask("/web tema publico");
+    Assert(calls == 1 && last.Contains("extracto") && !last.Contains("omitir") && reply.Contains("https://example.org/nota"), "Fuentes incorrectas.");
+    Assert(AjaxContext.Intent("¿Qué noticias hay hoy?") == AjaxIntent.Web &&
+        AjaxContext.Intent("sin internet, noticias") == AjaxIntent.Chat, "Enrutamiento incorrecto.");
+});
+
+await Test("Ajax: archivos e imágenes solo en el motor local, sin consultar web ni procesos", async () =>
+{
+    var last = "";
+    using var model = new HttpClient(new Handler(request =>
+    {
+        last = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"ok"}}]}""") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    using var search = new HttpClient(new Handler(_ => throw new Exception("Se envió el archivo al buscador.")));
+    Task<string> Ask(AjaxAttachment file) => AjaxAssistant.AnswerAsync(model, [], "/web tema", true,
+        _ => throw new Exception("Se consultó la PC."), default, search, file);
+    await Ask(new("secreto.jpg", null, [1,2,3]));
+    Assert(last.Contains("data:image/jpeg;base64,AQID") && !last.Contains("secreto"), "Imagen incorrecta.");
+    var path = Path.Combine(root, "prueba.docx");
+    using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+    {
+        using var output = new StreamWriter(zip.CreateEntry("word/document.xml").Open());
+        output.Write("<document><p><t>contenidoLocal</t></p></document>");
+    }
+    await Ask(AjaxAttachment.ReadDocument(path));
+    Assert(last.Contains("contenidoLocal") && !last.Contains("prueba.docx"), "Documento incorrecto.");
+    var txt = Path.Combine(root, "largo.txt");
+    File.WriteAllText(txt, new string('á', 6000));
+    Assert((await Ask(AjaxAttachment.ReadDocument(txt))).Contains("solo el inicio"), "Falta advertir del recorte.");
 });
 
 await Test("Ajax: mini chat aislado con memoria acotada y sin herramientas", async () =>

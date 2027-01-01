@@ -15,10 +15,10 @@ internal sealed record AssistantPortrait(BitmapSource[] Frames, int[] Delays)
         return data;
     }
 
-    internal static AssistantPortrait Decode(byte[] data)
+    internal static AssistantPortrait Decode(byte[] data, int maxSide = 320)
     {
         using var stream = new MemoryStream(data, false);
-        if (data.AsSpan().StartsWith("GIF8"u8)) return ReadGif(stream);
+        if (maxSide == 320 && data.AsSpan().StartsWith("GIF8"u8)) return ReadGif(stream);
         var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.OnDemand);
         if (decoder is not (PngBitmapDecoder or JpegBitmapDecoder)) throw new InvalidDataException();
         var frame = decoder.Frames[0];
@@ -28,8 +28,8 @@ internal sealed record AssistantPortrait(BitmapSource[] Frames, int[] Delays)
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
         bitmap.StreamSource = stream;
-        if (frame.PixelWidth >= frame.PixelHeight) bitmap.DecodePixelWidth = 320;
-        else bitmap.DecodePixelHeight = 320;
+        if (frame.PixelWidth >= frame.PixelHeight) bitmap.DecodePixelWidth = Math.Min(maxSide, frame.PixelWidth);
+        else bitmap.DecodePixelHeight = Math.Min(maxSide, frame.PixelHeight);
         bitmap.EndInit();
         bitmap.Freeze();
         return new([bitmap], []);

@@ -18,9 +18,11 @@
    <Border DockPanel.Dock="Bottom" Background="#393740" CornerRadius="14" Padding="10,6">
     <DockPanel>
      <Button DockPanel.Dock="Right" x:Name="Send" Content="↑" Click="Send_Click" ToolTip="Enviar" AutomationProperties.Name="Enviar" FontSize="17" Margin="6,0,0,0" Width="32" Height="32" Padding="0" Background="#9FEFCE" Foreground="#152D2A"/>
+     <Button x:Name="Attach" DockPanel.Dock="Left" Content="＋" Click="Attach_Click" Width="30" Height="30" Padding="0" Margin="0,0,4,0" FontSize="17" Background="Transparent" ToolTip="Adjuntar imagen, texto o DOCX" AutomationProperties.Name="Adjuntar archivo"/>
      <TextBox x:Name="Prompt" BorderThickness="0" Background="Transparent" Foreground="White" CaretBrush="White" TextWrapping="Wrap" MaxLength="1500" MaxHeight="92" VerticalScrollBarVisibility="Auto" FontSize="14" VerticalContentAlignment="Center" AcceptsReturn="True" AutomationProperties.Name="Mensaje para el asistente"/>
     </DockPanel>
    </Border>
+   <Button x:Name="Attached" DockPanel.Dock="Bottom" Visibility="Collapsed" Click="RemoveFile" Padding="5" Margin="0,0,0,5" ToolTip="Quitar adjunto" AutomationProperties.Name="Quitar adjunto"/>
    <Button x:Name="OpenSetup" DockPanel.Dock="Bottom" Content="Configurar Ajax" Click="Settings" Padding="10,7" Margin="0,0,0,10"/>
    <TextBlock DockPanel.Dock="Bottom" x:Name="Notice" TextWrapping="Wrap" FontSize="12" Margin="3,4,3,8" Foreground="#C5C1CE"/>
    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">

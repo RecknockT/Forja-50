@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.45-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.46-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -220,7 +220,7 @@
                     ToolTip="Cerrar" AutomationProperties.Name="Cerrar Asistente" Click="AssistantClose_Click"/>
             <StackPanel VerticalAlignment="Center">
               <TextBlock FontSize="18" FontWeight="SemiBold" Text="Asistente personal"/>
-              <TextBlock FontSize="12" Foreground="#BDB8C1" Margin="0,3,0,0" Text="Ajax 9B  ·  Chat local"/>
+              <TextBlock FontSize="12" Foreground="#BDB8C1" Margin="0,3,0,0" Text="Ajax 9B  ·  Asistente local"/>
             </StackPanel>
           </DockPanel>
           <TextBlock Text="Nombre del asistente" Margin="0,15,0,6"/>
@@ -246,9 +246,11 @@
             <ComboBoxItem Content="Mixto · Objetivo de 4 GiB de VRAM"/>
             <ComboBoxItem Content="CPU · Sin capas en GPU"/>
           </ComboBox>
+          <CheckBox x:Name="AssistantVision" Content="Visión · Imágenes (+918 MB)" Margin="0,0,0,10" Click="AssistantSave" ToolTip="Detené Ajax para cambiar la visión."/>
           <TextBlock x:Name="AssistantStatus" TextWrapping="Wrap" Foreground="#D6D2DB" FontSize="13"/>
           <Button x:Name="AssistantAction" Click="AssistantAction_Click" Padding="6,8" FontWeight="SemiBold" Margin="0,10,0,0"/>
-          <TextBlock Text="Chat de texto independiente. Sin acceso a proyectos, internet ni mensajes de Gromi." FontSize="12" Foreground="#BAB6C0" TextWrapping="Wrap" Margin="0,10,0,0"/>
+          <CheckBox x:Name="AssistantWeb" Content="Búsqueda web automática" Margin="0,12,0,0" Click="AssistantSave"/>
+          <TextBlock Text="DuckDuckGo recibe la consulta actual cuando se busca en la web. Usá /web para buscar o /pc para consultar procesos en tu equipo. La hora y el diagnóstico son locales." FontSize="12" Foreground="#BAB6C0" TextWrapping="Wrap" Margin="0,6,0,0"/>
         </StackPanel>
       </Border>
     </Popup>

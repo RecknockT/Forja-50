@@ -89,13 +89,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.45-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.46-dev · Windows 11 x64 · 32 GB de RAM
 
+            - Ajax recibe la hora y la fecha de Windows. Preguntá por los procesos o usá /pc para consultar CPU, RAM, VRAM global y servicios asociados. Es una lectura local, sin control de procesos.
+            - Activá Búsqueda web automática en Asistente para consultar DuckDuckGo y ver las fuentes. Podés pedir una búsqueda con /web. El buscador recibe la consulta actual, sin historial, adjuntos ni diagnóstico.
+            - El botón + permite adjuntar un PNG, JPG, archivo de texto o DOCX de hasta 8 MiB por mensaje. Se avisa si el texto se recorta. Los adjuntos se procesan localmente.
+            - Visión viene activada. Al iniciar Ajax se descarga el proyector de 918 MB si falta. Podés desmarcar Visión antes de iniciar para usar solo texto.
             - Las descargas de Ajax admiten hasta 16 conexiones en paralelo. Al reanudar se aprovechan los bloques guardados. La velocidad depende de la red y del servidor. Las descargas de Gromi siguen igual.
             - Se corrigió el texto de los selectores de modelo y voz. Al cerrar la lista se ve el nombre de la opción elegida. Se conserva la selección actual.
             - Abrí Asistente junto a Gromi para mostrar el zorrito en el escritorio. Podés arrastrarlo y hacer clic para abrir el mini chat.
             - Personalizá el nombre, el tamaño y la imagen. El zorrito reacciona al mouse y a la conversación. También podés usar PNG, JPG o GIF animados.
-            - Ajax 9B es opcional. Se descarga desde Asistente y funciona como chat local independiente, sin acceso a internet, proyectos ni mensajes de Gromi. El historial se borra al cerrar Forja.
+            - Ajax 9B es opcional. Se descarga desde Asistente y funciona como chat local independiente, sin acceso a proyectos ni mensajes de Gromi. El historial se borra al cerrar Forja.
             - Los modos Automático y Mixto ajustan la memoria entre respuestas. El cambio puede pausar el chat mientras se recarga Ajax. También hay un modo CPU.
             - Ajax requiere una RTX 5080, 5070 Ti o 3090 de escritorio. Se probaron la interfaz y los ajustes de memoria simulados. Queda pendiente la prueba con los pesos reales.
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.

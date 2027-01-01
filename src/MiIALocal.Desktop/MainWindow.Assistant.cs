@@ -11,7 +11,7 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
-    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false);
+    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Web = false, bool Vision = true);
     private AssistantMotion? motion;
     private AssistantPortrait? customPortrait;
     private Companion companion = new();
@@ -47,6 +47,8 @@ public partial class MainWindow
             AssistantName.Text = companion.Name;
             AssistantSize.SelectedIndex = companion.Size;
             AssistantDevice.SelectedIndex = (int)companion.Mode;
+            AssistantWeb.IsChecked = companion.Web;
+            AssistantVision.IsChecked = companion.Vision;
             PaintCompanion();
             UpdateAssistant();
             AssistantMenu.IsOpen = true;
@@ -148,7 +150,8 @@ public partial class MainWindow
     private void AssistantSave(object sender, RoutedEventArgs e)
     {
         if (loadingAssistant || mascot == null) return;
-        companion = companion with { Name = CleanName(AssistantName.Text), Size = Math.Clamp(AssistantSize.SelectedIndex, 0, 2), Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2) };
+        companion = companion with { Name = CleanName(AssistantName.Text), Size = Math.Clamp(AssistantSize.SelectedIndex, 0, 2),
+            Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2), Web = AssistantWeb.IsChecked == true, Vision = AssistantVision.IsChecked == true };
         AssistantName.Text = companion.Name;
         try { AppPaths.AtomicWrite(CompanionFile, JsonSerializer.Serialize(companion)); }
         catch (Exception ex) { LogError(ex); assistantNote = "No se guardaron las preferencias."; }
@@ -230,8 +233,9 @@ public partial class MainWindow
         var unavailable = GpuProfiles.Is4080(settings);
         AssistantToggle.Content = mascot!.IsVisible ? "Ocultar avatar" : "Mostrar avatar";
         AssistantDevice.IsEnabled = !active && !ready && !stoppingAjax;
+        AssistantVision.IsEnabled = AssistantDevice.IsEnabled;
         AssistantAction.IsEnabled = !stoppingAjax && (!unavailable || ready || active);
-        var missing = active || ready ? 0 : AjaxAssistant.MissingBytes(paths, settings, companion.Mode);
+        var missing = active || ready ? 0 : AjaxAssistant.MissingBytes(paths, settings, companion.Mode, companion.Vision);
         AssistantAction.Content = stoppingAjax ? "Deteniendo…" : active ? "Cancelar" : ready ? "Detener Ajax" :
             missing > 0 ? $"Descargar e iniciar · {missing / 1e9:0.00} GB" : "Iniciar Ajax";
         AssistantStatus.Text = unavailable ? "Ajax no está disponible en la RTX 4080 experimental." :
@@ -242,7 +246,7 @@ public partial class MainWindow
                 AjaxMode.Mixed => "Adapta el reparto entre RAM y GPU con un objetivo de hasta 4 GiB de VRAM. Recarga entre respuestas.",
                 _ => "Adapta las capas a la memoria libre entre respuestas. Si falta VRAM, pasa a CPU. El chat se conserva."
             };
-        mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text);
+        mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text, companion.Web);
     }
 
     private async void AssistantAction_Click(object sender, RoutedEventArgs e)
@@ -287,7 +291,7 @@ public partial class MainWindow
         try
         {
             ajax = previous == null
-                ? await AjaxAssistant.StartAsync(paths, settings, http, companion.Mode, report, source.Token)
+                ? await AjaxAssistant.StartAsync(paths, settings, http, companion.Mode, report, source.Token, companion.Vision)
                 : await previous.ReloadAsync(target, report, source.Token);
             assistantNote = "";
         }

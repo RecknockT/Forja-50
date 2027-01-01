@@ -1,0 +1,100 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace MiIALocal.Core;
+
+public enum AjaxIntent { Chat, Clock, Computer, Web, Private }
+
+public static class AjaxContext
+{
+    private static readonly HttpClient Search = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    }) { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 512 * 1024 };
+
+    private static string Normalize(string input) => new(input.ToLowerInvariant().Normalize(NormalizationForm.FormD)
+        .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
+
+    public static AjaxIntent Intent(string question)
+    {
+        var q = Normalize(question.Trim());
+        bool Match(string pattern) => Regex.IsMatch(q, pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        if (Match(@"\b(hora|fecha|reloj)\b.*\b(de|en|marca|tiene) (mi |el )?(dispositivo|equipo|pc|windows|computadora)\b") &&
+            !Match(@"\b(cpu|ram|procesos?|vram|gpu)\b")) return AjaxIntent.Clock;
+        if (Match(@"^/pc\b|\b(procesos?|servicios de windows|administrador de tareas|mi (pc|equipo|computadora|ordenador|dispositivo)|mi (cpu|ram|gpu|vram)|memoria libre|consumo de (ram|cpu|gpu|vram))\b") ||
+            Match(@"\b(cpu|ram|gpu|vram|procesador|memoria)\b") && Match(@"\b(uso|usando|usa|libre|tengo|quedan?|gastando|consumiendo|consume|consumen|consumo|ocupando|utilizando)\b"))
+            return AjaxIntent.Computer;
+        if (Match(@"^(¿\s*)?(que hora es|que hora tienes|que hora tenes|hora( actual| local)?|que (dia|fecha) es( hoy)?|fecha( de hoy)?|hora y fecha|fecha y hora)[\s?.!]*$"))
+            return AjaxIntent.Clock;
+        if (Match(@"^(?:¿\s*)?(?:me (?:decis|dices|das) |decime |dime )?(?:la )?(?:hora|fecha|que hora es|que dia es)(?: actual| local| de hoy| hoy| ahora)?[\s?.!]*$"))
+            return AjaxIntent.Clock;
+        if (Match(@"\b(sin (usar )?(internet|web|buscar)|no (busques|uses internet))\b")) return AjaxIntent.Chat;
+        if (!Match(@"^/web\b|\b(busca(me|r)?|investiga|consulta en|averigua|revisa en|noticias|novedades|clima|pronostico|cotizacion|precio actual|cuanto (cuesta|vale|sale)|ultima[s]? (version|versiones|actualizaciones|noticias)|mas reciente|actualmente|en vivo)\b") &&
+            !Match(@"\b(que paso|quien gano|como salio|cuanto esta|resultados?|partidos?|dolar|tiempo)\b.*\b(hoy|ayer|esta semana|ahora)\b"))
+            return AjaxIntent.Chat;
+        if (question.Length > 240 || Match(@"[\\@\r\n]|://|[a-z]:/|\b(secret|token|clave|contrasena|password|api key|credenciales|dni|localhost|privado|privada|mi cuenta|mis archivos|mi correo|historial)\b|\d{8,}|\b[\da-f]{24,}\b|\d+\.\d+\.\d+\.\d+"))
+            return AjaxIntent.Private;
+        return AjaxIntent.Web;
+    }
+
+    internal static string LocalTime(DateTimeOffset now) =>
+        now.ToString("dddd d 'de' MMMM 'de' yyyy, HH:mm:ss 'UTC'zzz", CultureInfo.GetCultureInfo("es-AR"));
+
+    internal sealed record Result(string Title, string Snippet, string Url);
+
+    internal static async Task<List<Result>> LookupAsync(string question, CancellationToken ct, HttpClient? testClient = null)
+    {
+        if (Intent(question) != AjaxIntent.Web) return [];
+        var query = Regex.Replace(question.Trim(), @"^(?:/web|busc[aá](?:me)?|investig[aá]|averigu[aá])\s+(?:(?:en|por) (?:la )?(?:web|internet)\s+)?", "", RegexOptions.IgnoreCase).Trim();
+        if (query.Length == 0) return [];
+        var url = "https://html.duckduckgo.com/html/?q=" + Uri.EscapeDataString(query);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.UserAgent.ParseAdd("Forja50/" + ReleaseProfile.Version + " (https://github.com/RecknockT/Forja-50)");
+        using var response = await (testClient ?? Search).SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return Parse(await response.Content.ReadAsStringAsync(ct));
+    }
+
+    internal static List<Result> Parse(string html)
+    {
+        var timeout = TimeSpan.FromMilliseconds(300);
+        string Clean(string value, int length)
+        {
+            var text = WebUtility.HtmlDecode(Regex.Replace(value, "<[^>]*>", " ", RegexOptions.None, timeout));
+            text = Regex.Replace(text, @"\s+", " ").Trim();
+            return text[..Math.Min(length, text.Length)];
+        }
+        var results = new List<Result>();
+        var anchors = Regex.Matches(html, """<a\b[^>]*class=["']result__(a|snippet)["'][^>]*>(.*?)</a>""",
+            RegexOptions.Singleline | RegexOptions.IgnoreCase, timeout);
+        string? link = null;
+        var title = "";
+        foreach (Match anchor in anchors)
+        {
+            if (anchor.Groups[1].Value == "a")
+            {
+                link = null;
+                var href = Regex.Match(anchor.Value, """href=["']([^"']+)["']""").Groups[1].Value;
+                var url = WebUtility.HtmlDecode(href);
+                if (url.StartsWith("//")) url = "https:" + url;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) continue;
+                if (uri.Host == "duckduckgo.com" && uri.AbsolutePath == "/l/")
+                    url = WebUtility.UrlDecode(Regex.Match(uri.Query, @"[?&]uddg=([^&]+)").Groups[1].Value);
+                if (url.Length > 600 || !Uri.TryCreate(url, UriKind.Absolute, out uri) ||
+                    uri.Scheme != "https" || uri.IsLoopback || uri.UserInfo.Length > 0 || uri.HostNameType != UriHostNameType.Dns) continue;
+                link = uri.AbsoluteUri;
+                title = Clean(anchor.Groups[2].Value, 100);
+            }
+            else if (link != null && title.Length > 0)
+            {
+                results.Add(new(title, Clean(anchor.Groups[2].Value, 260), link));
+                link = null;
+                if (results.Count == 4) break;
+            }
+        }
+        return results;
+    }
+}
