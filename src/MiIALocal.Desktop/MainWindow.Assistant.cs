@@ -78,32 +78,43 @@ public partial class MainWindow
         }, motion);
         AssistantPreview.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Source") { Source = sprite });
         mini.Portrait.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Source") { Source = sprite });
-        Point origin = default;
+        AssistantScreens.Pixel origin = default;
+        Point anchor = default;
         bool moved = false;
         sprite.MouseLeftButtonDown += (_, e) =>
         {
-            moved = false; origin = e.GetPosition(pet); sprite.CaptureMouse();
+            if (!AssistantScreens.GetCursorPos(out origin)) return;
+            var point = e.GetPosition(pet);
+            anchor = new(point.X / pet.ActualWidth, point.Y / pet.ActualHeight);
+            moved = false;
+            sprite.CaptureMouse();
         };
         sprite.MouseMove += (_, e) =>
         {
             if (!sprite.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) return;
-            var delta = e.GetPosition(pet) - origin;
-            if (!moved && delta.Length < 5) return;
+            if (!AssistantScreens.GetCursorPos(out var cursor)) return;
+            if (!moved && Math.Abs(cursor.X - origin.X) < 5 && Math.Abs(cursor.Y - origin.Y) < 5) return;
             moved = true;
-            var bounds = SystemParameters.WorkArea;
-            pet.Left = Math.Clamp(pet.Left + delta.X, bounds.Left, bounds.Right - pet.Width);
-            pet.Top = Math.Clamp(pet.Top + delta.Y, bounds.Top, bounds.Bottom - pet.Height);
-            PositionMini();
+            AssistantScreens.Drag(pet, cursor, anchor, false);
+            if (mini.IsVisible) AssistantScreens.Arrange(pet, mini, false);
         };
         sprite.MouseLeftButtonUp += (_, _) =>
         {
             if (!sprite.IsMouseCaptured) return;
             sprite.ReleaseMouseCapture();
-            if (moved) return;
+            if (moved)
+            {
+                if (AssistantScreens.GetCursorPos(out var cursor)) AssistantScreens.Drag(pet, cursor, anchor, true);
+                PositionMini();
+                return;
+            }
             motion.Jump();
             if (mini.IsVisible) mini.Hide(); else ShowMini();
         };
         sprite.MouseRightButtonUp += (_, _) => { mini.Hide(); pet.Hide(); };
+        pet.IsVisibleChanged += (_, _) => { if (pet.IsVisible) PositionMini(); };
+        pet.DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => { if (!sprite.IsMouseCaptured) PositionMini(); });
+        mini.DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => { if (!sprite.IsMouseCaptured) PositionMini(); });
         pet.Closing += (_, e) => { if (!closing && !exiting) { e.Cancel = true; pet.Hide(); mini.Hide(); } };
         mini.Closing += (_, e) => { if (!closing && !exiting) { e.Cancel = true; mini.Hide(); } };
     }
@@ -121,30 +132,23 @@ public partial class MainWindow
             catch (Exception ex) { LogError(ex); companion = companion with { Custom = false }; }
         }
         mascot.Width = mascot.Height = 82 + 32 * companion.Size;
-        var area = SystemParameters.WorkArea;
-        mascot.Left = Math.Clamp(mascot.Left, area.Left, area.Right - mascot.Width);
-        mascot.Top = Math.Clamp(mascot.Top, area.Top, area.Bottom - mascot.Height);
         PositionMini();
     }
 
     private void PositionMini()
     {
         if (mini == null || mascot == null) return;
-        var a = SystemParameters.WorkArea;
-        mini.Left = Math.Clamp(mascot.Left + mascot.Width - mini.Width, a.Left, a.Right - mini.Width);
-        var y = mascot.Top - mini.Height - 8;
-        mini.Top = y >= a.Top ? y : Math.Min(a.Bottom - mini.Height, mascot.Top + mascot.Height + 8);
-        if (y < a.Top && mini.Top < mascot.Top + mascot.Height)
-            mini.Left = mascot.Left >= a.Left + mini.Width + 8 ? mascot.Left - mini.Width - 8 : mascot.Left + mascot.Width + 8;
+        AssistantScreens.Arrange(mascot, mini, true);
     }
 
     private void ShowMini()
     {
         motion?.Wake();
         mascot!.Show();
+        new System.Windows.Interop.WindowInteropHelper(mini!).EnsureHandle();
         PositionMini();
         UpdateAssistant();
-        mini!.Show(); mini.Activate(); mini.Prompt.Focus();
+        mini!.Show(); PositionMini(); mini.Activate(); mini.Prompt.Focus();
     }
 
     private void AssistantSave(object sender, RoutedEventArgs e)
