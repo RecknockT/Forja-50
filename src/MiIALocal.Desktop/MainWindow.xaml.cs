@@ -615,16 +615,22 @@ public partial class MainWindow : Window
                 else if (CurrentModel != ModelId.Fast || settings.ContextTokens != QwenPlannerProfile.ExtendedContext || !ConfigurationSummary.Text.Contains("Basalt NVFP4")) throw new InvalidDataException("Regresión en el perfil RTX 50.");
                 else
                 {
-                    var expected = new List<ModelId> { ModelId.Fast, ModelId.Uncensored };
+                    var expected = new List<ModelId> { ModelId.Fast };
                     if (BundledGlimmer) expected.Insert(0, ModelId.Glimmer);
 #if FORJA_DEVELOPMENT
                     if (GlimmerAvailable()) expected.Insert(0, ModelId.Glimmer);
 #endif
                     if (!VisibleModels().SequenceEqual(expected)) throw new InvalidDataException("Lista principal incorrecta en RTX 50.");
+                    AdvancedModels.IsChecked = true;
                     ModeChoice.SelectedValue = ModelId.Uncensored;
+                    AdvancedModels.IsChecked = false;
+                    if (CurrentModel != ModelId.Uncensored || ModeChoice.SelectedValue is not ModelId.Uncensored)
+                        throw new InvalidDataException("Se perdió la selección avanzada de Qwen4 Uncensored.");
                     if (!settings.UseUncensored || ReleaseProfile.ModelFor(settings) != BasaltProfile.Uncensored)
                         throw new InvalidDataException("No se pudo seleccionar Uncensored.");
                     ModeChoice.SelectedValue = ModelId.Fast;
+                    if (VisibleModels().Contains(ModelId.Uncensored))
+                        throw new InvalidDataException("Uncensored quedó visible con las alternativas cerradas.");
                     if (settings.UseUncensored || ReleaseProfile.ModelFor(settings) != BasaltProfile.Model)
                         throw new InvalidDataException("No se pudo volver a Qwen4.");
                     if (name.EndsWith("5080"))
@@ -677,8 +683,17 @@ public partial class MainWindow : Window
                     if (settings.ContextTokens != 131072 || ContextChoice.Items.Count != 3)
                         throw new InvalidDataException("No se restauró 128K al volver a 32 GB.");
                     AdvancedModels.IsChecked = true;
-                    if (!VisibleModels().Contains(ModelId.Inkling)) throw new InvalidDataException("Falta Inkling en avanzados.");
+                    if (VisibleModels().Contains(ModelId.Inkling)) throw new InvalidDataException("Se ofreció Inkling en una instalación nueva.");
+                    settings.ImportedInklingModel = Path.Combine(paths.Root, "previo.gguf");
+                    RefreshModelChoices();
+                    if (!VisibleModels().Contains(ModelId.Inkling)) throw new InvalidDataException("Se ocultó una importación de Inkling.");
+                    ModeChoice.SelectedValue = ModelId.Inkling;
+                    AdvancedModels.IsChecked = false;
+                    if (CurrentModel != ModelId.Inkling || ModeChoice.SelectedValue is not ModelId.Inkling)
+                        throw new InvalidDataException("Se perdió el perfil previo de Inkling.");
+                    AdvancedModels.IsChecked = true;
                     ModeChoice.SelectedValue = ModelId.Qwen;
+                    settings.ImportedInklingModel = "";
                     AdvancedModels.IsChecked = false;
                     if (!VisibleModels().Contains(ModelId.Qwen) || VisibleModels().Contains(ModelId.Inkling) ||
                         ModeChoice.SelectedValue is not ModelId.Qwen) throw new InvalidDataException("Se perdió el respaldo activo.");
@@ -1336,7 +1351,7 @@ public partial class MainWindow : Window
                     + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
                 return;
             }
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13815 · MTP 2 · CUDA 13.5\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13880 · MTP 2 · CUDA 13.5\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens · 1 sesión\nFlash Attention · KV Q8/Q8\n"
                 + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;

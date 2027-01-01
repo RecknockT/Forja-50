@@ -8,11 +8,11 @@ namespace MiIALocal.Core;
 public sealed partial class GromiLight : IAsyncDisposable
 {
     internal const string Alias = "gromi-chat";
-    private const string Zip = "llama-b13815-bin-win-cpu-x64.zip";
+    private const string Zip = "llama-b13880-bin-win-cpu-x64.zip";
     private const string FileName = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
-    internal static readonly DownloadAsset Engine = new("gromi-cpu-b13815", "Motor de chat para CPU",
-        "https://github.com/ggml-org/llama.cpp/releases/download/b13815/" + Zip,
-        "2c92dcb51639d40a952dacadcb2b14f92a65e2521663626fe9dc83024a391f71", Zip, 27823951);
+    internal static readonly DownloadAsset Engine = new("gromi-cpu-b13880", "Motor de chat para CPU",
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13880/" + Zip,
+        "7e68d505477f6389defca1a1108e3e2c513cdbce4ac6589070062e284c3c24f0", Zip, 27845554);
     internal static readonly DownloadAsset Model = new("gromi-qwen3", "Qwen3 4B-Instruct-2507 para Gromi",
         "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/" + FileName,
         "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", FileName, 2497281120);

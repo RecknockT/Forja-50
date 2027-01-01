@@ -8,7 +8,6 @@ namespace MiIALocal.Core;
 public static class Ninfer5080Profile
 {
     public const string DisplayName = "NInfer-5080 (Todd Ballinger)";
-    public const string ModelId = "qwen-local";
     public const int DefaultContext = 65536;
     public const int MaxContext = 131072;
     public const int DraftTokens = 3;
@@ -18,8 +17,6 @@ public static class Ninfer5080Profile
     public const int MaxOutput = 8192;
     public const int MaxPendingRequests = 16;
     public const int PendingTimeoutMs = 180000;
-    public const string KvDtype = "q4";
-    public const string CheckpointPolicy = "rolling-tool";
     public const string ProduceUrl = "https://github.com/toddballinger/ninfer-5080";
     public const string WindowsSourceCommit = "aee91065f4d3635a07d681800f87829e18f0e227";
 
@@ -38,10 +35,6 @@ public static class Ninfer5080Profile
     {
         if (context is not (DefaultContext or MaxContext)) throw new InvalidDataException("El modo NInfer-5080 admite contexto 64K o 128K.");
     }
-
-    /// <summary>Identidad de la configuración cargada; un cambio aquí obliga a recargar el motor.</summary>
-    public static string Signature(int context, bool vision) =>
-        $"{context}:{KvDtype}:{DraftTokens}:{PrefillChunk}:{VisionMaxTokens}:{ThinkingBudget}:{MaxPendingRequests}:{CheckpointPolicy}:{vision}";
 
     /// <summary>Aviso para placas donde el contexto completo no está validado. null cuando no corresponde.</summary>
     public static string? WarningFor(string gpuName, int context) =>

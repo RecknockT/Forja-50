@@ -1,5 +1,7 @@
 # Forja 50 · Mapa del repositorio
 
+[Forja 50 0.5.42-dev](RELEASE-0542.md) · [Caché e imágenes](cache-muse-8829.csv) · [Código largo](glimmer-cache-largo-8829.csv) · [Basalt oficial](qwen-oficial-012.csv)
+
 **Glimmer en 0.5.41-dev** · [Decisión y reproducción](GLIMMER-0541.md) · [Ediciones](ediciones-glimmer-0541.csv) · [Código largo](atencion-mixta-5080.csv) · [Controles](atencion-mixta-controles.csv) · [Chat](atencion-mixta-chat.csv) · [Referencia del chat](glimmer-auditoria-chat.csv)
 
 **Glimmer en Setup y portable** · [Perfil público y verificación](GLIMMER-PUBLICO.md) · [Integración en el empaquetado](../scripts/Integrar-Glimmer.ps1) · [Avisos](../licenses/glimmer/NOTICE.md)

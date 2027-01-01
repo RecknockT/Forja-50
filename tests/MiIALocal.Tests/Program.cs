@@ -14,6 +14,27 @@ if (args.Contains("--early-exit-fixture"))
 if (args.Contains("--forjita-fixture")) { Console.WriteLine(await GromiTests.ForjitaFixture(Console.ReadLine() ?? "")); return 0; }
 if (args.Contains("--gromi")) { await GromiTests.RunAsync(); return 0; }
 if (args is ["--gromi-light", var labRoot]) { await GromiTests.LightAsync(labRoot); return 0; }
+if (args is ["--verificar-ada", var scratch])
+{
+    if (!Path.IsPathFullyQualified(scratch) || !Directory.Exists(Path.Combine(scratch, "downloads")))
+        throw new InvalidDataException("Usar una carpeta de ensayo nueva con los archivos verificados en downloads.");
+    var paths = new AppPaths(Path.GetFullPath(scratch));
+    if (Directory.EnumerateFileSystemEntries(paths.Runtime).Any())
+        throw new InvalidDataException("El directorio de motores de ensayo debe estar vacío.");
+    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+    var engine = await BasaltAda.ResolveAsync(client, default);
+    DownloadAsset[] required = [engine, InklingProfile.Cuda, .. BasaltProfile.Packages];
+    foreach (var item in required)
+        if (!await VerifiedDownloader.MatchesAsync(Path.Combine(paths.Downloads, item.FileName), item, default))
+            throw new InvalidDataException(item.FileName);
+    using var offline = new HttpClient(new Handler(_ => throw new InvalidOperationException("Descarga no prevista.")));
+    var provisioner = new Provisioner(paths, new VerifiedDownloader(offline));
+    await provisioner.PrepareComponentsAsync([engine, InklingProfile.Cuda], null, default);
+    if (!BasaltProfile.IsPrepared(paths, true) || BasaltProfile.IsPrepared(paths, false))
+        throw new InvalidDataException("La preparación de Ada no quedó aislada.");
+    Console.WriteLine("PASS referencia pública, huellas, extracción y preparación de Ada sin cargar pesos.");
+    return 0;
+}
 if (args.Contains("--pc-sample"))
 {
     var hardware = await HardwareDetector.DetectAsync(default);
@@ -370,12 +391,12 @@ await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
             && ReleaseProfile.Agent.FileName == "opencode-2.7.0.zip"
             && ReleaseProfile.Agent.Sha256.Length == 64, "Se reutiliza un agente anterior");
     var preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
-    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13815")
-        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13815")
-        && QwenPlannerProfile.Engine.FileName.Contains("b13815"), "Se mezclaron los motores");
-    Assert(GromiLight.Engine.Id == "gromi-cpu-b13815"
-        && GromiLight.Engine.FileName == "llama-b13815-bin-win-cpu-x64.zip"
-        && GromiLight.Engine.Bytes == 27823951, "Paquete de CPU de Gromi incorrecto");
+    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13880")
+        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13880")
+        && QwenPlannerProfile.Engine.FileName.Contains("b13880"), "Se mezclaron los motores");
+    Assert(GromiLight.Engine.Id == "gromi-cpu-b13880"
+        && GromiLight.Engine.FileName == "llama-b13880-bin-win-cpu-x64.zip"
+        && GromiLight.Engine.Bytes == 27845554, "Paquete de CPU de Gromi incorrecto");
     if (!preview)
         Assert(InklingProfile.Engine.Sha256 == QwenPlannerProfile.Engine.Sha256
             && InklingProfile.Engine.Bytes == QwenPlannerProfile.Engine.Bytes, "Los paquetes CUDA deben coincidir");
@@ -439,28 +460,30 @@ await Test("Glimmer público en RTX 50 usa su propio modelo, respeta importacion
 });
 await Test("Basalt-RTX40 exige etiqueta, paquete y SHA-256 de Windows", async () =>
 {
-    var digest = new string('a', 64);
-    HttpClient Fixture(string sha, string hash, string url) => new(new Handler(request =>
+    const string digest = "df4de975e41ce5d49bb1d1f6ee82210fac0bac4258c50b1ba7e37834aeb25936";
+    HttpClient Fixture(string sha, string hash, string url, long size = 80705012) => new(new Handler(request =>
     {
         Assert(request.RequestUri!.Host == "api.github.com" && request.RequestUri.AbsolutePath.EndsWith(BasaltAda.Tag), "Origen de Ada.");
         var body = request.RequestUri.AbsolutePath.Contains("git/ref")
             ? System.Text.Json.JsonSerializer.Serialize(new { @object = new { sha } })
             : System.Text.Json.JsonSerializer.Serialize(new { tag_name = BasaltAda.Tag, draft = false, prerelease = false,
-                assets = new[] { new { name = BasaltAda.DirectoryName + ".zip", browser_download_url = url, size = 42, digest = "sha256:" + hash } } });
+                assets = new[] { new { name = BasaltAda.DirectoryName + ".zip", browser_download_url = url, size, digest = "sha256:" + hash } } });
         return new(HttpStatusCode.OK) { Content = new StringContent(body) };
     }));
-    using var client = Fixture(BasaltAda.Commit, digest, BasaltAda.Url);
+    using var client = Fixture("1ff0a76972138503a592871c622ab3dc50caba24", digest, BasaltAda.Url);
     var package = await BasaltAda.ResolveAsync(client, default);
     var settings = new AppSettings();
     GpuProfiles.Apply(settings, new(0, "NVIDIA GeForce RTX 4080", 16384, 15000, "fixture"), true);
     var assets = ReleaseProfile.ComponentsFor(settings, package);
-    Assert(assets[0].Sha256 == digest && assets[0].Bytes == 42 && assets.Contains(InklingProfile.Cuda) &&
+    Assert(assets[0].Sha256 == digest && assets[0].Bytes == 80705012 && assets.Contains(InklingProfile.Cuda) &&
         !assets.Contains(BasaltProfile.Engine), "Se mezclaron paquetes de RTX 40 y RTX 50.");
     using var missing = new HttpClient(new Handler(_ => new(HttpStatusCode.NotFound)));
-    using var stale = Fixture("otro", digest, BasaltAda.Url);
+    using var stale = Fixture("1e55df337fbbf3ce5dfbdd761c3e75f71c47bf91", digest, BasaltAda.Url);
+    using var badSize = Fixture(BasaltAda.Commit, digest, BasaltAda.Url, 80705011);
+    using var replaced = Fixture(BasaltAda.Commit, new string('a', 64), BasaltAda.Url);
     using var corrupt = Fixture(BasaltAda.Commit, new string('g', 64), BasaltAda.Url);
     using var wrong = Fixture(BasaltAda.Commit, digest, BasaltProfile.Engine.Url);
-    foreach (var invalid in new[] { missing, stale, corrupt, wrong })
+    foreach (var invalid in new[] { missing, stale, corrupt, wrong, badSize, replaced })
         await Throws<InvalidDataException>(() => BasaltAda.ResolveAsync(invalid, default));
 });
 await Test("RTX 4080 usa Basalt-RTX40 a 96K en alto con Swift y llama.cpp de respaldo", async () =>
@@ -1321,9 +1344,24 @@ await Test("Replanificación: identifica el chat del proyecto y conserva evidenc
         ]
         """);
     var history = AgentSessions.FormatHistory(messages.RootElement);
-    Assert(history.Contains("Usuario: Pedido anterior") && history.Contains("Inkling: Resultado") && history.Contains("Test 1 pasó")
+    Assert(history.Contains("Usuario: Pedido anterior") && history.Contains("Asistente: Resultado") && history.Contains("Test 1 pasó")
         && !history.Contains("pensamiento"), "Debe transferir los mensajes y resultados de tests sin bloques de razonamiento.");
     return Task.CompletedTask;
+});
+await Test("Planificación: usar el historial sin imponer un modelo de ejecución", async () =>
+{
+    using var client = new HttpClient(new Handler(request =>
+    {
+        Assert(request.RequestUri?.AbsolutePath == "/session/ses_plan/message", "Sesión de planificación distinta.");
+        using var body = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+        var text = body.RootElement.GetProperty("parts")[0].GetProperty("text").GetString()!;
+        Assert(text.Contains("No edites ni ejecutes comandos") && text.Contains("Asistente: anterior") &&
+            !text.Contains("Inkling") && !text.Contains("Qwen4"), "Se impuso otro modelo al planificar.");
+        return new(HttpStatusCode.OK) { Content = new StringContent("""{"parts":[{"type":"text","text":"Paso uno"}]}""") };
+    }));
+    await using var runtime = new RuntimeSupervisor(new AppPaths(Path.Combine(root, "neutral-plan")), client);
+    var result = await new AgentSessions(client, runtime).PlanAsync("ses_plan", "Revisar", default, "Asistente: anterior");
+    Assert(result == "Paso uno", "No se recuperó el plan.");
 });
 await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido diga solo planificá", async () =>
 {
@@ -1339,6 +1377,7 @@ await Test("Plan aprobado: Build ejecuta en el chat original aunque el pedido di
             && message.StartsWith("El usuario acaba de aprobar este plan para que lo ejecutes ahora", StringComparison.Ordinal)
             && message.Contains("Pedido original de planificación (contexto):\n" + original)
             && message.Contains("Plan aprobado para ejecutar:\n" + plan)
+            && !message.Replace(original, "").Contains("Inkling")
             && message.EndsWith("Ejecutá el plan ahora.", StringComparison.Ordinal),
             "La aprobación debe activar Build y el pedido anterior debe quedar como contexto.");
         return new(HttpStatusCode.NoContent);
@@ -1540,21 +1579,12 @@ await Test("NInfer-5080: artefacto oficial fijado y componentes por modo", () =>
     var asset = ReleaseProfile.NinferModel;
     Assert(asset.Url.Contains("huggingface.co/ninfer-5080/Qwen3.8-27B-RTX5080/resolve/e23a3301eed611ac3196e3389c3d572bc5ddeb9a/") && asset.Sha256 == "c4a7e9ab593a7f42d58208fa0065d67a82d61921107686cc9f6ed1ec6b050e21" && asset.Bytes == 16461267456, "El artefacto no está fijado a la revisión validada.");
     Assert(ReleaseProfile.ModelFor(EngineMode.NInfer5080) == asset && ReleaseProfile.ModelFor(EngineMode.KvMem) == ReleaseProfile.Model, "El modo no selecciona su modelo.");
-    Assert(ReleaseProfile.ComponentsFor(EngineMode.NInfer5080).Length == 4 && ReleaseProfile.ComponentsFor(EngineMode.NInfer5080).Contains(ReleaseProfile.NativeEngine) && !ReleaseProfile.ComponentsFor(EngineMode.NInfer5080).Contains(ReleaseProfile.Engine) && ReleaseProfile.ComponentsFor(EngineMode.KvMem).Length == 4, "El modo nativo debe descargar su propio motor.");
+    Assert(ReleaseProfile.ComponentsFor(EngineMode.KvMem).Length == 4, "Faltan componentes de Swift.");
     return Task.CompletedTask;
 });
-await Test("NInfer-5080: argumentos del perfil nativo Windows", async () =>
+await Test("NInfer-5080 retirado: no ofrecer componentes nativos", async () =>
 {
-    var arguments = RuntimeSupervisor.Ninfer5080Arguments("qwen3_8_27b.ninfer", 18080, "clave", 131072, true);
-    string Value(string flag) => arguments[Array.IndexOf(arguments, flag) + 1];
-    Assert(arguments[0] == "qwen3_8_27b.ninfer" && Value("--host") == "127.0.0.1" && Value("--port") == "18080", "Falta el destino local del motor.");
-    Assert(Value("--api-key") == "clave" && Value("--model-id") == "qwen-local", "El motor no usa la clave efímera o el identificador esperado.");
-    Assert(Value("--max-context") == "131072" && Value("--kv-capacity") == "131072" && Value("--kv-dtype") == "q4", "El contexto o el KV no reproducen el perfil.");
-    Assert(Value("--spec") == "mtp" && Value("--draft-tokens") == "3" && Value("--prefill-chunk") == "896", "Falta MTP-3 o el prefill del perfil.");
-    Assert(arguments.Contains("--embedding-host") && arguments.Contains("--vision") && Value("--vision-max-tokens") == "2048", "Faltan los embebidos en host o la visión.");
-    Assert(Value("--prefix-checkpoint-policy") == "rolling-tool" && Value("--max-pending-requests") == "16" && Value("--max-concurrency") == "1", "Faltan el reuso de prefijos o los límites de cola.");
-    Assert(!RuntimeSupervisor.Ninfer5080Arguments("m.ninfer", 1, "k", 65536, false).Contains("--vision"), "La visión se activó cuando se pidió desactivarla.");
-    await Throws<InvalidDataException>(() => { RuntimeSupervisor.Ninfer5080Arguments("m.ninfer", 1, "k", 32768); return Task.CompletedTask; });
+    await Throws<InvalidDataException>(() => { ReleaseProfile.ComponentsFor(EngineMode.NInfer5080); return Task.CompletedTask; });
 });
 await Test("NInfer-5080: modelo y motor siguen la carpeta de datos", () =>
 {
@@ -1610,10 +1640,6 @@ await Test("Nativo: detectar GPU, diferenciar perfiles y conservar ajustes manua
     var a = Ninfer5080Profile.For(gpu5080); var b = Ninfer5080Profile.For(gpu5070);
     Assert(a.Id != b.Id && a.PrefillChunk == 896 && b.PrefillChunk == 512, "No se diferenciaron las placas.");
     var tuning = new NativeEngineTuning { PrefillChunk = 256, ThinkingTokens = 0, CudaGraph = false, DraftTokens = 2 };
-    var args = RuntimeSupervisor.Ninfer5080Arguments("m.ninfer", 1234, "key", 65536, false, gpu5080.Index, a.PrefillChunk, tuning);
-    string Value(string name) => args[Array.IndexOf(args, name) + 1];
-    Assert(Value("--device") == "2" && Value("--prefill-chunk") == "256" && Value("--draft-tokens") == "2", "Se ignoró la GPU o la configuración manual.");
-    Assert(args.Contains("--no-thinking") && args.Contains("--no-cuda-graph") && !args.Contains("--vision"), "No se respetaron los modos de memoria y razonamiento.");
     var settings = new AppSettings { ContextTokens = 131072, NativeTuning = tuning }; GpuProfiles.Apply(settings, gpu5070);
     Assert(settings.ContextTokens == 131072 && settings.NativeTuning.PrefillChunk == 256, "La detección borró la personalización nativa.");
     await Throws<InvalidDataException>(() => { new NativeEngineTuning { PrefillChunk = 511 }.Validate(65536); return Task.CompletedTask; });

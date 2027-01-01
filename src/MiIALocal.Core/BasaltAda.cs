@@ -9,9 +9,11 @@ public static class BasaltAda
     public const string Id = "basalt-rtx40-0.3.21";
     internal const string DirectoryName = "basalt-rtx40-v0.3.21-windows-x64";
     internal const string Tag = "Basalt-RTX40-v0.3.21";
-    internal const string Commit = "1e55df337fbbf3ce5dfbdd761c3e75f71c47bf91";
+    internal const string Commit = "1ff0a76972138503a592871c622ab3dc50caba24";
+    internal const string Sha256 = "df4de975e41ce5d49bb1d1f6ee82210fac0bac4258c50b1ba7e37834aeb25936";
+    internal const long Bytes = 80705012;
     private const string Repository = "FahadAlAlawi/Basalt-RTX40";
-    private const string FileName = DirectoryName + ".zip";
+    internal const string FileName = DirectoryName + ".zip";
     internal const string Url = "https://github.com/" + Repository + "/releases/download/" + Tag + "/" + FileName;
     public static bool Active(AppSettings settings) => GpuProfiles.Is4080(settings) && settings.EngineMode == EngineMode.Basalt;
 
@@ -40,10 +42,9 @@ public static class BasaltAda
             var asset = root.GetProperty("assets").EnumerateArray().Single(a => a.GetProperty("name").GetString() == FileName);
             var digest = asset.GetProperty("digest").GetString();
             var size = asset.GetProperty("size").GetInt64();
-            if (asset.GetProperty("browser_download_url").GetString() != Url || size <= 0 ||
-                digest is not { Length: 71 } || !digest.StartsWith("sha256:", StringComparison.Ordinal)
-                || !digest[7..].All(char.IsAsciiHexDigit)) throw new InvalidDataException();
-            return new(Id, "Basalt-RTX40 0.3.21", Url, digest[7..].ToLowerInvariant(), FileName, size);
+            if (asset.GetProperty("browser_download_url").GetString() != Url || size != Bytes ||
+                digest != "sha256:" + Sha256) throw new InvalidDataException();
+            return new(Id, "Basalt-RTX40 0.3.21", Url, Sha256, FileName, Bytes);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or InvalidOperationException
             or KeyNotFoundException or JsonException or FormatException)

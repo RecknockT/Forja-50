@@ -14,7 +14,7 @@ public static class ReleaseProfile
     internal static readonly DownloadAsset EmbeddedPython = new("python-embed", "Python 3.12.10",
             "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
             "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3", "python-3.12.10-embed-amd64.zip", 11133606);
-    public const string Version = "0.5.41-dev";
+    public const string Version = "0.5.42-dev";
     public const string ModelName = "Qwen 27B · Swift 1.5 IQ3_S";
     public const int Context = 65536;
     public const int MaxOutput = 8192;
@@ -30,7 +30,6 @@ public static class ReleaseProfile
         var file = $"kvmem-v{KvMemVersion}-windows-x64-nvidia-{gpuFamily}-unified.zip";
         return new(id, name, $"https://github.com/kvmem/kvmem/releases/download/v{KvMemVersion}/{file}", sha256, file, bytes);
     }
-    public static readonly DownloadAsset NativeEngine = new("ninfer5080", "Motor NInfer nativo Windows", "https://github.com/RecknockT/Forja-50/releases/download/ninfer-native-aee9106/ninfer-native-windows-sm120a-aee9106.zip", "db7b60c45f880dfdfed92a964270759b02ffb3b9e94817127593d49d1ff80524", "ninfer-native-windows-sm120a-aee9106.zip", 243616338);
     public static readonly bool AgentV2 = Environment.GetEnvironmentVariable("FORJA_OPENCODE_V2") != "0";
     public static string AgentVersion => AgentV2 ? "2.7.0" : "1.19.6";
     public static readonly DownloadAsset Agent = AgentV2
@@ -47,7 +46,7 @@ public static class ReleaseProfile
         EngineMode.Glimmer => [InklingProfile.Cuda, Agent, Git, Node],
         EngineMode.Qwen4 => [QwenPlannerProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
         EngineMode.Inkling => [InklingProfile.Engine, InklingProfile.Cuda, Agent, Git, Node],
-        EngineMode.NInfer5080 => [NativeEngine, Agent, Git, Node],
+        EngineMode.NInfer5080 => throw new InvalidDataException("NInfer-5080 fue retirado."),
         _ => Components
     };
     public static DownloadAsset KvMemEngineFor(AppSettings settings) => settings.HardwareProfileId switch
@@ -61,7 +60,8 @@ public static class ReleaseProfile
         GpuProfiles.ValidateBackend(settings);
         if (BasaltAda.Active(settings))
         {
-            if (adaEngine is not { Id: BasaltAda.Id, Url: BasaltAda.Url, Sha256.Length: 64 })
+            if (adaEngine is not { Id: BasaltAda.Id, Url: BasaltAda.Url, Sha256: BasaltAda.Sha256,
+                                   Bytes: BasaltAda.Bytes, FileName: BasaltAda.FileName })
                 throw new InvalidDataException("Falta verificar el paquete de Basalt-RTX40.");
             return [adaEngine, InklingProfile.Cuda, Agent, Git, Node];
         }

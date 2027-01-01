@@ -15,7 +15,7 @@ static class Rtx3090Tests
                 assert(PolyStrataProfile.Active(settings) && !settings.LicenseAccepted && settings.ContextTokens == 131072, "Perfil 3090 incorrecto.");
                 var assets = ReleaseProfile.ComponentsFor(settings);
                 assert(assets.Contains(PolyStrataProfile.Engine) && !assets.Contains(QwenPlannerProfile.Engine)
-                    && !assets.Contains(ReleaseProfile.NativeEngine) && !assets.Contains(InklingProfile.Cuda), "Se mezclaron motores.");
+                    && !assets.Any(asset => asset.Id == "ninfer5080") && !assets.Contains(InklingProfile.Cuda), "Se mezclaron motores.");
                 var paths = new AppPaths(Path.Combine(root, "rtx3090-poly"));
                 var model = paths.ActiveModelPath(settings);
                 var card = HardwareDetector.ParseGpus("2, NVIDIA GeForce RTX 3090, 24576, 23000, test, GPU-01234567-89ab-cdef-0123-456789abcdef").Single();
@@ -43,7 +43,7 @@ static class Rtx3090Tests
             assert(settings.LastProject == "proyecto" && settings.ImportedNinferModel == "modelo-Todd.ninfer", "Se perdieron datos al cambiar el backend.");
             settings.Tuning.Validate(settings.ContextTokens);
             var assets = ReleaseProfile.ComponentsFor(settings);
-            assert(assets.Contains(ReleaseProfile.Engine3090) && !assets.Contains(ReleaseProfile.Engine) && !assets.Contains(ReleaseProfile.NativeEngine), "Se descargará un motor RTX 50.");
+            assert(assets.Contains(ReleaseProfile.Engine3090) && !assets.Contains(ReleaseProfile.Engine) && !assets.Any(asset => asset.Id == "ninfer5080"), "Se descargará un motor RTX 50.");
             var paths = new AppPaths(Path.Combine(root, "rtx3090"));
             var packageRoot = Path.Combine(paths.Runtime, ReleaseProfile.Engine3090.Id, "kvmem-v0.19.1-windows-x64-nvidia-30-unified");
             assert(paths.KvMemEngineExe(settings) == Path.Combine(packageRoot, "workers", "ninfer", "ninfer-kvmem-server.exe")

@@ -45,11 +45,16 @@ public partial class MainWindow
 #endif
         if (glimmer) yield return new(ModelId.Glimmer, "Glimmer 1.5 · Alto · Recomendado");
         yield return new(ModelId.Fast, glimmer ? "Qwen4 · Rápido" : "Qwen4 · Recomendado");
-        yield return new(ModelId.Uncensored, "Qwen4 Uncensored · Opcional");
         // Un perfil avanzado activo sigue visible al cerrar la lista de alternativas.
         bool Show(ModelId id) => AdvancedModels.IsChecked == true || CurrentModel == id;
+        if (Show(ModelId.Uncensored)) yield return new(ModelId.Uncensored, "Qwen4 Uncensored · Opcional");
         if (Show(ModelId.Qwen)) yield return new(ModelId.Qwen, "Qwen4 · llama.cpp · Respaldo");
-        if (Show(ModelId.Inkling)) yield return new(ModelId.Inkling, "Inkling 2 Mini · Alternativo");
+        // Conservar perfiles previos e importaciones sin ofrecer una descarga nueva.
+        if (Show(ModelId.Inkling) && (CurrentModel == ModelId.Inkling ||
+            !string.IsNullOrWhiteSpace(settings.ImportedInklingModel) ||
+            File.Exists(Path.Combine(paths.ModelDirectoryPath(settings), InklingProfile.Model.FileName)) ||
+            File.Exists(paths.InklingDraftPath(settings))))
+            yield return new(ModelId.Inkling, "Inkling 2 Mini · Compatibilidad");
         if (Show(ModelId.Swift)) yield return new(ModelId.Swift, "Qwen Swift · Compatibilidad");
         if (candidate && Show(ModelId.Candidate)) yield return new(ModelId.Candidate, "Qwen4 · Basalt 0.12 · Experimental");
     }
