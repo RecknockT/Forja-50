@@ -89,8 +89,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.43-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.44-dev · Windows 11 x64 · 32 GB de RAM
 
+            - Se corrigió el texto de los selectores de modelo y voz. Al cerrar la lista se ve el nombre de la opción elegida. Se conserva la selección actual.
             - Abrí Asistente junto a Gromi para mostrar el zorrito en el escritorio. Podés arrastrarlo y hacer clic para abrir el mini chat.
             - Personalizá el nombre, el tamaño y la imagen. El zorrito reacciona al mouse y a la conversación. También podés usar PNG, JPG o GIF animados.
             - Ajax 9B es opcional. Se descarga desde Asistente y funciona como chat local independiente, sin acceso a internet, proyectos ni mensajes de Gromi. El historial se borra al cerrar Forja.
