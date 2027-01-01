@@ -6,7 +6,7 @@ namespace MiIALocal.Desktop;
 internal sealed class AssistantMotion
 {
     private readonly Image sprite;
-    private readonly FoxDrawing fox = new();
+    private CompanionDrawing pet = new FoxDrawing();
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     private AssistantPortrait? portrait;
     private long lastAction, lastTick, jumpAt = -1000, speakingUntil, frameAt;
@@ -22,15 +22,20 @@ internal sealed class AssistantMotion
         sprite.IsVisibleChanged += (_, _) => { if (sprite.IsVisible) Start(); else timer.Stop(); };
         sprite.MouseEnter += (_, _) => Wake();
         sprite.MouseMove += (_, _) => Wake();
-        sprite.Source = fox.Image;
-        fox.Pose(0,0,0,0,0,0,0);
+        sprite.Source = pet.Image;
+        pet.Pose(0,0,0,0,0,0,0);
     }
 
-    internal void Set(AssistantPortrait? custom)
+    internal void Set(AssistantPortrait? custom, CompanionKind kind = CompanionKind.Fox)
     {
         portrait = custom;
         frame = 0;
-        sprite.Source = custom == null ? fox.Image : custom.Frames[0];
+        if (custom == null)
+        {
+            pet = CompanionDrawing.Create(kind);
+            pet.Pose(0,0,0,0,0,0,0);
+        }
+        sprite.Source = custom == null ? pet.Image : custom.Frames[0];
         Start();
     }
 
@@ -82,7 +87,7 @@ internal sealed class AssistantMotion
         var jump = Math.Sin(Math.PI * Math.Clamp((now - jumpAt) / 390d, 0, 1));
         var blink = Math.Max(0, 1 - Math.Abs(now % 4100 - 2000) / 125d);
         var speaking = now < speakingUntil;
-        fox.Pose(now / 1000d, sleep, interest, jump, tilt, speaking ? 1 : 0, blink);
+        pet.Pose(now / 1000d, sleep, interest, jump, tilt, speaking ? 1 : 0, blink);
         timer.Interval = TimeSpan.FromMilliseconds(sleep == 1 ? 125 : speaking || now - jumpAt < 400 ? 33 : 55);
     }
 }

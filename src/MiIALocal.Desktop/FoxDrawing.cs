@@ -6,10 +6,10 @@ using static System.Math;
 namespace MiIALocal.Desktop;
 
 // Articulaciones en coordenadas de la ilustración original (1254 × 1254).
-internal sealed class FoxDrawing
+internal sealed class FoxDrawing : CompanionDrawing
 {
     private readonly DrawingGroup scene = new();
-    internal DrawingImage Image { get; }
+    internal override DrawingImage Image { get; }
     private readonly Drawing trunk, tail, face, leftEar, rightEar;
     private static readonly Brush Copper = new LinearGradientBrush(Color.FromRgb(168, 77, 40), Color.FromRgb(63, 31, 23), 90);
     private static readonly Brush Light = new SolidColorBrush(Color.FromRgb(139, 255, 223));
@@ -42,7 +42,7 @@ internal sealed class FoxDrawing
         rightEar = Part(new CombinedGeometry(GeometryCombineMode.Intersect, ears, new RectangleGeometry(new Rect(655,0,500,400))));
     }
 
-    internal void Pose(double t, double sleep, double alert, double jump, double thought, double speech, double blink)
+    internal override void Pose(double t, double sleep, double alert, double jump, double thought, double speech, double blink)
     {
         using var dc = scene.Open();
         var breath = Sin(t * 2.45);

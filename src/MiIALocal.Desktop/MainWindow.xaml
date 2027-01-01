@@ -136,7 +136,7 @@
       </Border.Resources>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Forja 50" Margin="6,10,0,18" FontWeight="SemiBold" FontSize="18"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.47-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Forja 50  ·  0.5.48-dev" Margin="9,10,0,3" Foreground="#A39DA5" FontSize="12"/>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,6,0">
             <TextBlock Text="Espacio de trabajo" Margin="9,0,0,8" Foreground="#ADA6AE" FontSize="13" FontWeight="SemiBold"/>
@@ -228,20 +228,19 @@
                    BorderBrush="#514D56" AutomationProperties.Name="Nombre del asistente" LostFocus="AssistantSave" />
           <DockPanel Margin="0,12,0,12">
             <TextBlock Text="Tamaño" VerticalAlignment="Center"/>
-            <ComboBox x:Name="AssistantSize" Margin="12,0,0,0" Padding="6" SelectionChanged="AssistantSize_Changed">
-              <ComboBoxItem Content="Pequeño"/><ComboBoxItem Content="Mediano"/><ComboBoxItem Content="Grande"/>
-            </ComboBox>
+            <TextBlock x:Name="AvatarScaleLabel" DockPanel.Dock="Right" TextAlignment="Right" Width="50" VerticalAlignment="Center" Foreground="#A2E6D3"/>
+            <Slider x:Name="AssistantSize" Minimum="64" Maximum="240" TickFrequency="2" SmallChange="2" LargeChange="12"
+                    IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Margin="12,0,4,0" VerticalAlignment="Center"
+                    ValueChanged="ResizeAvatar" AutomationProperties.Name="Tamaño del avatar" ToolTip="También podés usar la rueda del mouse sobre el avatar"/>
           </DockPanel>
-          <UniformGrid Columns="2">
-            <Button Content="Imagen o GIF…" Click="AssistantImage_Click" Padding="6,7" FontSize="13"/>
-            <Button Content="Usar zorrito" Click="AssistantReset_Click" Padding="6,7" FontSize="13" Margin="0"/>
-          </UniformGrid>
+          <UniformGrid x:Name="AvatarChoices" Columns="4" Margin="0,0,-5,8"/>
+          <Button Content="Elegir imagen o GIF propio…" Click="AssistantImage_Click" Padding="6,7" FontSize="13" Margin="0"/>
           <UniformGrid Columns="2" Margin="0,8,0,0">
             <Button x:Name="AssistantToggle" Click="AssistantToggle_Click" Padding="6,7" FontSize="13"/>
             <Button Content="Abrir mini chat" Click="AssistantChat_Click" Background="#A2E6D3" Foreground="#14261F" Padding="6,7" FontSize="13" Margin="0"/>
           </UniformGrid>
           <Border Height="1" Background="#49454F" Margin="0,16,0,14"/>
-          <ComboBox x:Name="AssistantDevice" Padding="7" Margin="0,0,0,10" SelectionChanged="AssistantSize_Changed" AutomationProperties.Name="Motor del asistente">
+          <ComboBox x:Name="AssistantDevice" Padding="7" Margin="0,0,0,10" SelectionChanged="AssistantDevice_Changed" AutomationProperties.Name="Motor del asistente">
             <ComboBoxItem Content="Automático · Priorizar velocidad"/>
             <ComboBoxItem Content="Mixto · Objetivo de 4 GiB de VRAM"/>
             <ComboBoxItem Content="CPU · Sin capas en GPU"/>

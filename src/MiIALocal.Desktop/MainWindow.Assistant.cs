@@ -11,7 +11,8 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
-    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Web = false, bool Vision = true);
+    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Web = false, bool Vision = true, CompanionKind Avatar = CompanionKind.Fox, int AvatarPixels = 0);
+    private readonly System.Windows.Threading.DispatcherTimer sizeSave = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private AssistantMotion? motion;
     private AssistantPortrait? customPortrait;
     private Companion companion = new();
@@ -45,7 +46,7 @@ public partial class MainWindow
                 Closed += (_, _) => { mascot?.Close(); mini?.Close(); };
             }
             AssistantName.Text = companion.Name;
-            AssistantSize.SelectedIndex = companion.Size;
+            AssistantSize.Value = companion.AvatarPixels is >= 64 and <= 240 ? companion.AvatarPixels : 82 + 32 * companion.Size;
             AssistantDevice.SelectedIndex = (int)companion.Mode;
             AssistantWeb.IsChecked = companion.Web;
             AssistantVision.IsChecked = companion.Vision;
@@ -60,9 +61,33 @@ public partial class MainWindow
     private static string CleanName(string? name) => string.IsNullOrWhiteSpace(name) ? "Forjita" : name.Trim()[..Math.Min(28, name.Trim().Length)];
     private void CreateCompanion()
     {
-        sprite = new Image { Stretch = Stretch.Uniform, Cursor = Cursors.Hand, ToolTip = "Abrir o cerrar el mini chat · Arrastrar para mover" };
+        sprite = new Image { Stretch = Stretch.Uniform, Cursor = Cursors.Hand, ToolTip = "Clic para chatear · Arrastrá para mover · Rueda para cambiar el tamaño" };
+        sizeSave.Tick += (_, _) => SaveCompanion();
+        sprite.MouseWheel += (_, e) =>
+        {
+            if (sprite.IsMouseCaptured || e.Delta == 0) return;
+            AssistantSize.Value = Math.Clamp(AssistantSize.Value + 8 * Math.Sign(e.Delta), AssistantSize.Minimum, AssistantSize.Maximum);
+            e.Handled = true;
+        };
         RenderOptions.SetBitmapScalingMode(sprite, BitmapScalingMode.HighQuality);
         motion = new AssistantMotion(sprite);
+        if (!Enum.IsDefined(companion.Avatar)) companion = companion with { Avatar = CompanionKind.Fox };
+        if (!companion.Custom && companion.Avatar != CompanionKind.Fox) motion.Set(null, companion.Avatar);
+        string[] labels = ["Zorro", "Gato", "Búho", "Ajolote"];
+        foreach (var kind in Enum.GetValues<CompanionKind>())
+        {
+            var art = CompanionDrawing.Create(kind);
+            art.Pose(0,0,0,0,0,0,0);
+            var panel = new StackPanel();
+            var icon = new Image { Source = art.Image, Width = 47, Height = 50 };
+            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+            panel.Children.Add(icon);
+            panel.Children.Add(new TextBlock { Text = labels[(int)kind], FontSize = 12, TextAlignment = TextAlignment.Center });
+            var choice = new Button { Content = panel, Tag = kind, Margin = new Thickness(0,0,5,0), Padding = new Thickness(2,3,2,5) };
+            System.Windows.Automation.AutomationProperties.SetName(choice, labels[(int)kind]);
+            choice.Click += AssistantReset_Click;
+            AvatarChoices.Children.Add(choice);
+        }
         var area = SystemParameters.WorkArea;
         var pet = mascot = new Window
         {
@@ -131,8 +156,40 @@ public partial class MainWindow
             }
             catch (Exception ex) { LogError(ex); companion = companion with { Custom = false }; }
         }
-        mascot.Width = mascot.Height = 82 + 32 * companion.Size;
+        foreach (Button choice in AvatarChoices.Children)
+        {
+            var selected = !companion.Custom && (CompanionKind)choice.Tag == companion.Avatar;
+            choice.Background = new SolidColorBrush(selected ? Color.FromRgb(42,86,79) : Color.FromRgb(53,51,59));
+            choice.Foreground = selected ? Brushes.Aquamarine : Brushes.WhiteSmoke;
+        }
+        ApplyAvatarSize();
+    }
+
+    private void ApplyAvatarSize()
+    {
+        if (mascot == null) return;
+        var size = (int)AssistantSize.Value;
+        AvatarScaleLabel.Text = $"{size} px";
+        if (mascot.Width != size)
+        {
+            if (mascot.IsVisible)
+            {
+                var delta = (mascot.Width - size) / 2;
+                mascot.Left += delta;
+                mascot.Top += delta;
+            }
+            mascot.Width = mascot.Height = size;
+        }
         PositionMini();
+    }
+
+    private void ResizeAvatar(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (loadingAssistant || mascot == null || closing) return;
+        companion = companion with { AvatarPixels = (int)e.NewValue };
+        ApplyAvatarSize();
+        sizeSave.Stop();
+        sizeSave.Start();
     }
 
     private void PositionMini()
@@ -154,16 +211,22 @@ public partial class MainWindow
     private void AssistantSave(object sender, RoutedEventArgs e)
     {
         if (loadingAssistant || mascot == null) return;
-        companion = companion with { Name = CleanName(AssistantName.Text), Size = Math.Clamp(AssistantSize.SelectedIndex, 0, 2),
+        companion = companion with { Name = CleanName(AssistantName.Text), AvatarPixels = (int)AssistantSize.Value,
             Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2), Web = AssistantWeb.IsChecked == true, Vision = AssistantVision.IsChecked == true };
         AssistantName.Text = companion.Name;
-        try { AppPaths.AtomicWrite(CompanionFile, JsonSerializer.Serialize(companion)); }
-        catch (Exception ex) { LogError(ex); assistantNote = "No se guardaron las preferencias."; }
+        SaveCompanion();
         PaintCompanion();
         UpdateAssistant();
     }
 
-    private void AssistantSize_Changed(object sender, SelectionChangedEventArgs e)
+    private void SaveCompanion()
+    {
+        sizeSave.Stop();
+        try { AppPaths.AtomicWrite(CompanionFile, JsonSerializer.Serialize(companion)); }
+        catch (Exception ex) { LogError(ex); assistantNote = "No se guardaron las preferencias."; }
+    }
+
+    private void AssistantDevice_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (loadingAssistant || mascot == null) return;
         if (sender == AssistantDevice) assistantNote = "";
@@ -172,8 +235,10 @@ public partial class MainWindow
     private void AssistantReset_Click(object sender, RoutedEventArgs e)
     {
         customPortrait = null;
-        motion!.Set(null);
-        companion = companion with { Custom = false, Gif = false };
+        var kind = sender is Button { Tag: CompanionKind value } ? value : CompanionKind.Fox;
+        motion!.Set(null, kind);
+        motion.Jump();
+        companion = companion with { Custom = false, Gif = false, Avatar = kind };
         AssistantSave(sender, e);
     }
     private void AssistantImage_Click(object sender, RoutedEventArgs e)
@@ -321,6 +386,7 @@ public partial class MainWindow
     }
     private async Task CloseAssistantAsync()
     {
+        if (sizeSave.IsEnabled) SaveCompanion();
         ajaxStart?.Cancel();
         await pendingAjax;
         await StopAjaxAsync();
