@@ -15,11 +15,11 @@ public static partial class AjaxContext
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 512 * 1024 };
 
-    private static string Normalize(string input) => new(input.ToLowerInvariant().Normalize(NormalizationForm.FormD)
+    internal static string Normalize(string input) => new(input.ToLowerInvariant().Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
 
     internal static bool DirectReport(string prompt) =>
-        Regex.IsMatch(Normalize(prompt), @"^/pc\b|\b(procesos?|servicios|cpu|ram|vram|gpu|memoria|procesador)\b") &&
+        (AjaxMetrics.Requested(Normalize(prompt)) || Regex.IsMatch(Normalize(prompt), @"^/pc\b|\b(procesos?|servicios|cpu|ram|vram|gpu|memoria|procesador)\b")) &&
         !Regex.IsMatch(Normalize(prompt), @"\b(recomenda[a-z]*|aconseja[a-z]*|podria[a-z]*|conviene|optimiza[a-z]*|explica[a-z]*|por que|cerrar|analiza[a-z]*)\b");
 
     internal static bool IgnoredSources(string answer) => Regex.IsMatch(Normalize(answer),
@@ -31,7 +31,7 @@ public static partial class AjaxContext
         bool Match(string pattern) => Regex.IsMatch(q, pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
         if (Match(@"\b(hora|fecha|reloj)\b.*\b(de|en|marca|tiene) (mi |el )?(dispositivo|equipo|pc|windows|computadora)\b") &&
             !Match(@"\b(cpu|ram|procesos?|vram|gpu)\b")) return AjaxIntent.Clock;
-        if (Match(@"^/pc\b|\b(procesos?|servicios de windows|administrador de tareas|mi (pc|equipo|computadora|ordenador|dispositivo)|mi (cpu|ram|gpu|vram)|memoria libre|consumo de (ram|cpu|gpu|vram))\b") ||
+        if (AjaxMetrics.Requested(q) || Match(@"^/pc\b|\b(procesos?|servicios de windows|administrador de tareas|mi (pc|equipo|computadora|ordenador|dispositivo)|mi (cpu|ram|gpu|vram)|memoria libre|consumo de (ram|cpu|gpu|vram))\b") ||
             Match(@"^¿?(?:ram|vram|cpu|gpu)(?: (?:y |e )?(?:ram|vram|cpu|gpu))*[\s?.!]*$") ||
             Match(@"\b(cpu|ram|gpu|vram|procesador|memoria)\b") && Match(@"\b(uso|usando|usa|libre|disponible|tengo|quedan?|gastando|consumiendo|consume|consumen|consumo|ocupando|utilizando|(?:consumid|usad|ocupad|utilizad)[oa])\b"))
             return AjaxIntent.Computer;
@@ -40,6 +40,8 @@ public static partial class AjaxContext
         if (Match(@"^(?:¿\s*)?(?:me (?:decis|dices|das) |decime |dime )?(?:la )?(?:hora|fecha|que hora es|que dia es)(?: actual| local| de hoy| hoy| ahora)?[\s?.!]*$"))
             return AjaxIntent.Clock;
         if (Match(@"^/local\b|\b(sin (usar )?(internet|web|buscar)|no (busques|uses internet))\b")) return AjaxIntent.Chat;
+        if (GameQuestion(q) || Match(@"\b(ultimo parche|notas del parche|version mas nueva|ultima estable|hoy juega|proximo amistoso|cotiza hoy)\b"))
+            q = "/web " + q;
         if (Match(@"\b(proxim[oa]s? (partidos?|fecha|encuentros?|carrera)|cuando (vuelve a )?juegan?|contra quien juegan?|a que hora juegan?|cuando (es|sera) el partido|a que hora es el partido|version (actual|estable mas reciente)|ultimo lanzamiento)\b"))
             q = "/web " + q;
         if (!Match(@"^/web\b|\b(busca(me|r)?|investiga|consulta en|averigua|revisa en|noticias|novedades|clima|pronostico|cotizacion|precio actual|cuanto (cuesta|vale|sale)|ultima[s]? (version|versiones|actualizaciones|noticias)|mas reciente|actualmente|en vivo)\b") &&
@@ -55,8 +57,18 @@ public static partial class AjaxContext
 
     internal sealed record Result(string Title, string Snippet, string Url, DateTime? Published = null);
 
-    internal static Task<List<Result>> LookupAsync(string question, CancellationToken ct, HttpClient? testClient = null)
-        => ResearchAsync(question, DateTime.Today, testClient ?? Search, testClient ?? Pages, ct);
+    internal static async Task<List<Result>> LookupAsync(string question, CancellationToken ct, HttpClient? testClient = null,
+        SourceCache? cache = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        var day = DateTime.Today;
+        if (Intent(question) != AjaxIntent.Web) return [];
+        if (!question.TrimStart().StartsWith("/web", StringComparison.OrdinalIgnoreCase) &&
+            cache?.Get(question, day) is { } recent) return recent;
+        var hits = await ResearchAsync(question, day, testClient ?? Search, testClient ?? Pages, ct);
+        cache?.Remember(question, hits, day);
+        return hits;
+    }
 
     private static async Task<List<Result>> SearchAsync(string query, CancellationToken ct, HttpClient client)
     {

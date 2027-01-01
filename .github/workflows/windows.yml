@@ -89,12 +89,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.52-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.53-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Ajax comprueba los pesos ya verificados sin releerlos completos si siguen intactos. Podés forzar la revisión en Asistente → Ajustes avanzados con Ajax detenido.
-            - Visión se reutiliza durante 45 segundos entre consultas si hay memoria disponible. Al detectar un juego o poca memoria se libera entre turnos.
-            - El mini chat muestra la respuesta a medida que se genera. Los PDF y las consultas web esperan las verificaciones finales.
-            - Para consultar una sola hoja del PDF adjunto, escribí «Página 2: ¿qué datos aparecen?».
+            - Ajax muestra diagnósticos breves de RAM, VRAM, GPU, discos y red. Podés comparar el consumo entre consultas del mismo chat.
+            - Las búsquedas web priorizan fuentes oficiales y reutilizan resultados recientes para repreguntas compatibles.
+            - Ajax pide aclaraciones ante habilidades ambiguas y compara dos lecturas al consultar cifras en imágenes.
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'

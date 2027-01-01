@@ -47,17 +47,17 @@ public sealed class PcDiagnostics
             var sorted = byCpu ? groups.OrderByDescending(g => g.Cpu).ThenByDescending(g => g.Ram) :
                 groups.OrderByDescending(g => g.Ram);
             var rows = new List<string> { $"Procesos principales por {(byCpu ? "CPU" : "RAM")} · {DateTime.Now:HH:mm:ss}" };
-            foreach (var g in sorted.Where(g => !showServices || g.Items.Any(p => names!.Contains(p.Id))).Take(12))
+            foreach (var g in sorted.Where(g => !showServices || g.Items.Any(p => names!.Contains(p.Id))).Take(8))
             {
                 var cpu = g.Cpu is double value ? $"{value:0.0} %" : "s/d";
                 var count = g.Count == 1 ? "" : $" ×{g.Count}";
-                rows.Add($"{Clean(g.Name)}{count}\nCPU {cpu} · RAM {g.Ram:N0} MiB");
-                if (showServices) rows.Add(string.Join(", ", g.Items.SelectMany(p => names![p.Id]).Take(8).Select(Clean)));
+                rows.Add($"{Clean(g.Name)}{count} · {cpu} · {g.Ram:N0} MiB");
+                if (showServices) rows.Add(string.Join(", ", g.Items.SelectMany(p => names![p.Id]).Distinct().Take(4).Select(Clean)));
             }
             if (rows.Count == 1) rows.Add("No se pudieron consultar los servicios.");
             rows.Add($"RAM usada {ram.Used:N0} MiB · libre {ram.Free:N0} MiB\n{await video}");
             rows.Add("Muestra breve. La RAM por proceso puede incluir memoria compartida.");
-            return string.Join("\n\n", rows);
+            return string.Join("\n", rows);
         }
         if (names == null) throw new InvalidOperationException();
         var top = groups.OrderByDescending(g => g.Ram).Take(18)
@@ -77,10 +77,10 @@ public sealed class PcDiagnostics
         return string.Join("\n", lines);
     }
 
-    private static string Clean(string name) => new(name.Where(c => char.IsLetterOrDigit(c) || " ._-".Contains(c)).Take(60).ToArray());
-    private sealed record Sample(int Id, string Name, long Bytes, double? Cpu);
+    internal static string Clean(string name) => new(name.Where(c => char.IsLetterOrDigit(c) || " ._-".Contains(c)).Take(60).ToArray());
+    internal sealed record Sample(int Id, string Name, long Bytes, double? Cpu);
 
-    private static Dictionary<int, Sample> Processes()
+    internal static Dictionary<int, Sample> Processes()
     {
         var result = new Dictionary<int, Sample>();
         foreach (var p in Process.GetProcesses())

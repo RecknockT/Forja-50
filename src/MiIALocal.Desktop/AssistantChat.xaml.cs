@@ -329,6 +329,7 @@ public partial class AssistantChat : Window
     private void ClearChat(object sender, RoutedEventArgs e)
     {
         history.Clear();
+        engine?.ClearChatContext();
         attachment = null;
         Sync();
         Messages.Children.Clear();

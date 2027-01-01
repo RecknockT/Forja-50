@@ -106,6 +106,9 @@ public static partial class AjaxContext
             return $"{team} próximo partido {month} fecha hora rival calendario";
         }
         var terms = Regex.Replace(query, @"[¿?¡!]", " ").Trim();
+        if (GameQuestion(Normalize(query)) && Regex.IsMatch(Normalize(query), @"\b(poe ?2|path of exile 2)\b"))
+            return Regex.Replace(terms, @"(?i)\b(poe ?2|path of exile 2|qué hace|como funciona|cómo funciona|la habilidad|en)\b", " ").Trim() +
+                " Path of Exile 2 skill gem poe2db";
         if (News.IsMatch(query) && !Regex.IsMatch(query, @"\b(?:19|20)\d\d\b"))
         {
             var culture = System.Globalization.CultureInfo.GetCultureInfo("es-AR");
@@ -169,7 +172,7 @@ public static partial class AjaxContext
         var blocks = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(x => x.Length >= 30).Take(500)
             .Select(x => Regex.Replace(x[..Math.Min(x.Length, 1200)], @"\s+", " ").Trim())
-            .Where(x => x.Length >= 30 && !Regex.IsMatch(x, @"(?i)cookies|suscribite|iniciar sesi[oó]n|política de privacidad"))
+            .Where(x => x.Length >= 30 && !SuspiciousText(x) && !Regex.IsMatch(x, @"(?i)cookies|suscribite|iniciar sesi[oó]n|política de privacidad"))
             .Distinct().Select(x => (Text: x, Score: Rank(x, terms, date, fixture)))
             .Where(x => x.Score > 0 && (!fixture || x.Score >= 3))
             .OrderByDescending(x => x.Score).Take(3);
@@ -210,7 +213,7 @@ public static partial class AjaxContext
         var news = current && News.IsMatch(query);
         int Score(Result r)
         {
-            var score = Rank(r.Title + " " + r.Snippet, terms, date, fixture);
+            var score = Rank(r.Title + " " + r.Snippet, terms, date, fixture) + Authority(Host(r), query);
             if (!current || r.Published == null) return score;
             var days = (date - r.Published.Value).Days;
             return score + (days switch { < -1 => -10, <= 7 => 9, <= 31 => 5, > 180 => -10, _ => 0 });
@@ -220,20 +223,47 @@ public static partial class AjaxContext
         var all = new List<Result>();
         var successfulSearch = false;
         string Host(Result r) => Regex.Replace(new Uri(r.Url).IdnHost, @"^www\.", "");
-        foreach (var q in new[] { query, Refine(query, date) }.Distinct())
+        async Task<List<Result>?> TrySearch(string q)
+        {
+            try { return await SearchAsync(q, deadline.Token, search); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && Recoverable(ex)) { return null; }
+        }
+        var first = TrySearch(query);
+        var refined = Refine(query, date);
+        var parallel = fixture || GameQuestion(Normalize(query));
+        var second = parallel && query != refined ? TrySearch(refined) : null;
+        var pending = new List<Task<Result>>();
+        foreach (var q in new[] { query, refined }.Distinct())
         {
             if (deadline.IsCancellationRequested) break;
             try
             {
-                var found = await SearchAsync(q, deadline.Token, search);
+                var found = await (q == query ? first : second ?? TrySearch(q));
+                if (found == null) continue;
                 successfulSearch = true;
-                var candidates = found.ExceptBy(all.Select(r => r.Url), r => r.Url).OrderByDescending(Score)
-                    .DistinctBy(Host).Take(3);
+                var candidates = found.Where(r => !SuspiciousText(r.Title + " " + r.Snippet))
+                    .ExceptBy(all.Select(r => r.Url), r => r.Url).OrderByDescending(Score)
+                    .DistinctBy(Host).Take(3).ToList();
+                if (parallel)
+                {
+                    all.AddRange(candidates);
+                    pending.AddRange(candidates.Select(r => ReadPage(r, pages, terms, date, fixture, deadline.Token)));
+                    continue;
+                }
                 all.AddRange(await Task.WhenAll(candidates.Select(r => ReadPage(r, pages, terms, date, fixture, deadline.Token))));
-                if (!fixture && all.Count(r => r.Snippet.Length >= 120 && Score(r) > 0 &&
+                if (all.Count(r => r.Snippet.Length >= 120 && Score(r) > 0 &&
                     (!news || r.Published >= date.AddDays(-7))) >= 2) break;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && Recoverable(ex)) { }
+        }
+        if (pending.Count > 0)
+        {
+            try { all = (await Task.WhenAll(pending)).ToList(); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && Recoverable(ex))
+            {
+                for (int i = 0; i < pending.Count; i++)
+                    if (pending[i].IsCompletedSuccessfully) all[i] = pending[i].Result;
+            }
         }
         ct.ThrowIfCancellationRequested();
         if (!successfulSearch) throw new HttpRequestException("Sin conexión con el buscador.");
