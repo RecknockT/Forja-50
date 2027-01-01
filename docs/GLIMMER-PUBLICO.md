@@ -2,6 +2,10 @@
 
 Desde 0.5.38-dev el perfil recomendado para RTX 5080 y 5070 Ti de escritorio usa Glimmer 1.5 con razonamiento alto y contexto de 128K. Se puede fijar 96K. El inicio requiere 14 600 MiB de VRAM y 19 456 MiB de RAM libres. El margen observado a 128K en una RTX 5080 fue estrecho. Consultá la [comparación](GLIMMER-QWEN-RAM.md) y los [ensayos de cachés](GLIMMER-RAM.md).
 
+## Visión en 0.5.40-dev
+
+El motor glimmer-sm120a-3 corrige el uso de memoria durante la generación especulativa. Las seis consultas de código real que requerían reintentos en 0.5.39-dev se resolvieron al primer intento. Consultá la [comparación con Muse base y los controles](GLIMMER-BASE.md).
+
 ## Visión en 0.5.39-dev
 
 El motor `glimmer-sm120a-2` conserva 13 capas en RAM y los mismos pesos. Reutiliza el prefijo de texto compatible hasta la primera imagen. Si la generación especulativa con imágenes y selección determinista empieza repitiendo el mismo token al menos 32 veces desde el primer o segundo token, el motor descarta ese comienzo antes de mostrarlo. Restablece la caché KV activa y reintenta una sola vez sin especulación. Qwen4 conserva Basalt 0.10.

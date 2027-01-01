@@ -4,6 +4,8 @@
 
 **Glimmer en Setup y portable · 0.5.39-dev** · [Resultados de visión](GLIMMER-PUBLICO.md) · [Mediciones](glimmer-publico-0539.csv) · [Verificador](../scripts/resumir_glimmer_publico.py)
 
+**Glimmer base y corrección en 0.5.40-dev** · [Diagnóstico de memoria](GLIMMER-BASE.md) · [Mediciones](glimmer-base.csv) · [Control original](../scripts/preparar_muse_base.py) · [Verificación](../scripts/comparar_glimmer_base.py)
+
 **Modelos según la placa** · [Selector de programación](../src/MiIALocal.Desktop/MainWindow.Models.cs) · [RTX 4080 experimental y pruebas](RTX4080.md) · [Verificación de perfiles](../scripts/Verificar-Perfiles.ps1)
 
 **Inicio de desarrollo en RTX 50** · [Glimmer en alto y Qwen4 rápido](MUSE-WINDOWS.md#selector-de-desarrollo) · [Selección](../src/MiIALocal.Desktop/MainWindow.Glimmer.cs) · [Pruebas de perfiles en SmokeGpuProfiles](../src/MiIALocal.Desktop/MainWindow.xaml.cs)

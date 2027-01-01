@@ -1,6 +1,6 @@
 --- a/src/model.cpp
 +++ b/src/model.cpp
-@@ -248,23 +248,72 @@
+@@ -248,23 +248,80 @@
      return queue_kv(i+1, pos, err);
  }
  
@@ -54,6 +54,9 @@
 +    Carve small{scratch_buf, 0};
 +    Scratch compact = S;
 +    layout_products(small, compact, cfg, 16);
++    // The drafter shares the activation buffer. Its previous address may
++    // become a KV plane, so move both pointers together before decoding.
++    compact.dact = compact.act;
 +    const size_t begin = align_up(small.at, 256);
 +    const size_t end = reinterpret_cast<uint8_t*>(S.gs) - scratch_buf;
 +    const size_t loan = begin < end ? std::min(pairs, (end - begin) / (2*plane)) : 0;
@@ -61,7 +64,12 @@
 +    auto rc = extra ? cudaMalloc(&decode_kv, extra) : cudaSuccess;
      if (rc == cudaErrorMemoryAllocation) { cudaGetLastError(); return true; }
      if (!kv_ok(rc, err)) return false;
-+    if (loan) S = compact;
++    if (loan) {
++        const auto old = reinterpret_cast<uint8_t*>(S.dact);
++        if (old >= scratch_buf + begin && old < scratch_buf + begin + 2*loan*plane)
++            std::fprintf(stderr, "[muse] draft activation relocated from KV region\n");
++        S = compact;
++    }
 +    std::fprintf(stderr, "[muse] decode KV scratch MiB=%.1f allocated MiB=%.1f\n",
 +                 2*loan*plane/1048576.0, extra/1048576.0);
      size_t kept = 0, moved = 0;
@@ -76,7 +84,7 @@
              if (!kv_ok(cudaMemcpy2D(dst, plane, src, plane, pos*c.cs, 2, cudaMemcpyHostToDevice), err)) return false;
              c.k = dst;
              c.v = dst + plane;
-@@ -351,7 +392,8 @@
+@@ -351,7 +400,8 @@
      kv_bytes = 0;
      const int64_t ring_cap = ring_cells();
      // Keep short requests on device. At 64K and above, stream global KV only.
@@ -86,7 +94,7 @@
      for (int l = cfg.n_layers - 1; l >= 0 && (int)streamed.size() < count; --l)
          if (!cfg.swa[l]) streamed.push_back(l);
      std::reverse(streamed.begin(), streamed.end());
-@@ -733,32 +775,11 @@
+@@ -733,32 +783,11 @@
          const int64_t E = cfg.n_embd, F = cfg.n_ff;
          const int64_t qd = (int64_t) cfg.n_head * cfg.hd, kd = (int64_t) cfg.n_kv * cfg.hd;
          const int64_t QG = 2 * qd + 2 * kd;

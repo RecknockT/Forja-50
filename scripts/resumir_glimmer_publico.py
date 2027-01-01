@@ -9,7 +9,7 @@ import re
 import sqlite3
 
 
-def session(folder, expected_hash):
+def session(folder, expected_hash, *, base=False):
     folder = folder.resolve()
     exe = folder / "muse-optimized/muse.exe"
     with exe.open("rb") as stream:
@@ -68,9 +68,14 @@ def session(folder, expected_hash):
             hits = int(part.split()[0])
             retries = part.count("[muse] visual retry ")
             chunks = part.split("[muse] KV rows=")
-            prefix, = re.findall(r"prefix hit tokens=(\d+)", chunks[1])
-            if hits != (0,2,3)[i] or retries > 1 or int(prefix) < 8192:
-                raise ValueError("Revisar invalidación o recuperación")
+            if base:
+                prefix = 0
+                if hits or retries or "prefix hit" in text or "mode=base" not in text:
+                    raise ValueError("El motor de control tiene optimizaciones activas")
+            else:
+                prefix, = re.findall(r"prefix hit tokens=(\d+)", chunks[1])
+                if hits != (0,2,3)[i] or retries > 1 or int(prefix) < 8192:
+                    raise ValueError("Revisar invalidación o recuperación")
             yield dict(contexto=k,historial="real" if real else "mixto",paso=i+1,aciertos=10,
                        lectura_ms=read["elapsedMs"],visual_ms=visual["elapsedMs"],reintentos=retries,
                        prefijo=int(prefix),imagenes_reutilizadas=hits,

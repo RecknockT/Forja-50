@@ -89,13 +89,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.39-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.40-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Glimmer reutiliza el texto anterior a la primera imagen para acelerar consultas de código con capturas.
-            - Si la generación visual empieza repitiendo el mismo token, Glimmer descarta el intento y vuelve a responder una vez sin especulación.
+            - Glimmer corrige un conflicto entre la caché de atención y la generación especulativa al procesar código largo con capturas.
+            - En la RTX 5080, las seis consultas de código real acertaron al primer intento. El tiempo visual bajó un 51 % en 96K y un 55 % en 128K frente a 0.5.39-dev.
             - Se mantienen los pesos, el razonamiento alto y los contextos de 96K y 128K para RTX 5080 y 5070 Ti de escritorio.
-            - Qwen4 conserva Basalt 0.10. La RTX 4080 incorpora el perfil experimental de Qwen4 en alto a 96K y Swift como respaldo.
-            - Comparación y límites en https://github.com/RecknockT/Forja-50/blob/v0.5.39-dev/docs/GLIMMER-PUBLICO.md
+            - Qwen4 conserva Basalt 0.10. La recuperación automática de Glimmer sigue disponible.
+            - Comparación y límites en https://github.com/RecknockT/Forja-50/blob/v0.5.40-dev/docs/GLIMMER-BASE.md
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'

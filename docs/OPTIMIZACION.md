@@ -4,6 +4,8 @@ Para comparar tiempos usá la [serie con los dos modelos en el mismo SSD](SSD-50
 
 [Mapa del repositorio](MAP.md) · Actualizado el 31 de diciembre de 2026
 
+**Glimmer 0.5.40-dev** · [Comparación contra Muse base y diagnóstico de los seis reintentos](GLIMMER-BASE.md). Se conserva la reutilización de memoria temporal con la dirección de las activaciones del generador especulativo corregida. La publicación 0.5.39-dev sigue usando el motor anterior.
+
 El selector de Glimmer en desarrollo incorpora [preparación visual al adjuntar](GLIMMER-PREPARACION.md). La comparación se hizo con la automatización detenida.
 
 Después de la pausa se realizó una [comparación puntual en alto a 96K y 128K](ALTO-5080.md). La tarea continua sigue detenida.
