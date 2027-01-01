@@ -89,13 +89,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.42-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.43-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Se corrigió la preparación de Qwen4 en alto a 96K para RTX 4080 y se verifican la revisión, el tamaño y la huella de Basalt-RTX40.
-            - En RTX 50, Glimmer y Qwen4 rápido quedan en la lista principal. Qwen4 Uncensored pasa a avanzados e Inkling se mantiene por compatibilidad.
-            - Se actualizó llama.cpp a b13880 y se corrigió la identificación del asistente al aprobar planes.
-            - Glimmer conserva su caché y Qwen4 rápido en RTX 50 mantiene Basalt 0.10.
-            - Pruebas y límites en https://github.com/RecknockT/Forja-50/blob/v0.5.42-dev/docs/RELEASE-0542.md
+            - Abrí Asistente junto a Gromi para mostrar el zorrito en el escritorio. Podés arrastrarlo y hacer clic para abrir el mini chat.
+            - Personalizá el nombre, el tamaño y la imagen. El zorrito reacciona al mouse y a la conversación. También podés usar PNG, JPG o GIF animados.
+            - Ajax 9B es opcional. Se descarga desde Asistente y funciona como chat local independiente, sin acceso a internet, proyectos ni mensajes de Gromi. El historial se borra al cerrar Forja.
+            - Los modos Automático y Mixto ajustan la memoria entre respuestas. El cambio puede pausar el chat mientras se recarga Ajax. También hay un modo CPU.
+            - Ajax requiere una RTX 5080, 5070 Ti o 3090 de escritorio. Se probaron la interfaz y los ajustes de memoria simulados. Queda pendiente la prueba con los pesos reales.
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'
