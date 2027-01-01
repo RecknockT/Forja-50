@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup><EmbeddedResource Include="Workspace\Chat.*" LogicalName="Workspace.%(Filename)%(Extension)" />
     <Resource Include="Assets\logo.png" /><Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\forjita.png" />
     <ProjectReference Include="..\MiIALocal.Core\MiIALocal.Core.csproj" />
     <Content Include="qwen_voice.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Forjita\target\release\forjita.exe" Link="forjita.exe"

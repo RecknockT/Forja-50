@@ -766,6 +766,7 @@ public partial class MainWindow : Window
             else VramUsage.ClearValue(ForegroundProperty);
             VramUsage.Text = warning ? $"{LowVramNotice} ({sample.FreeMiB:N0} MiB)" : $"En uso: {sample.UsedMiB / 1024d:0.0} GiB · Libre: {sample.FreeMiB / 1024d:0.0} GiB";
             VramBar.Value = sample.UsedPercent; VramBar.Visibility = Visibility.Visible;
+            AdjustAssistantMemory(gpu.Index, sample.FreeMiB);
             VramTotal.Text = $"Total: {sample.TotalMiB / 1024d:0.0} GiB · incluye todas las aplicaciones";
             if (hardware is not null)
             {
@@ -2362,6 +2363,7 @@ public partial class MainWindow : Window
         dictation?.Cancel(); operation?.Cancel(); healthTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel();
         try
         {
+            await CloseAssistantAsync();
             await StopLightChatAsync();
             if (operationFinished is { } pending) await pending.Task;
             await runtime.DisposeAsync();

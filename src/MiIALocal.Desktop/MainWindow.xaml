@@ -182,7 +182,7 @@
         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
           <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
           <Setter Property="FontSize" Value="13"/><Setter Property="Background" Value="Transparent"/>
-          <Setter Property="Padding" Value="9,3"/><Setter Property="Margin" Value="0"/><Setter Property="Foreground" Value="#BCB7BE"/>
+          <Setter Property="Padding" Value="5,3"/><Setter Property="Margin" Value="0"/><Setter Property="Foreground" Value="#BCB7BE"/>
         </Style>
       </DockPanel.Resources>
       <Button DockPanel.Dock="Right" Click="DeskAction" Tag="close" FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;" Width="46" ToolTip="Cerrar"/>
@@ -195,7 +195,7 @@
               ToolTipService.ShowOnDisabled="True" IsEnabled="False" Height="28" MinWidth="98" Margin="6,0"
               Padding="12,2" FontWeight="SemiBold" Background="#303135" Foreground="White"/>
       <StackPanel x:Name="ChatMemory" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center"
-                  Margin="4,0,9,0" MaxWidth="345" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                  Margin="4,0,9,0" MaxWidth="305" shell:WindowChrome.IsHitTestVisibleInChrome="True">
         <TextBlock x:Name="ChatVram" FontWeight="SemiBold" FontSize="12" TextAlignment="Right" TextWrapping="NoWrap"/>
         <TextBlock x:Name="ChatMemoryDetail" FontSize="12" TextAlignment="Right"
                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
@@ -208,7 +208,50 @@
       <Button Content="Ver" Click="DeskMenu" Tag="view"/>
       <Button x:Name="HelpButton" Content="Ayuda" Click="DeskMenu" Tag="help"/>
       <Button x:Name="GromiButton" Click="GromiMenu_Click" Content="Gromi ▾" AutomationProperties.Name="Gromi" ToolTip="Configurar el chat de Gromi"/>
+      <Button x:Name="AssistantButton" Click="AssistantMenu_Click" Content="Asistente ▾" AutomationProperties.Name="Asistente" ToolTip="Asistente personal y avatar"/>
     </DockPanel>
+    <Popup x:Name="AssistantMenu" PlacementTarget="{Binding ElementName=AssistantButton}" Placement="Bottom"
+           StaysOpen="False" AllowsTransparency="True" VerticalOffset="3" PreviewKeyDown="AssistantMenu_KeyDown">
+      <Border Background="#29272C" BorderBrush="#49454F" BorderThickness="1" CornerRadius="14" Width="350" Padding="18" TextElement.Foreground="#F3F2F4">
+        <StackPanel>
+          <DockPanel>
+            <Image x:Name="AssistantPreview" RenderOptions.BitmapScalingMode="HighQuality" Width="56" Height="60" Margin="0,0,12,0"/>
+            <Button DockPanel.Dock="Right" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" Padding="6" Margin="0" Background="Transparent"
+                    ToolTip="Cerrar" AutomationProperties.Name="Cerrar Asistente" Click="AssistantClose_Click"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Asistente personal"/>
+              <TextBlock FontSize="12" Foreground="#BDB8C1" Margin="0,3,0,0" Text="Ajax 9B  ·  Chat local"/>
+            </StackPanel>
+          </DockPanel>
+          <TextBlock Text="Nombre del asistente" Margin="0,15,0,6"/>
+          <TextBox x:Name="AssistantName" MaxLength="28" Padding="8,6" Background="#1E1C21" Foreground="White" CaretBrush="White"
+                   BorderBrush="#514D56" AutomationProperties.Name="Nombre del asistente" LostFocus="AssistantSave" />
+          <DockPanel Margin="0,12,0,12">
+            <TextBlock Text="Tamaño" VerticalAlignment="Center"/>
+            <ComboBox x:Name="AssistantSize" Margin="12,0,0,0" Padding="6" SelectionChanged="AssistantSize_Changed">
+              <ComboBoxItem Content="Pequeño"/><ComboBoxItem Content="Mediano"/><ComboBoxItem Content="Grande"/>
+            </ComboBox>
+          </DockPanel>
+          <UniformGrid Columns="2">
+            <Button Content="Imagen o GIF…" Click="AssistantImage_Click" Padding="6,7" FontSize="13"/>
+            <Button Content="Usar zorrito" Click="AssistantReset_Click" Padding="6,7" FontSize="13" Margin="0"/>
+          </UniformGrid>
+          <UniformGrid Columns="2" Margin="0,8,0,0">
+            <Button x:Name="AssistantToggle" Click="AssistantToggle_Click" Padding="6,7" FontSize="13"/>
+            <Button Content="Abrir mini chat" Click="AssistantChat_Click" Background="#A2E6D3" Foreground="#14261F" Padding="6,7" FontSize="13" Margin="0"/>
+          </UniformGrid>
+          <Border Height="1" Background="#49454F" Margin="0,16,0,14"/>
+          <ComboBox x:Name="AssistantDevice" Padding="7" Margin="0,0,0,10" SelectionChanged="AssistantSize_Changed" AutomationProperties.Name="Motor del asistente">
+            <ComboBoxItem Content="Automático · Priorizar velocidad"/>
+            <ComboBoxItem Content="Mixto · Objetivo de 4 GiB de VRAM"/>
+            <ComboBoxItem Content="CPU · Sin capas en GPU"/>
+          </ComboBox>
+          <TextBlock x:Name="AssistantStatus" TextWrapping="Wrap" Foreground="#D6D2DB" FontSize="13"/>
+          <Button x:Name="AssistantAction" Click="AssistantAction_Click" Padding="6,8" FontWeight="SemiBold" Margin="0,10,0,0"/>
+          <TextBlock Text="Chat de texto independiente. Sin acceso a proyectos, internet ni mensajes de Gromi." FontSize="12" Foreground="#BAB6C0" TextWrapping="Wrap" Margin="0,10,0,0"/>
+        </StackPanel>
+      </Border>
+    </Popup>
     <Popup x:Name="GromiMenu" PlacementTarget="{Binding ElementName=GromiButton}" Placement="Bottom"
            StaysOpen="False" AllowsTransparency="True" VerticalOffset="3" PreviewKeyDown="GromiMenu_KeyDown">
       <Border Background="#29272C" BorderBrush="#464349" BorderThickness="1" CornerRadius="12" Width="360" Padding="18,16" TextElement.Foreground="#F3F2F4">

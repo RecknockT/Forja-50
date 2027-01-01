@@ -352,6 +352,83 @@ await Test("Migración del contexto manual y persistencia del automático", () =
     return Task.CompletedTask;
 });
 
+await Test("Ajax: modelo y adaptador obligatorios, sin proceso ni descarga al consultar el estado", () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "ajax"));
+    var settings = new AppSettings();
+    Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Automatic) ==
+        6126359616L + AjaxAssistant.Engine.Bytes + InklingProfile.Engine.Bytes + InklingProfile.Cuda.Bytes, "Tamaño incorrecto para GPU.");
+    Assert(AjaxAssistant.MissingBytes(paths, settings, AjaxMode.Cpu) == 6126359616L + AjaxAssistant.Engine.Bytes,
+        "Tamaño incorrecto para CPU.");
+    Assert(!Directory.EnumerateFiles(paths.Root, "*", SearchOption.AllDirectories).Any(), "Descarga sin autorización.");
+    Assert(AjaxAssistant.FitMargin(AjaxMode.Cpu, 16000) == null &&
+        AjaxAssistant.FitMargin(AjaxMode.Automatic, 795) == null &&
+        AjaxAssistant.FitMargin(AjaxMode.Mixed, 3071) == null, "Se esperaba CPU.");
+    Assert(AjaxAssistant.FitMargin(AjaxMode.Automatic, 15000) == 1536 &&
+        AjaxAssistant.FitMargin(AjaxMode.Mixed, 3072) == 1536 &&
+        AjaxAssistant.FitMargin(AjaxMode.Mixed, 15000) == 10904, "Margen de VRAM incorrecto.");
+    foreach (int? gpu in new int?[] { null, 0, 1 })
+    {
+        var command = AjaxAssistant.Arguments(root, 40500, "fixture", gpu, gpu.HasValue ? 10904 : null);
+        string Value(string flag) => command[Array.IndexOf(command, flag) + 1];
+        Assert(Value("--model") == Path.Combine(root, "ajax-base-Q4_K_M.gguf") &&
+            Value("--lora") == Path.Combine(root, "ajax-adapter-f32.gguf"), "Faltan los pesos de Ajax.");
+        Assert(Value("--host") == "127.0.0.1" && Value("--api-key") == "fixture" && command.Contains("--no-ui"),
+            "El motor debe ser local y autenticado.");
+        Assert(gpu.HasValue ? Value("--device") == $"CUDA{gpu}" && Value("--n-gpu-layers") == "auto" &&
+            Value("--fit") == "on" && Value("--fit-target") == "10904" :
+            !command.Contains("--device") && !command.Contains("--fit-target") && Value("--n-gpu-layers") == "0", "Dispositivo incorrecto.");
+    }
+    return Task.CompletedTask;
+});
+
+await Test("Ajax: ajuste dinámico entre respuestas con memoria simulada", () =>
+{
+    var auto = new AjaxBalance(AjaxMode.Automatic, 8192, 0);
+    Assert(auto.Observe(500, 12000, 12000, false, 8000) == null &&
+        auto.Observe(1600, 12000, 12000, false, 12000) == null, "Recargó ante un pico breve.");
+    Assert(auto.Observe(500, 12000, 12000, false, 16000) == null &&
+        auto.Observe(500, 12000, 12000, true, 20000) == null &&
+        auto.Observe(500, 12000, 12000, false, 24000) == null &&
+        auto.Observe(500, 12000, 12000, false, 28000) == 6144, "Interrupción o reparto incorrecto.");
+    foreach (var (ram, commit) in new[] { (2000, 10000), (10000, 2000) })
+    {
+        var limited = new AjaxBalance(AjaxMode.Mixed, 2048, 0);
+        limited.Observe(600, ram, commit, false, 10000);
+        Assert(limited.Observe(600, ram, commit, false, 16000) == null, "Traslado sin RAM o margen comprometido.");
+    }
+    var mixed = new AjaxBalance(AjaxMode.Mixed, 2048, 0);
+    mixed.Observe(600, 12000, 14000, false, 10000);
+    Assert(mixed.Observe(600, 12000, 14000, false, 14000) == 0, "No pasó a CPU.");
+    foreach (var (mode, expected) in new[] { (AjaxMode.Automatic, 8192), (AjaxMode.Mixed, 4096), (AjaxMode.Cpu, 0) })
+    {
+        var cpu = new AjaxBalance(mode, 0, 0);
+        cpu.Observe(12000, 10000, 10000, false, 20000);
+        Assert(cpu.Observe(12000, 10000, 10000, false, 32000) == null, "Retorno prematuro a GPU.");
+        Assert((cpu.Observe(12000, 10000, 10000, false, 40000) ?? 0) == expected, "No respetó el modo elegido.");
+    }
+    var pressure = new AjaxBalance(AjaxMode.Automatic, 2048, 0);
+    pressure.Observe(6000, 3000, 10000, false, 34000);
+    Assert(pressure.Observe(6000, 3000, 10000, false, 42000) == 6512, "No alivió la presión en RAM.");
+    return Task.CompletedTask;
+});
+
+await Test("Ajax: mini chat aislado con memoria acotada y sin herramientas", async () =>
+{
+    using var http = new HttpClient(new Handler(request =>
+    {
+        Assert(request.RequestUri?.AbsolutePath == "/v1/chat/completions", "Ruta incorrecta.");
+        using var doc = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+        var messages = doc.RootElement.GetProperty("messages");
+        Assert(messages.GetArrayLength() == 4 && messages[1].GetProperty("content").GetString() == "primero" &&
+            messages[3].GetProperty("content").GetString() == "segundo" && !doc.RootElement.TryGetProperty("tools", out _),
+            "Contexto incorrecto.");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"respuesta"}}]}""") };
+    })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
+    var result = await AjaxAssistant.SendAsync(http, [(new string('a',6000),"viejo"),("primero","ok")], "segundo", default);
+    Assert(result == "respuesta", "Respuesta de Ajax incorrecta.");
+});
+
 await Test("Razonamiento de Qwen4: migración, persistencia y presupuestos de Basalt", () =>
 {
     var store = new AppPaths(Path.Combine(root, "qwen-reasoning"));
