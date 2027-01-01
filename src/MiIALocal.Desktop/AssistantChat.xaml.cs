@@ -15,6 +15,19 @@ public partial class AssistantChat : Window
     private AjaxAssistant? engine;
     private CancellationTokenSource? sending;
     internal bool IsResponding => sending != null;
+    internal bool Detached { get; private set; }
+
+    private void MoveChat(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || !AssistantScreens.Bounds(this, out var before)) return;
+        e.Handled = true;
+        var previous = Detached;
+        Detached = true;
+        DragMove();
+        if (AssistantScreens.Bounds(this, out var after) && before.Left == after.Left && before.Top == after.Top)
+            Detached = previous;
+        AssistantScreens.Constrain(this);
+    }
     private string status = "";
     private readonly AssistantMotion motion;
     internal AssistantChat(Action configure, AssistantMotion motion)
@@ -37,8 +50,13 @@ public partial class AssistantChat : Window
 
     private AjaxAttachment? attachment;
     private bool reading;
-    internal void Update(string name, AjaxAssistant? model, string state)
+    private bool allowImages = true, web = true;
+    private const string ImagesOff = "Activá Visión e Imágenes en Asistente → Ajustes avanzados.";
+    internal void Update(string name, AjaxAssistant? model, string state, bool imagesEnabled, bool webEnabled)
     {
+        allowImages = imagesEnabled;
+        web = webEnabled;
+        Attach.ToolTip = allowImages ? "Elegir archivo · Ctrl+V para pegar · Arrastrá una imagen al chat" : "Adjuntar documento";
         Heading.Text = name;
         engine = model;
         status = state;
@@ -64,7 +82,8 @@ public partial class AssistantChat : Window
         NewChat.IsEnabled = !reading && sending == null;
         OpenSetup.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         Notice.Text = reading ? "Leyendo archivo…" : attachment != null ? "Adjunto local · Sin búsqueda web" :
-            ready ? $"Web automática · {engine!.Device}" : status;
+            ready ? $"{(web ? "Web automática" : "Solo local")} · {engine!.Device}" : status;
+        if (!allowImages && attachment?.Image != null) Notice.Text = ImagesOff;
     }
 
     private static AjaxAttachment LoadFile(string path)
@@ -89,7 +108,8 @@ public partial class AssistantChat : Window
 
     private async void Attach_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Adjuntar a Ajax", Filter = "Imágenes y documentos|*.png;*.jpg;*.jpeg;*.txt;*.md;*.csv;*.json;*.log;*.xml;*.cs;*.js;*.ts;*.py;*.html;*.css;*.yaml;*.yml;*.docx" };
+        const string documents = "*.txt;*.md;*.csv;*.json;*.log;*.xml;*.cs;*.js;*.ts;*.py;*.html;*.css;*.yaml;*.yml;*.docx";
+        var dialog = new OpenFileDialog { Title = "Adjuntar a Ajax", Filter = (allowImages ? "Imágenes y documentos|*.png;*.jpg;*.jpeg;" : "Documentos|") + documents };
         var wasTopmost = Topmost;
         try
         {
@@ -109,7 +129,12 @@ public partial class AssistantChat : Window
         if (reading || sending != null) return;
         reading = true;
         Sync();
-        try { attachment = await Task.Run(load); }
+        try
+        {
+            var loaded = await Task.Run(load);
+            if (loaded.Image != null && !allowImages) Bubble(ImagesOff, false);
+            else attachment = loaded;
+        }
         catch (Exception) { Bubble("No pude leer el archivo. Elegí un PNG, JPG, DOCX o texto UTF-8 de hasta 8 MiB.", false); }
         finally { reading = false; Sync(); Prompt.Focus(); }
     }
@@ -123,7 +148,7 @@ public partial class AssistantChat : Window
         var accept = Attach.IsEnabled && e.AllowedEffects.HasFlag(DragDropEffects.Copy);
         e.Effects = accept ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
-        if (accept) Notice.Text = "Soltá una imagen o documento para adjuntarlo";
+        if (accept) Notice.Text = allowImages ? "Soltá una imagen o documento para adjuntarlo" : "Soltá un documento para adjuntarlo";
     }
 
     private async void DropAttachment(object sender, DragEventArgs e)
@@ -221,7 +246,7 @@ public partial class AssistantChat : Window
         var question = Prompt.Text.Trim();
         var file = attachment;
         if (reading || (question.Length == 0 && file == null) || engine?.Alive != true) { Sync(); return; }
-        if (file?.Image != null && !engine.Vision) { Bubble("Activá Visión desde Asistente y reiniciá Ajax.", false); return; }
+        if (file?.Image != null && (!allowImages || !engine.Vision)) { Bubble(ImagesOff, false); return; }
         if (question.Length == 0) question = file?.Image != null ? "Describí esta imagen." : "Resumí este documento.";
         attachment = null;
         Prompt.Clear();
@@ -233,8 +258,8 @@ public partial class AssistantChat : Window
         {
             var intent = file == null ? AjaxContext.Intent(question) : AjaxIntent.Chat;
             if (intent == AjaxIntent.Computer) StateLabel.Text = "Leyendo procesos…";
-            if (intent == AjaxIntent.Web) StateLabel.Text = "Consultando la web…";
-            var reply = await engine.ReplyAsync(history, question, source.Token, file);
+            if (intent == AjaxIntent.Web && web) StateLabel.Text = "Consultando la web…";
+            var reply = await engine.ReplyAsync(history, question, source.Token, file, web);
             source.Token.ThrowIfCancellationRequested();
             history.Add((question, reply));
             Bubble(reply, false);

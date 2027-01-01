@@ -11,7 +11,8 @@ namespace MiIALocal.Desktop;
 
 public partial class MainWindow
 {
-    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Vision = true, CompanionKind Avatar = CompanionKind.Fox, int AvatarPixels = 0);
+    private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Vision = true, CompanionKind Avatar = CompanionKind.Fox, int AvatarPixels = 0,
+        bool AllowImages = true, bool WebSearch = true);
     private readonly System.Windows.Threading.DispatcherTimer sizeSave = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private AssistantMotion? motion;
     private AssistantPortrait? customPortrait;
@@ -49,6 +50,11 @@ public partial class MainWindow
             AssistantSize.Value = companion.AvatarPixels is >= 64 and <= 240 ? companion.AvatarPixels : 82 + 32 * companion.Size;
             AssistantDevice.SelectedIndex = (int)companion.Mode;
             AssistantVision.IsChecked = companion.Vision;
+            AssistantImages.IsChecked = companion.AllowImages;
+            AssistantWeb.IsChecked = companion.WebSearch;
+            AssistantAdvanced.IsExpanded = false;
+            AssistantScroll.MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 110);
+            AssistantScroll.ScrollToHome();
             PaintCompanion();
             UpdateAssistant();
             AssistantMenu.IsOpen = true;
@@ -211,7 +217,8 @@ public partial class MainWindow
     {
         if (loadingAssistant || mascot == null) return;
         companion = companion with { Name = CleanName(AssistantName.Text), AvatarPixels = (int)AssistantSize.Value,
-            Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2), Vision = AssistantVision.IsChecked == true };
+            Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2), Vision = AssistantVision.IsChecked == true,
+            AllowImages = AssistantImages.IsChecked == true, WebSearch = AssistantWeb.IsChecked == true };
         AssistantName.Text = companion.Name;
         SaveCompanion();
         PaintCompanion();
@@ -302,6 +309,7 @@ public partial class MainWindow
         AssistantToggle.Content = mascot!.IsVisible ? "Ocultar avatar" : "Mostrar avatar";
         AssistantDevice.IsEnabled = !active && !ready && !stoppingAjax;
         AssistantVision.IsEnabled = AssistantDevice.IsEnabled;
+        AssistantImages.IsEnabled = companion.Vision;
         AssistantAction.IsEnabled = !stoppingAjax && (!unavailable || ready || active);
         var missing = active || ready ? 0 : AjaxAssistant.MissingBytes(paths, settings, companion.Mode, companion.Vision);
         AssistantAction.Content = stoppingAjax ? "Deteniendo…" : active ? "Cancelar" : ready ? "Detener Ajax" :
@@ -312,9 +320,10 @@ public partial class MainWindow
             {
                 AjaxMode.Cpu => "8K de contexto · CPU con cuatro hilos. Puede responder más lento.",
                 AjaxMode.Mixed => "Adapta el reparto entre RAM y GPU con un objetivo de hasta 4 GiB de VRAM. Recarga entre respuestas.",
-                _ => "Adapta las capas a la memoria libre entre respuestas. Si falta VRAM, pasa a CPU. El chat se conserva."
+                _ => "Al detectar un juego, Ajax usa solo CPU con 2 hilos. Al salir, vuelve a ajustar la GPU entre respuestas."
             };
-        mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text);
+        mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text,
+            companion.AllowImages && companion.Vision, companion.WebSearch);
     }
 
     private async void AssistantAction_Click(object sender, RoutedEventArgs e)

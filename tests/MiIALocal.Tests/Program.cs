@@ -415,6 +415,31 @@ await Test("Ajax: ajuste dinámico entre respuestas con memoria simulada", () =>
     return Task.CompletedTask;
 });
 
+await Test("Ajax: reservar la GPU para juegos y volver al reparto automático sin interrumpir respuestas", () =>
+{
+    var normal = new AjaxBalance(AjaxMode.Automatic, 8192, 0);
+    Assert(normal.Observe(800, 5100, 800, false, 1000, true) == null &&
+        normal.Observe(800, 5100, 800, true, 6000, true) == null &&
+        normal.Observe(800, 5100, 800, false, 7000, true) == 0, "No liberó la GPU entre turnos.");
+    var game = new AjaxBalance(AjaxMode.Automatic, 0, 0, true);
+    Assert(game.Observe(9200, 10000, 10000, false, 30000, true) == null &&
+        game.Observe(9200, 10000, 10000, false, 60000, true) == null &&
+        game.Observe(9200, 10000, 10000, false, 61000) == null &&
+        game.Observe(9200, 10000, 10000, false, 88000, true) == null &&
+        game.Observe(9200, 10000, 10000, false, 90000) == null &&
+        game.Observe(9200, 10000, 10000, true, 121000) == null &&
+        game.Observe(9200, 10000, 10000, false, 122000) == 8192, "Cambio de perfil inestable.");
+    var args = AjaxAssistant.Arguments("test", 1234, "test", null, null, gaming: true);
+    string Value(string key) => args[Array.IndexOf(args, key) + 1];
+    Assert(Value("--threads") == "2" && Value("--threads-batch") == "2" && Value("--ctx-size") == "8192" &&
+        Value("--n-gpu-layers") == "0" && args.Contains("--no-mmproj-offload") &&
+        Value("--load-mode") == "mmap" && args.Contains("--no-repack"), "Perfil de juego incorrecto.");
+    var manual = AjaxAssistant.Arguments("test", 1234, "test", null, null);
+    Assert(!manual.Contains("--no-repack") && manual[Array.IndexOf(manual, "--threads") + 1] == "4",
+        "El perfil de juego no debe modificar el modo CPU manual.");
+    return Task.CompletedTask;
+});
+
 await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credenciales", async () =>
 {
     var calls = 0;
@@ -436,8 +461,11 @@ await Test("Ajax: reloj, procesos locales y búsqueda sin historial ni credencia
             <a class="result__snippet">Un <b>extracto</b> público</a>
             """) };
     }));
-    Task<string> Ask(string question) => AjaxAssistant.AnswerAsync(model,
-        [("historial privado", "anterior")], question, _ => { samples++; return Task.FromResult("procesoLocal"); }, default, search);
+    Task<string> Ask(string question, bool web = true) => AjaxAssistant.AnswerAsync(model,
+        [("historial privado", "anterior")], question, _ => { samples++; return Task.FromResult("procesoLocal"); }, default, search, webEnabled: web);
+    Assert((await Ask("Buscame el proximo partido de river", false)).Contains("desactivada") &&
+        (await Ask("/web noticias", false)).Contains("desactivada") && calls == 0 && last == "",
+        "La búsqueda desactivada debe bloquear las consultas automáticas y explícitas.");
     Assert((await Ask("¿Qué hora es?")).Contains("UTC") && last == "", "El reloj no fue local.");
     Assert(await Ask("que procesos tengo abierto en el cpu?") == "procesoLocal" && last == "", "La medición no fue directa.");
     Assert(await Ask("que procesos tengo abiertos en la pc?") == "procesoLocal" && last == "", "Se pidió al modelo inventar la medición.");

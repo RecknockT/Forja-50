@@ -69,8 +69,22 @@ internal static class AssistantScreens
         }
     }
 
-    internal static void Arrange(Window pet, Window chat, bool constrain)
+    internal static void Constrain(Window window)
     {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == 0 || !GetWindowRect(handle, out var box) || !WorkArea(MonitorFromWindow(handle, 2), out var area)) return;
+        var x = Fit(box.Left, area.Left, area.Right - box.Width);
+        var y = Fit(box.Top, area.Top, area.Bottom - box.Height);
+        if (x != box.Left || y != box.Top) Move(handle, x, y);
+    }
+
+    internal static void Arrange(Window pet, AssistantChat chat, bool constrain)
+    {
+        if (chat.Detached)
+        {
+            if (constrain) { Constrain(pet); Constrain(chat); }
+            return;
+        }
         var handle = new WindowInteropHelper(pet).Handle;
         if (handle == 0 || !GetWindowRect(handle, out var box) || !WorkArea(MonitorFromWindow(handle, 2), out var area)) return;
         if (constrain)

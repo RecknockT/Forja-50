@@ -7,8 +7,9 @@ namespace MiIALocal.Core;
 public enum AjaxMode { Automatic, Mixed, Cpu }
 
 // Presupuesto de capas, no consumo medido. La lectura global incluye el propio Ajax.
-internal sealed class AjaxBalance(AjaxMode mode, int budget, long started)
+internal sealed class AjaxBalance(AjaxMode mode, int budget, long started, bool gaming = false)
 {
+    private long? gameChange;
     private int direction;
     private long since;
     public static int Capacity(AjaxMode mode) => mode switch
@@ -18,8 +19,17 @@ internal sealed class AjaxBalance(AjaxMode mode, int budget, long started)
         _ => 0
     };
 
-    public int? Observe(long freeGpu, long freeRam, long freeCommit, bool busy, long now)
+    public int? Observe(long freeGpu, long freeRam, long freeCommit, bool busy, long now, bool gameDetected = false)
     {
+        if (mode == AjaxMode.Automatic && gaming != gameDetected)
+        {
+            direction = 0;
+            gameChange ??= now;
+            if (busy || now - gameChange < (gameDetected ? 4000 : 30000)) return null;
+            return gameDetected ? 0 : Capacity(mode);
+        }
+        gameChange = null;
+        if (gaming) return null;
         var available = Math.Min(freeRam, freeCommit);
         var reduce = freeGpu < 1024 && budget > 0;
         var increase = freeGpu >= (budget == 0 ? 4096 : 3072) && budget < Capacity(mode);
@@ -62,19 +72,21 @@ public sealed class AjaxAssistant : IAsyncDisposable
     public bool Vision => prepared.Vision;
     private readonly Prepared prepared;
     private readonly AjaxBalance balance;
-    private AjaxAssistant(OwnedProcess process, HttpClient http, Prepared setup, int budget)
+    private AjaxAssistant(OwnedProcess process, HttpClient http, Prepared setup, int budget, bool gaming)
     {
         (server, client, prepared) = (process, http, setup);
-        balance = new(setup.Mode, budget, Environment.TickCount64);
-        Device = budget == 0 ? "CPU" : $"GPU + RAM · objetivo {budget / 1024d:0.#} GiB de VRAM";
+        balance = new(setup.Mode, budget, Environment.TickCount64, gaming);
+        Device = gaming ? "Juego · CPU con 2 hilos" : budget == 0 ? "CPU" : $"GPU + RAM · objetivo {budget / 1024d:0.#} GiB de VRAM";
     }
 
     public int? SuggestBudget(int index, long freeMiB, bool busy)
     {
         if (index != prepared.Card.Index || prepared.Mode == AjaxMode.Cpu) return null;
         var memory = HardwareDetector.AvailableMemoryMiB();
-        return balance.Observe(freeMiB, memory.FreeRam, memory.FreeCommit, busy, Environment.TickCount64);
+        return balance.Observe(freeMiB, memory.FreeRam, memory.FreeCommit, busy, Environment.TickCount64, GameMode(prepared.Mode));
     }
+
+    private static bool GameMode(AjaxMode mode) => mode == AjaxMode.Automatic && GromiGame.Game() != 0;
 
     private static string DirectoryFor(AppPaths paths, AppSettings settings) =>
         Path.Combine(paths.ModelDirectoryPath(settings), "Ajax-9B");
@@ -94,7 +106,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
     }
     private static bool Present(string file, DownloadAsset asset) => File.Exists(file) && new FileInfo(file).Length == asset.Bytes;
 
-    internal static string[] Arguments(string folder, int port, string key, int? gpu, int? margin, bool vision = true, int budget = 8192) =>
+    internal static string[] Arguments(string folder, int port, string key, int? gpu, int? margin, bool vision = true, int budget = 8192, bool gaming = false) =>
         ["--model", Path.Combine(folder, Model.FileName), "--lora", Path.Combine(folder, Adapter.FileName),
          "--alias", "ajax", "--host", "127.0.0.1", "--port", port.ToString(), "--api-key", key, "--no-ui",
          "--ctx-size", "8192", "--parallel", "1", "--jinja", "--n-gpu-layers", gpu.HasValue ? "auto" : "0",
@@ -103,8 +115,9 @@ public sealed class AjaxAssistant : IAsyncDisposable
              : new[] { "--fit", "off" },
          .. vision ? new[] { "--mmproj", Path.Combine(folder, Projector.FileName), "--image-max-tokens", "1024" } : Array.Empty<string>(),
          .. vision && (!gpu.HasValue || budget < 8192 || margin > 1536) ? new[] { "--no-mmproj-offload" } : Array.Empty<string>(),
-         "--threads", "4",
-         "--threads-batch", "4", "--poll", "0", "--poll-batch", "0", "--reasoning", "off", "--cache-ram", "0"];
+         .. gaming ? new[] { "--load-mode", "mmap", "--no-repack", "--batch-size", "128", "--ubatch-size", "64" } : Array.Empty<string>(),
+         "--threads", gaming ? "2" : "4",
+         "--threads-batch", gaming ? "2" : "4", "--poll", "0", "--poll-batch", "0", "--reasoning", "off", "--cache-ram", "0"];
 
     public static async Task<AjaxAssistant> StartAsync(AppPaths paths, AppSettings settings, HttpClient downloads,
         AjaxMode mode, IProgress<PreparationProgress> progress, CancellationToken ct, bool vision = true)
@@ -118,25 +131,27 @@ public sealed class AjaxAssistant : IAsyncDisposable
         foreach (var asset in Weights(vision))
             await downloader.DownloadAsync(asset, Path.Combine(folder, asset.FileName), progress, ct);
         await new Provisioner(local, downloader).PrepareComponentsAsync(Components(mode), progress, ct);
-        return await LaunchAsync(new(local, folder, hardware.SelectedGpu, mode, vision), AjaxBalance.Capacity(mode), progress, ct);
+        return await LaunchAsync(new(local, folder, hardware.SelectedGpu, mode, vision), AjaxBalance.Capacity(mode), progress, ct, GameMode(mode));
     }
 
     public async Task<AjaxAssistant> ReloadAsync(int target, IProgress<PreparationProgress> progress, CancellationToken ct)
     {
         await DisposeAsync();
-        try { return await LaunchAsync(prepared, target, progress, ct); }
-        catch (Exception ex) when (target > 0 && !ct.IsCancellationRequested &&
+        var gaming = GameMode(prepared.Mode);
+        try { return await LaunchAsync(prepared, target, progress, ct, gaming); }
+        catch (Exception ex) when (!gaming && target > 0 && !ct.IsCancellationRequested &&
             ex is IOException or InvalidOperationException or TimeoutException)
         {
             progress.Report(new("No se pudo ajustar la GPU. Probando en CPU…"));
-            return await LaunchAsync(prepared, 0, progress, ct);
+            return await LaunchAsync(prepared, 0, progress, ct, GameMode(prepared.Mode));
         }
     }
 
     private static async Task<AjaxAssistant> LaunchAsync(Prepared setup, int target,
-        IProgress<PreparationProgress> progress, CancellationToken ct)
+        IProgress<PreparationProgress> progress, CancellationToken ct, bool gaming)
     {
         var (local, folder, card, mode, vision) = setup;
+        if (gaming) target = 0;
         var index = card.Index;
         ct.ThrowIfCancellationRequested();
         var free = target == 0 ? 0 : (await HardwareDetector.ReadMemoryAsync(index, ct)).FreeMiB;
@@ -148,41 +163,45 @@ public sealed class AjaxAssistant : IAsyncDisposable
         else if (target < AjaxBalance.Capacity(mode)) margin = (int)free - budget;
         var gpu = margin.HasValue;
         var required = Math.Max(2048, 8192 - budget + (gpu ? 1024 : 0)) + (vision ? 1024 : 0);
-        if (Math.Min(memory.FreeRam, memory.FreeCommit) < required)
-            throw new InvalidOperationException($"Ajax requiere {required:N0} MiB de RAM libre y margen de memoria comprometida con este reparto.");
-        progress.Report(new(gpu ? "Ajustando las capas de Ajax a la VRAM disponible…" : "Cargando Ajax en CPU…"));
+        // En CPU con mmap los pesos se respaldan con el archivo. Reservar RAM física
+        // para el modelo y margen de compromiso aparte para KV, visión y temporales.
+        var commitRequired = gaming ? 6144 : required;
+        if (memory.FreeRam < required || memory.FreeCommit < commitRequired)
+            throw new InvalidOperationException($"Ajax requiere {required:N0} MiB de RAM libre y {commitRequired:N0} MiB de margen de memoria comprometida con este reparto.");
+        progress.Report(new(gaming ? "Perfil de juego · Cargando Ajax en CPU…" : gpu ? "Ajustando las capas de Ajax a la VRAM disponible…" : "Cargando Ajax en CPU…"));
         var port = RuntimeSupervisor.FreePort();
         var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var directory = Path.Combine(local.Runtime, gpu ? InklingProfile.Engine.Id : Engine.Id);
-        var process = OwnedProcess.Start(Path.Combine(directory, "llama-server.exe"), Arguments(folder, port, key, gpu ? index : null, margin, vision, budget),
+        var process = OwnedProcess.Start(Path.Combine(directory, "llama-server.exe"), Arguments(folder, port, key, gpu ? index : null, margin, vision, budget, gaming),
             directory, Path.Combine(local.Logs, "assistant-ajax"), gpu ? new Dictionary<string,string>
             { ["PATH"] = local.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") } : null);
         var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = TimeSpan.FromMinutes(3),
+            BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = TimeSpan.FromMinutes(gaming ? 15 : 3),
             MaxResponseContentBufferSize = 1024 * 1024
         };
         try
         {
+            if (gaming) process.SetCpuLimit(600);
             await process.WaitForReadyAsync(http, new Uri(http.BaseAddress, "health"), "Bearer " + key, TimeSpan.FromMinutes(3), ct);
             ct.ThrowIfCancellationRequested();
             http.DefaultRequestHeaders.Authorization = new("Bearer", key);
-            return new(process, http, setup, budget);
+            return new(process, http, setup, budget, gaming);
         }
         catch { http.Dispose(); await process.DisposeAsync(); throw; }
     }
 
     private readonly PcDiagnostics diagnostics = new();
 
-    public Task<string> ReplyAsync(IReadOnlyList<(string User, string Reply)> history, string prompt, CancellationToken ct, AjaxAttachment? file = null) =>
+    public Task<string> ReplyAsync(IReadOnlyList<(string User, string Reply)> history, string prompt, CancellationToken ct, AjaxAttachment? file = null, bool webEnabled = true) =>
         file?.Image != null && !Vision ? Task.FromResult("Activá Visión en Asistente y reiniciá Ajax.") :
         AnswerAsync(client, history, prompt, token => AjaxContext.DirectReport(prompt)
             ? PcDiagnostics.ReadForChatAsync(prepared.Card, prompt.Contains("cpu", StringComparison.OrdinalIgnoreCase) ||
                 prompt.Contains("procesador", StringComparison.OrdinalIgnoreCase), prompt.Contains("servicio", StringComparison.OrdinalIgnoreCase), token)
-            : diagnostics.ReadAsync(prepared.Card, token), ct, file: file);
+            : diagnostics.ReadAsync(prepared.Card, token), ct, file: file, webEnabled: webEnabled);
 
     internal static async Task<string> AnswerAsync(HttpClient http, IReadOnlyList<(string User, string Reply)> history,
-        string prompt, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null)
+        string prompt, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null, bool webEnabled = true)
     {
         ct.ThrowIfCancellationRequested();
         if (file != null)
@@ -210,6 +229,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
             case AjaxIntent.Private:
                 return "La consulta podría incluir datos privados o es demasiado extensa. Para buscar, escribí /web y un tema breve sin datos personales.";
             case AjaxIntent.Web:
+                if (!webEnabled) return "La búsqueda web está desactivada. Activala en Asistente → Ajustes avanzados.";
                 List<AjaxContext.Result> hits;
                 try
                 {

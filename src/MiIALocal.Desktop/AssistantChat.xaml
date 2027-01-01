@@ -5,14 +5,16 @@
  <Border Background="#FC201F26" BorderBrush="#625E70" BorderThickness="1" CornerRadius="18" Padding="14">
   <DockPanel>
    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-    <Image x:Name="Portrait" RenderOptions.BitmapScalingMode="HighQuality" Width="42" Height="46" Margin="0,0,10,0"/>
     <Button DockPanel.Dock="Right" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" Background="Transparent" Margin="0" Padding="8" Click="HideChat" ToolTip="Cerrar mini chat" AutomationProperties.Name="Cerrar mini chat"/>
     <Button DockPanel.Dock="Right" Content="&#xE713;" FontFamily="Segoe MDL2 Assets" Background="Transparent" Margin="0" Padding="8" Click="Settings" ToolTip="Configurar asistente" AutomationProperties.Name="Configurar asistente"/>
     <Button DockPanel.Dock="Right" Content="&#xE710;" FontFamily="Segoe MDL2 Assets" Background="Transparent" Margin="0" Padding="8" Click="ClearChat" x:Name="NewChat" ToolTip="Nuevo chat" AutomationProperties.Name="Nuevo chat"/>
-    <StackPanel VerticalAlignment="Center">
+    <DockPanel x:Name="ChatHandle" Background="Transparent" Cursor="SizeAll" ToolTip="Arrastrá para mover el mini chat" MouseLeftButtonDown="MoveChat">
+     <Image x:Name="Portrait" RenderOptions.BitmapScalingMode="HighQuality" Width="42" Height="46" Margin="0,0,10,0"/>
+     <StackPanel VerticalAlignment="Center">
      <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
      <TextBlock x:Name="StateLabel" FontSize="12" Foreground="#A4EFD7" TextTrimming="CharacterEllipsis"/>
-    </StackPanel>
+     </StackPanel>
+    </DockPanel>
    </DockPanel>
    <Border DockPanel.Dock="Top" Height="1" Background="#494550"/>
    <Border DockPanel.Dock="Bottom" Background="#393740" CornerRadius="14" Padding="10,6">
