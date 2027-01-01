@@ -43,6 +43,7 @@ internal sealed class AjaxBalance(AjaxMode mode, int budget, long started)
 
 public sealed class AjaxAssistant : IAsyncDisposable
 {
+    internal static readonly DownloadOptions TransferOptions = new(Connections: 16);
     private const string Source = "https://huggingface.co/pewdsiepie/Ajax-9B-GGUF/resolve/9b5d7f1e836ebf8c3d1061264aedfb482ced73ed/";
     internal static readonly DownloadAsset Model = new("ajax-q4", "Ajax 9B", Source + "ajax-base-Q4_K_M.gguf",
         "0484bdb9ce47c5ffc3f2bdee86c1a7a6a91ae3b31a1563baf73d707160b63723", "ajax-base-Q4_K_M.gguf", 5780098720);
@@ -107,7 +108,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
             throw new InvalidOperationException("Ajax requiere el perfil de escritorio RTX 5070 Ti, 5080 o 3090.");
         var folder = DirectoryFor(paths, settings);
         var local = PrivatePaths(paths);
-        var downloader = new VerifiedDownloader(downloads, new DownloadOptions(Connections: 2));
+        var downloader = new VerifiedDownloader(downloads, TransferOptions);
         foreach (var asset in new[] { Model, Adapter })
             await downloader.DownloadAsync(asset, Path.Combine(folder, asset.FileName), progress, ct);
         await new Provisioner(local, downloader).PrepareComponentsAsync(Components(mode), progress, ct);

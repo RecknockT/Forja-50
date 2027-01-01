@@ -16,6 +16,29 @@ static class DownloadTests
             var response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(bytes[(int)start..((int)end + 1)]) };
             response.Content.Headers.ContentRange = new ContentRangeHeaderValue(start, end, bytes.Length); return response;
         }
+        await test("Ajax: reanudar con 16 conexiones sin repetir los bloques completos", async () =>
+        {
+            var profile = AjaxAssistant.TransferOptions;
+            assert(profile.Connections == 16 && profile.ChunkBytes == 64 * 1024 * 1024, "Perfil incompatible con los parciales de Ajax.");
+            var small = profile with { ChunkBytes = 4096, ParallelThreshold = 1 };
+            var destination = Path.Combine(root, "ajax-resume.bin");
+            await File.WriteAllBytesAsync(destination + ".part", bytes[..4096]);
+            var directory = VerifiedDownloader.ChunkDirectory(asset, destination, small.ChunkBytes);
+            Directory.CreateDirectory(directory);
+            await File.WriteAllBytesAsync(Path.Combine(directory, "8192-12287.bin"), bytes[8192..12288]);
+            var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int calls = 0;
+            using var client = new HttpClient(new AsyncHandler(async (request, ct) =>
+            {
+                var from = request.Headers.Range!.Ranges.Single().From;
+                assert(from >= 4096 && from != 8192, "Se volvió a pedir un bloque completo.");
+                if (Interlocked.Increment(ref calls) == 16) barrier.TrySetResult();
+                await barrier.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                return Range(request);
+            }));
+            await new VerifiedDownloader(client, small).DownloadAsync(asset, destination, null, default);
+            assert(calls == 23 && (await File.ReadAllBytesAsync(destination)).SequenceEqual(bytes), "Reanudación incompleta.");
+        });
         await test("Paralelo: cuatro conexiones, orden correcto, velocidad y ETA", async () =>
         {
             var active = 0; var peak = 0; var destination = Path.Combine(root, "parallel.bin");
