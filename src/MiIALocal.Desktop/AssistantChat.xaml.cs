@@ -18,6 +18,7 @@ public partial class AssistantChat : Window
     private AjaxConversation conversation = new();
     private CancellationTokenSource? sending;
     internal bool IsResponding => sending != null;
+    internal event Action? TurnFinished;
     internal event Action? ChatMoved;
     internal bool DraggingChat { get; private set; }
 
@@ -81,7 +82,8 @@ public partial class AssistantChat : Window
     private void Sync()
     {
         var ready = engine?.Alive == true;
-        StateLabel.Text = sending != null ? "Pensando…" : ready ? "Ajax 9B · En línea" : "Ajax 9B · Sin conexión";
+        StateLabel.Text = sending != null ? "Pensando…" : engine?.Suspended == true ? "Ajax 9B · En suspensión" :
+            ready ? "Ajax 9B · En línea" : "Ajax 9B · Sin conexión";
         Send.IsEnabled = !reading && (ready || sending != null);
         Attach.IsEnabled = !reading && sending == null;
         Attached.Visibility = attachment == null ? Visibility.Collapsed : Visibility.Visible;
@@ -446,6 +448,12 @@ public partial class AssistantChat : Window
             motion.Speak(reply.Length);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { Bubble("Respuesta cancelada.", false); }
+        catch (Exception) when (engine?.Suspended == true)
+        {
+            if (Prompt.Text.Length == 0) Prompt.Text = question;
+            attachment ??= file;
+            Bubble("Ajax no pudo reactivarse. Revisá la memoria disponible y volvé a enviar el mensaje.", false);
+        }
         catch (Exception) { Bubble("Ajax no pudo responder. Revisá el motor en Asistente.", false); }
         finally
         {
@@ -453,6 +461,7 @@ public partial class AssistantChat : Window
             motion.Think(false);
             sending = null;
             Sync();
+            TurnFinished?.Invoke();
         }
     }
 }

@@ -89,11 +89,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.59-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.60-dev · Windows 11 x64 · 32 GB de RAM
 
-            - El mini chat y el avatar se mueven juntos al arrastrar cualquiera de los dos.
-            - El chat se abre hacia el lado con más espacio y cambia de lado al llegar al borde de la pantalla.
-            - Si no hay espacio a los costados, el chat se ubica arriba o abajo del avatar.
+            - Ajax libera la memoria del modelo después de 30 minutos sin consultas. El avatar y el historial quedan disponibles.
+            - El siguiente mensaje reactiva el asistente y se envía automáticamente con el perfil adecuado para el equipo.
+            - Las respuestas en curso siguen hasta terminar. Si detenés Ajax a mano, queda apagado hasta que lo inicies.
             - NVIDIA · Elegí los archivos Forja-50 habituales. Se mantienen los perfiles y motores de la edición NVIDIA.
             - AMD experimental · Elegí los archivos Forja-50-AMD para Radeon RX 5700 XT de 8 GB, RX 9060 de 8 GB y RX 9060 XT de 8 o 16 GB.
             - La edición AMD incluye Ajax y el chat adaptativo de Gromi con Vulkan y CPU. No incluye programación ni generación de imágenes. Las pruebas en placas Radeon físicas siguen pendientes.

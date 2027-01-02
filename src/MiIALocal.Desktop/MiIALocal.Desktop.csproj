@@ -5,7 +5,7 @@
     <AssemblyName>Forja 50</AssemblyName><ApplicationIcon>Assets\app.ico</ApplicationIcon><Product>Forja 50</Product><Title>Forja 50</Title><ApplicationManifest>app.manifest</ApplicationManifest>
     <OutputPath Condition="'$(ForjaDevelopment)' == 'true'">bin/dev/$(Configuration)/</OutputPath>
     <DefineConstants Condition="'$(ForjaDevelopment)' == 'true'">$(DefineConstants);FORJA_DEVELOPMENT</DefineConstants>
-    <Version>0.5.59</Version><AssemblyVersion>0.5.59.0</AssemblyVersion>
+    <Version>0.5.60</Version><AssemblyVersion>0.5.60.0</AssemblyVersion>
   </PropertyGroup>
   <ItemGroup><Using Remove="System.Drawing;System.Windows.Forms" /></ItemGroup>
   <PropertyGroup Condition="'$(ForjaEdition)' == 'AMD'">

@@ -14,6 +14,7 @@ public partial class MainWindow
     private sealed record Companion(string Name = "Forjita", int Size = 1, AjaxMode Mode = AjaxMode.Automatic, bool Custom = false, bool Gif = false, bool Vision = true, CompanionKind Avatar = CompanionKind.Fox, int AvatarPixels = 0,
         bool AllowImages = true, bool WebSearch = true);
     private readonly System.Windows.Threading.DispatcherTimer sizeSave = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly System.Windows.Threading.DispatcherTimer ajaxIdle = new() { Interval = AjaxAssistant.IdleTimeout };
     private AssistantMotion? motion;
     private AssistantPortrait? customPortrait;
     private Companion companion = new();
@@ -116,6 +117,13 @@ public partial class MainWindow
         {
             chatLeads = true;
             PositionMini();
+        };
+        ajaxIdle.Tick += SuspendIdleAjax;
+        mini.TurnFinished += () =>
+        {
+            if (closing || stoppingAjax || ajax == null) return;
+            RestartAjaxIdleTimer();
+            UpdateAssistant();
         };
         mini.LoadHistory(paths);
         AssistantPreview.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Source") { Source = sprite });
@@ -334,7 +342,8 @@ public partial class MainWindow
         AssistantAction.Content = stoppingAjax ? "Deteniendo…" : active ? "Cancelar" : ready ? "Detener Ajax" :
             missing > 0 ? $"Descargar e iniciar · {missing / 1e9:0.00} GB" : "Iniciar Ajax";
         AssistantStatus.Text = unavailable ? AmdEdition.Enabled ? hardware?.Problem ?? AmdEdition.Requirement : "Ajax no está disponible en la RTX 4080 experimental." :
-            ready ? $"Ajax activo en {ajax!.Device}. Ocultar el avatar no detiene el motor." :
+            ready && ajax!.Suspended ? "Ajax en suspensión. Enviá un mensaje para volver a activarlo." :
+            ready ? $"Ajax activo en {ajax!.Device}. Se suspende tras {AjaxAssistant.IdleTimeout.TotalMinutes:0} minutos sin consultas." :
             assistantNote.Length > 0 ? assistantNote : companion.Mode switch
             {
                 AjaxMode.Cpu => "8K de contexto · CPU con cuatro hilos. Puede responder más lento.",
@@ -390,6 +399,36 @@ public partial class MainWindow
         await pendingAjax;
     }
 
+    private void RestartAjaxIdleTimer()
+    {
+        ajaxIdle.Stop();
+        if (ajax is not { Alive: true, Suspended: false }) return;
+        ajaxIdle.Interval = AjaxAssistant.IdleTimeout;
+        ajaxIdle.Start();
+    }
+
+    private async void SuspendIdleAjax(object? sender, EventArgs e)
+    {
+        ajaxIdle.Stop();
+        if (closing || exiting || stoppingAjax || mini?.IsResponding == true) return;
+        if (ajaxStart != null)
+        {
+            // Un ajuste automático del perfil no cuenta como una consulta.
+            ajaxIdle.Interval = TimeSpan.FromSeconds(5);
+            ajaxIdle.Start();
+            return;
+        }
+        if (ajax is not { Alive: true, Suspended: false } current) return;
+        try
+        {
+            await current.SuspendAsync();
+            if (closing || current != ajax || !current.Suspended) return;
+            UpdateAssistant();
+            if (!AmdEdition.Enabled) await RefreshMemoryAsync();
+        }
+        catch (Exception ex) { LogError(ex); }
+    }
+
     private void AdjustAssistantMemory(int index, long free)
     {
         if (closing || exiting || stoppingAjax || ajaxStart != null || ajax is not { Alive: true } current) return;
@@ -419,6 +458,7 @@ public partial class MainWindow
             ajax = previous == null
                 ? await AjaxAssistant.StartAsync(paths, settings, http, companion.Mode, report, source.Token, companion.Vision)
                 : await previous.ReloadAsync(target, report, source.Token);
+            if (previous == null) RestartAjaxIdleTimer();
             assistantNote = "";
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { assistantNote = "Preparación cancelada. Podés retomarla."; }
@@ -433,6 +473,7 @@ public partial class MainWindow
     private async Task StopAjaxAsync()
     {
         stoppingAjax = true;
+        ajaxIdle.Stop();
         mini?.Cancel();
         var current = ajax;
         ajax = null;

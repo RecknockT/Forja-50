@@ -81,8 +81,10 @@ public sealed class AjaxAssistant : IAsyncDisposable
     private readonly SemaphoreSlim turn = new(1, 1);
     private readonly CancellationTokenSource lifetime = new();
     private bool switching;
-    public bool Alive => !lifetime.IsCancellationRequested && (switching || session?.Server.HasExited == false);
-    public string Device => session is not { } s ? "Cambiando motor…" :
+    public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
+    public bool Suspended { get; private set; }
+    public bool Alive => !lifetime.IsCancellationRequested && (Suspended || switching || session?.Server.HasExited == false);
+    public string Device => Suspended ? "En suspensión · Se activa al enviar" : session is not { } s ? "Cambiando motor…" :
         s.Gaming ? "Juego · CPU con 2 hilos" : s.Budget == 0 ? "CPU" : $"{(AmdEdition.Enabled ? "Vulkan" : "GPU")} + RAM · objetivo {s.Budget / 1024d:0.#} GiB de VRAM";
     internal static readonly DownloadAsset Projector = new("ajax-mmproj", "Visión de Ajax", Source + "mmproj-ajax-f16.gguf",
         "c8cdf77cfff9640da21570a7cd9a520eba6385d38f4fd825a3b1a9c6dde16ec9", "mmproj-ajax-f16.gguf", 918165440);
@@ -279,6 +281,20 @@ public sealed class AjaxAssistant : IAsyncDisposable
     private AjaxConversation fallback = new();
     public void ClearChatContext() => fallback = new();
 
+    public async Task SuspendAsync()
+    {
+        if (!turn.Wait(0)) return;
+        try
+        {
+            if (lifetime.IsCancellationRequested || session is not { } current) return;
+            Suspended = true;
+            session = null;
+            visualUntil = 0;
+            await current.DisposeAsync();
+        }
+        finally { turn.Release(); }
+    }
+
     public async Task<string> ReplyAsync(IReadOnlyList<(string User, string Reply)> history, string prompt, CancellationToken ct,
         AjaxAttachment? file = null, bool webEnabled = true, IProgress<string>? stage = null, List<Uri>? links = null,
         Action<string>? onText = null, AjaxConversation? conversation = null)
@@ -287,8 +303,21 @@ public sealed class AjaxAssistant : IAsyncDisposable
         await turn.WaitAsync(linked.Token);
         try
         {
-            var current = session ?? throw new InvalidOperationException("Reiniciá Ajax.");
             if (file?.IsPdf == true) file = AjaxPdf.SelectPages(file, prompt);
+            if (Suspended)
+            {
+                var visual = file?.NeedsVision == true;
+                if (visual && !Vision) return "Activá Visión en los ajustes avanzados de Asistente.";
+                stage?.Report(visual ? "Reactivando Ajax con visión…" : "Reactivando Ajax…");
+                if (visual)
+                    await CheckWeightAsync(prepared.Local, prepared.Folder, Projector, prepared.Downloader,
+                        new Progress<PreparationProgress>(p => stage?.Report(p.Stage)), linked.Token);
+                var capacity = AjaxBalance.Capacity(prepared.Mode, prepared.Card.TotalMiB);
+                session = await OpenSessionAsync(prepared, capacity, null, linked.Token, GameMode(prepared.Mode), visual);
+                balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming, prepared.Card.TotalMiB);
+                Suspended = false;
+            }
+            var current = session ?? throw new InvalidOperationException("Reiniciá Ajax.");
             conversation ??= fallback;
             if (file?.NeedsVision != true) return await RespondAsync(conversation, current.Client, history, prompt, linked.Token, file, webEnabled, stage, links, onText);
             if (!Vision) return "Activá Visión en los ajustes avanzados de Asistente.";
@@ -538,6 +567,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
         await turn.WaitAsync();
         try
         {
+            Suspended = false;
             if (session != null) await session.DisposeAsync();
             session = null;
         }

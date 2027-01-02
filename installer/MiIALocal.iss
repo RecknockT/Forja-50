@@ -6,7 +6,7 @@
   #define SetupOutput "..\artifacts"
 #endif
 #ifndef AppVersionText
-  #define AppVersionText "0.5.59-dev"
+  #define AppVersionText "0.5.60-dev"
 #endif
 [Setup]
 #ifdef ForjaAMD
