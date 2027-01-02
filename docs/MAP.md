@@ -1,5 +1,7 @@
 # Forja 50 · Mapa del repositorio
 
+[Forja 50 AMD experimental · Ajax y Gromi con Vulkan](AMD.md)
+
 [Ajax · Etapa A](AJAX-ETAPA-A.md) · [Tiempos y memoria por ronda](ajax-etapa-a.csv)
 
 [Ajax · Etapa B](AJAX-ETAPA-B.md)

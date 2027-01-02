@@ -58,6 +58,7 @@ public static class AppUpdates
             var newer = number > currentNumber || number == currentNumber && current.EndsWith("-dev", StringComparison.Ordinal) && !version.EndsWith("-dev", StringComparison.Ordinal);
             if (!newer || best is not null && (Number(best.Version) > number || Number(best.Version) == number && !best.Version.EndsWith("-dev", StringComparison.Ordinal))) continue;
             var files = new[] { $"Forja-50-{version}-" + (portable ? "Portable-win-x64.zip" : "Setup.exe"), $"Mi-IA-Local-{version}-" + (portable ? "win-x64.zip" : "Setup.exe") };
+            if (AmdEdition.Enabled) files = [$"Forja-50-AMD-{version}-" + (portable ? "Portable-win-x64.zip" : "Setup.exe")];
             foreach (var asset in release.GetProperty("assets").EnumerateArray())
             {
                 var file = asset.GetProperty("name").GetString()!;

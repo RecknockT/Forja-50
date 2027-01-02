@@ -305,7 +305,7 @@ public partial class MainWindow
         if (mini == null || sprite == null) return;
         var ready = ajax?.Alive == true;
         var active = ajaxStart != null;
-        var unavailable = GpuProfiles.Is4080(settings);
+        var unavailable = AmdEdition.Enabled ? hardware?.SelectedGpu == null || hardware.Problem != null : GpuProfiles.Is4080(settings);
         AssistantToggle.Content = mascot!.IsVisible ? "Ocultar avatar" : "Mostrar avatar";
         AssistantDevice.IsEnabled = !active && !ready && !stoppingAjax;
         AssistantVision.IsEnabled = AssistantDevice.IsEnabled;
@@ -315,7 +315,7 @@ public partial class MainWindow
         var missing = active || ready ? 0 : AjaxAssistant.MissingBytes(paths, settings, companion.Mode);
         AssistantAction.Content = stoppingAjax ? "Deteniendo…" : active ? "Cancelar" : ready ? "Detener Ajax" :
             missing > 0 ? $"Descargar e iniciar · {missing / 1e9:0.00} GB" : "Iniciar Ajax";
-        AssistantStatus.Text = unavailable ? "Ajax no está disponible en la RTX 4080 experimental." :
+        AssistantStatus.Text = unavailable ? AmdEdition.Enabled ? hardware?.Problem ?? AmdEdition.Requirement : "Ajax no está disponible en la RTX 4080 experimental." :
             ready ? $"Ajax activo en {ajax!.Device}. Ocultar el avatar no detiene el motor." :
             assistantNote.Length > 0 ? assistantNote : companion.Mode switch
             {

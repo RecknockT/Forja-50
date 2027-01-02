@@ -19,7 +19,7 @@ jobs:
   build:
     name: Probar y generar Setup + portable
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     env:
       FORJA_TEST_PYTHON: python
     defaults:
@@ -64,7 +64,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-manifiesto
-          path: artifacts/paquete-*/paquete.json
+          path: artifacts/paquete-*/paquete*.json
           compression-level: 0
           if-no-files-found: error
           retention-days: 30
@@ -89,33 +89,33 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.54-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.55-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Ajax conserva el contexto del chat, las fuentes recientes y las mediciones al cambiar de perfil. Un chat nuevo empieza sin esos datos.
-            - Las repreguntas pueden aprovechar el principio y el final de una respuesta larga y las fuentes del tema en curso.
-            - El perfil de juego reutiliza instrucciones entre turnos. Mencionar a tu equipo de juego ya no activa por sí solo la lectura de procesos.
-            - Pruebas con Ajax local y Warzone cerrado. Queda pendiente medir el impacto en FPS durante una partida.
+            - NVIDIA · Elegí los archivos Forja-50 habituales. Se mantienen los perfiles y motores de la edición NVIDIA.
+            - AMD experimental · Elegí los archivos Forja-50-AMD para Radeon RX 5700 XT de 8 GB, RX 9060 de 8 GB y RX 9060 XT de 8 o 16 GB.
+            - La edición AMD incluye Ajax y el chat adaptativo de Gromi con Vulkan y CPU. No incluye programación ni generación de imágenes. Las pruebas en placas Radeon físicas siguen pendientes.
+            - Cada edición tiene instalador, portable, carpeta de datos y actualizaciones propias. Para verificar los archivos usá paquete.json en NVIDIA y paquete-amd.json en AMD.
             - Sin pesos de IA ni firma de editor. Pruebas físicas de RTX 5070 Ti, 4080 y 3090 pendientes.
         run: |
           python3 - <<'PY'
           import hashlib, json, os, pathlib
           root = pathlib.Path('dist')
-          manifests = list(root.rglob('paquete.json'))
-          assert len(manifests) == 1, 'Se esperaba un manifiesto'
-          manifest = json.loads(manifests[0].read_text(encoding='utf-8-sig'))
-          assert manifest['SourceCommit'] == os.environ['GITHUB_SHA'], 'Commit de origen incorrecto'
-          assert 'v' + manifest['Version'] == os.environ['RELEASE_TAG'], 'Version incorrecta'
-          for item in (manifest, manifest['Setup']):
-              matches = list(root.rglob(item['File']))
-              assert len(matches) == 1, 'Paquete ausente o duplicado'
-              package = matches[0]
-              assert package.stat().st_size == item['Bytes'], 'Tamano incorrecto'
-              digest = hashlib.sha256()
-              with package.open('rb') as stream:
-                  for block in iter(lambda: stream.read(1024 * 1024), b''):
-                      digest.update(block)
-              assert digest.hexdigest() == item['Sha256'], 'SHA-256 incorrecto'
+          for filename, prefix in [('paquete.json', 'Forja-50'), ('paquete-amd.json', 'Forja-50-AMD')]:
+              manifests = list(root.rglob(filename))
+              assert len(manifests) == 1, 'Manifiesto ausente o duplicado'
+              manifest = json.loads(manifests[0].read_text(encoding='utf-8-sig'))
+              version = manifest['Version']
+              assert manifest['SourceCommit'] == os.environ['GITHUB_SHA'], 'Commit incorrecto'
+              assert 'v' + version == os.environ['RELEASE_TAG'], 'Version incorrecta'
+              for item, suffix in [(manifest, 'Portable-win-x64.zip'), (manifest['Setup'], 'Setup.exe')]:
+                  assert item['File'] == f'{prefix}-{version}-{suffix}', 'Edicion incorrecta'
+                  matches = list(root.rglob(item['File']))
+                  assert len(matches) == 1, 'Paquete ausente o duplicado'
+                  package = matches[0]
+                  assert package.stat().st_size == item['Bytes'], 'Tamano incorrecto'
+                  with package.open('rb') as stream:
+                      assert hashlib.file_digest(stream, 'sha256').hexdigest() == item['Sha256'], 'SHA-256 incorrecto'
           PY
-          mapfile -d '' packages < <(find dist -type f \( -name '*-Setup.exe' -o -name '*-win-x64.zip' -o -name 'paquete.json' \) -print0)
-          test "${#packages[@]}" -eq 3
+          mapfile -d '' packages < <(find dist -type f \( -name '*-Setup.exe' -o -name '*-win-x64.zip' -o -name 'paquete.json' -o -name 'paquete-amd.json' \) -print0)
+          test "${#packages[@]}" -eq 6
           gh release create "$RELEASE_TAG" "${packages[@]}" --verify-tag --prerelease --title "Forja 50 $RELEASE_TAG" --notes "$RELEASE_NOTES"

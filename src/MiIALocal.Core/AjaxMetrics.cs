@@ -155,6 +155,15 @@ internal sealed class AjaxMetrics
 
     private static async Task<Graphics?> GraphicsAsync(GpuInfo card, CancellationToken ct)
     {
+        if (AmdEdition.Enabled)
+        {
+            try
+            {
+                var v = await HardwareDetector.ReadMemoryAsync(card.Index, ct);
+                return new(v.UsedMiB, v.FreeMiB, null, "Vulkan · sin sensores de temperatura ni potencia");
+            }
+            catch (IOException) { return null; }
+        }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(3000);
         try

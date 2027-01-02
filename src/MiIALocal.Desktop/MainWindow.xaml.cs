@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         InitializeComponent(); System.Windows.Controls.ToolTipService.SetShowOnDisabled(StartButton, true); NativeWindowTheme.Attach(this); this.paths = paths; settings = paths.LoadSettings();
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
         SyncInstalledGlimmer();
-        PreviewKeyDown += ChatShortcut;
+        if (!AmdEdition.Enabled) PreviewKeyDown += ChatShortcut;
         replyTimer.Tick += CheckReply;
         Deactivated += (_, _) =>
         {
@@ -96,11 +96,12 @@ public partial class MainWindow : Window
         // Choose the first frame before Loaded yields to hardware detection.
         var historyTest = App.Argument("--smoke-history") != null && App.Argument("--data-root") != null;
         var normalLaunch = !App.Arguments.Any(arg => arg.StartsWith("--smoke-") || arg.StartsWith("--preview"));
-        if (CanBrowse && (historyTest || normalLaunch && provisioner.IsPrepared(settings)))
+        if (!AmdEdition.Enabled && CanBrowse && (historyTest || normalLaunch && provisioner.IsPrepared(settings)))
             SetChatLayout(true, opening: true);
         else SetDesk(false);
         Loaded += async (_, _) =>
         {
+            if (AmdEdition.Enabled) { await LoadAmdAsync(); return; }
             if (App.Argument("--smoke-visual") is { } visualReport && App.Argument("--data-root") is not null)
             { await SmokeVisualModesAsync(visualReport); exiting = true; Close(); return; }
             if (App.Argument("--smoke-cleanup-all") is { } cleanupReport && App.Argument("--data-root") is not null)
@@ -251,9 +252,10 @@ public partial class MainWindow : Window
         verificationTimer.Tick += async (_, _) => await VerifyCurrentTurnAsync();
         verificationTimer.Start();
         Closed += (_, _) => verificationTimer.Stop();
-        memoryTimer.Tick += async (_, _) => await RefreshMemoryAsync(); memoryTimer.Start();
+        memoryTimer.Tick += async (_, _) => { if (AmdEdition.Enabled) await RefreshAmdAsync(); else await RefreshMemoryAsync(); }; memoryTimer.Start();
         Closed += (_, _) => { updateTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel(); memoryLifetime.Dispose(); };
         UpdateConfigurationSummary(); synchronizingProfile = false;
+        if (AmdEdition.Enabled) ConfigureAmdHome();
     }
     private async Task SmokeHistoryAsync(string report)
     {
@@ -822,6 +824,12 @@ public partial class MainWindow : Window
     }
     private void RefreshControls()
     {
+        if (AmdEdition.Enabled)
+        {
+            UpdateButton.IsEnabled = UpdateBadge.IsEnabled = !busy && !closing;
+            RefreshGromi();
+            return;
+        }
 #if FORJA_DEVELOPMENT
         SelectLocalDefault();
 #endif

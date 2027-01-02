@@ -15,14 +15,14 @@ public sealed class AjaxConversation
 }
 
 // Presupuesto de capas, no consumo medido. La lectura global incluye el propio Ajax.
-internal sealed class AjaxBalance(AjaxMode mode, int budget, long started, bool gaming = false)
+internal sealed class AjaxBalance(AjaxMode mode, int budget, long started, bool gaming = false, long totalMiB = 0)
 {
     private long? gameChange;
     private int direction;
     private long since;
-    public static int Capacity(AjaxMode mode) => mode switch
+    public static int Capacity(AjaxMode mode, long totalMiB = 0) => mode switch
     {
-        AjaxMode.Automatic => 8192,
+        AjaxMode.Automatic => AmdEdition.Enabled && totalMiB < 12000 ? 6144 : 8192,
         AjaxMode.Mixed => 4096,
         _ => 0
     };
@@ -34,16 +34,16 @@ internal sealed class AjaxBalance(AjaxMode mode, int budget, long started, bool 
             direction = 0;
             gameChange ??= now;
             if (busy || now - gameChange < (gameDetected ? 4000 : 30000)) return null;
-            return gameDetected ? 0 : Capacity(mode);
+            return gameDetected ? 0 : Capacity(mode, totalMiB);
         }
         gameChange = null;
         if (gaming) return null;
         var available = Math.Min(freeRam, freeCommit);
         var reduce = freeGpu < 1024 && budget > 0;
-        var increase = freeGpu >= (budget == 0 ? 4096 : 3072) && budget < Capacity(mode);
+        var increase = freeGpu >= (budget == 0 ? 4096 : 3072) && budget < Capacity(mode, totalMiB);
         // Reservar margen para las capas que pasarían a RAM. Nunca forzar un cambio sin espacio.
         var target = reduce ? Math.Max(0, budget - 2048) :
-            increase ? Math.Min(Capacity(mode), budget + (int)freeGpu - 1536) : budget;
+            increase ? Math.Min(Capacity(mode, totalMiB), budget + (int)freeGpu - 1536) : budget;
         if (target < 1536) target = 0;
         var next = Math.Sign(target - budget);
         if (busy || freeGpu < 0 || available < 1024 + Math.Max(0, budget - target)) next = 0;
@@ -83,7 +83,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
     private bool switching;
     public bool Alive => !lifetime.IsCancellationRequested && (switching || session?.Server.HasExited == false);
     public string Device => session is not { } s ? "Cambiando motor…" :
-        s.Gaming ? "Juego · CPU con 2 hilos" : s.Budget == 0 ? "CPU" : $"GPU + RAM · objetivo {s.Budget / 1024d:0.#} GiB de VRAM";
+        s.Gaming ? "Juego · CPU con 2 hilos" : s.Budget == 0 ? "CPU" : $"{(AmdEdition.Enabled ? "Vulkan" : "GPU")} + RAM · objetivo {s.Budget / 1024d:0.#} GiB de VRAM";
     internal static readonly DownloadAsset Projector = new("ajax-mmproj", "Visión de Ajax", Source + "mmproj-ajax-f16.gguf",
         "c8cdf77cfff9640da21570a7cd9a520eba6385d38f4fd825a3b1a9c6dde16ec9", "mmproj-ajax-f16.gguf", 918165440);
     private static readonly DownloadAsset[] Weights = [Model, Adapter];
@@ -97,7 +97,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
     private AjaxAssistant(Session running, Prepared setup)
     {
         (session, prepared) = (running, setup);
-        balance = new(setup.Mode, running.Budget, Environment.TickCount64, running.Gaming);
+        balance = new(setup.Mode, running.Budget, Environment.TickCount64, running.Gaming, setup.Card.TotalMiB);
     }
 
     private long visualUntil;
@@ -123,7 +123,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
 
     private static string DirectoryFor(AppPaths paths, AppSettings settings) =>
         Path.Combine(paths.ModelDirectoryPath(settings), "Ajax-9B");
-    private static DownloadAsset[] Components(AjaxMode mode) => mode == AjaxMode.Cpu ? [Engine] : [InklingProfile.Engine, InklingProfile.Cuda, Engine];
+    internal static DownloadAsset[] Components(AjaxMode mode) => mode == AjaxMode.Cpu ? [Engine] : [.. AmdEdition.Components, Engine];
     private static AppPaths PrivatePaths(AppPaths paths) => new(Path.Combine(paths.Root, "assistant", "ajax"));
     // llama.cpp recibe el margen libre deseado, no la cantidad de memoria a ocupar.
     internal static int? FitMargin(AjaxMode mode, long freeMiB) =>
@@ -139,12 +139,12 @@ public sealed class AjaxAssistant : IAsyncDisposable
     }
     private static bool Present(string file, DownloadAsset asset) => File.Exists(file) && new FileInfo(file).Length == asset.Bytes;
 
-    internal static string[] Arguments(string folder, int port, string key, int? gpu, int? margin, bool vision = true, int budget = 8192, bool gaming = false) =>
+    internal static string[] Arguments(string folder, int port, string key, int? gpu, int? margin, bool vision = true, int budget = 8192, bool gaming = false, string? vulkan = null) =>
         ["--model", Path.Combine(folder, Model.FileName), "--lora", Path.Combine(folder, Adapter.FileName),
          "--alias", "ajax", "--host", "127.0.0.1", "--port", port.ToString(), "--api-key", key, "--no-ui",
          "--ctx-size", "8192", "--parallel", "1", "--jinja", "--n-gpu-layers", gpu.HasValue ? "auto" : "0",
-         .. gpu.HasValue ? new[] { "--device", $"CUDA{gpu}", "--fit", "on",
-             "--fit-target", margin!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), "--flash-attn", "on" }
+         .. gpu.HasValue ? new[] { "--device", AmdEdition.Enabled ? vulkan ?? throw new IOException("Falta el dispositivo Vulkan.") : $"CUDA{gpu}", "--fit", "on",
+             "--fit-target", margin!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), "--flash-attn", AmdEdition.Enabled ? "auto" : "on" }
              : new[] { "--fit", "off" },
          .. vision ? new[] { "--mmproj", Path.Combine(folder, Projector.FileName), "--image-max-tokens", "1024" } : Array.Empty<string>(),
          .. vision && (!gpu.HasValue || budget < 8192 || margin > 1536) ? new[] { "--no-mmproj-offload" } : Array.Empty<string>(),
@@ -180,7 +180,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
     {
         var hardware = await HardwareDetector.DetectAsync(ct);
         if (hardware.SelectedGpu is not { IsSupported: true, IsRtx4080: false, HasRequiredMemory: true } || hardware.Problem != null)
-            throw new InvalidOperationException("Ajax requiere el perfil de escritorio RTX 5070 Ti, 5080 o 3090.");
+            throw new InvalidOperationException(AmdEdition.Enabled ? hardware.Problem ?? AmdEdition.Requirement : "Ajax requiere el perfil de escritorio RTX 5070 Ti, 5080 o 3090.");
         var folder = DirectoryFor(paths, settings);
         var local = PrivatePaths(paths);
         var downloader = new VerifiedDownloader(downloads, TransferOptions);
@@ -197,7 +197,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
             await PrepareWeights();
             await components.PrepareComponentsAsync(Components(mode), progress, ct);
         }
-        return await LaunchAsync(new(local, folder, hardware.SelectedGpu, mode, vision) { Downloader = downloader }, AjaxBalance.Capacity(mode), progress, ct, GameMode(mode));
+        return await LaunchAsync(new(local, folder, hardware.SelectedGpu, mode, vision) { Downloader = downloader }, AjaxBalance.Capacity(mode, hardware.SelectedGpu.TotalMiB), progress, ct, GameMode(mode));
     }
 
     public async Task<AjaxAssistant> ReloadAsync(int target, IProgress<PreparationProgress> progress, CancellationToken ct)
@@ -220,6 +220,18 @@ public sealed class AjaxAssistant : IAsyncDisposable
     private static async Task<Session> OpenSessionAsync(Prepared setup, int target,
         IProgress<PreparationProgress>? progress, CancellationToken ct, bool gaming, bool vision)
     {
+        try { return await OpenBackendAsync(setup, target, progress, ct, gaming, vision); }
+        catch (Exception e) when (AmdEdition.Enabled && !gaming && target > 0 && !ct.IsCancellationRequested &&
+            e is IOException or TimeoutException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            progress?.Report(new("Vulkan no disponible. Iniciando Ajax en CPU…"));
+            return await OpenBackendAsync(setup, 0, progress, ct, false, vision);
+        }
+    }
+
+    private static async Task<Session> OpenBackendAsync(Prepared setup, int target,
+        IProgress<PreparationProgress>? progress, CancellationToken ct, bool gaming, bool vision)
+    {
         var (local, folder, card, mode, _) = setup;
         if (gaming) target = 0;
         var index = card.Index;
@@ -230,7 +242,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
         var budget = margin.HasValue ? Math.Min(target, (int)free - margin.Value) : 0;
         if (budget < 1536) budget = 0;
         if (budget == 0) margin = null;
-        else if (target < AjaxBalance.Capacity(mode)) margin = (int)free - budget;
+        else if (AmdEdition.Enabled || target < AjaxBalance.Capacity(mode, card.TotalMiB)) margin = (int)free - budget;
         var gpu = margin.HasValue;
         var required = Math.Max(2048, 8192 - budget + (gpu ? 1024 : 0)) + (vision ? 1024 : 0);
         // En CPU con mmap los pesos se respaldan con el archivo. Reservar RAM física
@@ -241,9 +253,11 @@ public sealed class AjaxAssistant : IAsyncDisposable
         progress?.Report(new(gaming ? "Perfil de juego · Cargando Ajax en CPU…" : gpu ? "Ajustando las capas de Ajax a la VRAM disponible…" : "Cargando Ajax en CPU…"));
         var port = RuntimeSupervisor.FreePort();
         var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        var directory = Path.Combine(local.Runtime, gpu ? InklingProfile.Engine.Id : Engine.Id);
-        var process = OwnedProcess.Start(Path.Combine(directory, "llama-server.exe"), Arguments(folder, port, key, gpu ? index : null, margin, vision, budget, gaming),
-            directory, Path.Combine(local.Logs, "assistant-ajax"), gpu ? new Dictionary<string,string>
+        var directory = Path.Combine(local.Runtime, gpu ? AmdEdition.Engine.Id : Engine.Id);
+        var exe = Path.Combine(directory, "llama-server.exe");
+        var device = gpu && AmdEdition.Enabled ? await AmdEdition.DeviceAsync(exe, ct) : null;
+        var process = OwnedProcess.Start(exe, Arguments(folder, port, key, gpu ? index : null, margin, vision, budget, gaming, device),
+            directory, Path.Combine(local.Logs, "assistant-ajax"), gpu && !AmdEdition.Enabled ? new Dictionary<string,string>
             { ["PATH"] = local.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") } : null);
         var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
@@ -278,7 +292,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
             conversation ??= fallback;
             if (file?.NeedsVision != true) return await RespondAsync(conversation, current.Client, history, prompt, linked.Token, file, webEnabled, stage, links, onText);
             if (!Vision) return "Activá Visión en los ajustes avanzados de Asistente.";
-            var target = current.Gaming ? AjaxBalance.Capacity(prepared.Mode) : current.Budget;
+            var target = current.Gaming ? AjaxBalance.Capacity(prepared.Mode, prepared.Card.TotalMiB) : current.Budget;
             var gaming = GameMode(prepared.Mode);
             if (!current.Visual)
             {
@@ -297,7 +311,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 {
                     stage?.Report("Cargando Visión…");
                     session = await OpenSessionAsync(prepared, target, null, linked.Token, gaming, true);
-                    balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming);
+                    balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming, prepared.Card.TotalMiB);
                 }
                 stage?.Report(file.IsPdf ? "Analizando PDF…" : "Analizando imagen…");
                 var answer = await RespondAsync(conversation, session.Client, history, prompt, linked.Token, file, false, stage, onText: onText);
@@ -316,7 +330,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
                     stage?.Report("Volviendo al chat…");
                     if (session != null) await session.DisposeAsync();
                     session = await OpenSessionAsync(prepared, target, null, lifetime.Token, GameMode(prepared.Mode), false);
-                    balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming);
+                    balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming, prepared.Card.TotalMiB);
                 }
             }
         }

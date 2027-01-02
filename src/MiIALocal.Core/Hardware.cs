@@ -9,8 +9,8 @@ public sealed record GpuInfo(int Index, string Name, long TotalMiB, long FreeMiB
     public bool IsRtx3090 => Name == "NVIDIA GeForce RTX 3090";
     public bool IsRtx4080 => Name == "NVIDIA GeForce RTX 4080";
     public bool IsRtx50 => Name is "NVIDIA GeForce RTX 5080" or "NVIDIA GeForce RTX 5070 Ti";
-    public bool IsSupported => IsRtx50 || IsRtx4080 || IsRtx3090;
-    public bool HasRequiredMemory => TotalMiB >= (IsRtx3090 ? 23000 : 15000);
+    public bool IsSupported => AmdEdition.Enabled ? AmdEdition.Matches(Name, TotalMiB) : IsRtx50 || IsRtx4080 || IsRtx3090;
+    public bool HasRequiredMemory => AmdEdition.Enabled ? AmdEdition.Matches(Name, TotalMiB) : TotalMiB >= (IsRtx3090 ? 23000 : 15000);
     public string Profile => Name switch { "NVIDIA GeForce RTX 4080" => "RTX 4080 · escritorio · 16 GB · experimental", "NVIDIA GeForce RTX 5080" => "RTX 5080 · escritorio · 16 GB", "NVIDIA GeForce RTX 5070 Ti" => "RTX 5070 Ti · escritorio · 16 GB", "NVIDIA GeForce RTX 3090" => "RTX 3090 · escritorio · 24 GB", _ => Name };
 }
 public sealed record HardwareReport(IReadOnlyList<GpuInfo> Gpus, double RamGiB)
@@ -19,7 +19,7 @@ public sealed record HardwareReport(IReadOnlyList<GpuInfo> Gpus, double RamGiB)
     public bool Has64GB => InstalledRamGiB >= 64 || RamGiB >= 62;
     public long AvailableRamMiB { get; init; }
     public GpuInfo? SelectedGpu => Gpus.FirstOrDefault(g => g.IsSupported && g.HasRequiredMemory);
-    public string? Problem => SelectedGpu is null ? "Requiere RTX 4080, 5070 Ti o 5080 de escritorio (16 GB) o RTX 3090 (24 GB). No admite variantes Laptop ni otras placas." : RamGiB < 30 ? "Este perfil requiere 32 GB de RAM instalados." : null;
+    public string? Problem => SelectedGpu is null ? AmdEdition.Enabled ? AmdEdition.Requirement : "Requiere RTX 4080, 5070 Ti o 5080 de escritorio (16 GB) o RTX 3090 (24 GB). No admite variantes Laptop ni otras placas." : RamGiB < 30 ? "Este perfil requiere 32 GB de RAM instalados." : null;
 }
 
 public sealed record GpuMemorySample(long TotalMiB, long UsedMiB, long FreeMiB)
@@ -54,6 +54,11 @@ public static class HardwareDetector
     public static async Task<GpuMemorySample> ReadMemoryAsync(int index, CancellationToken ct)
     {
         if (index < 0) throw new ArgumentOutOfRangeException(nameof(index));
+        if (AmdEdition.Enabled)
+        {
+            var card = AmdEdition.Enumerate().SingleOrDefault(c => c.Index == index) ?? throw new IOException(AmdEdition.Requirement);
+            return await AmdEdition.ReadAsync(card, ct);
+        }
         var start = new ProcessStartInfo("nvidia-smi") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in new[] { "--id=" + index.ToString(CultureInfo.InvariantCulture), "--query-gpu=memory.total,memory.used,memory.free", "--format=csv,noheader,nounits" }) start.ArgumentList.Add(arg);
         try
@@ -81,6 +86,18 @@ public static class HardwareDetector
     }
     public static async Task<HardwareReport> DetectAsync(CancellationToken ct)
     {
+        if (AmdEdition.Enabled)
+        {
+            ct.ThrowIfCancellationRequested();
+            var cards = AmdEdition.Enumerate();
+            if (cards.Count == 1)
+            {
+                try { cards[0] = cards[0] with { FreeMiB = (await AmdEdition.ReadAsync(cards[0], ct)).FreeMiB }; }
+                catch (IOException) { } // Sin lectura se usa CPU, sin reservar VRAM a ciegas.
+            }
+            var ram = RamSample();
+            return new(cards, (ram.Used + ram.Free) / 1024d) { AvailableRamMiB = ram.Free };
+        }
         var psi = new ProcessStartInfo("nvidia-smi") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add("--query-gpu=index,name,memory.total,memory.free,driver_version,uuid");
         psi.ArgumentList.Add("--format=csv,noheader,nounits");

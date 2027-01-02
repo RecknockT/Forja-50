@@ -64,7 +64,7 @@ public sealed partial class GromiLight
                 if (card?.Index == 0 && VisionFits(id != 0, card.FreeMiB, HardwareDetector.AvailableMemoryMiB().FreeCommit))
                 {
                     var provisioner = new Provisioner(paths, new VerifiedDownloader(downloads, new DownloadOptions(Connections: 2)));
-                    await provisioner.PrepareComponentsAsync([InklingProfile.Engine, InklingProfile.Cuda], null, ct);
+                    await provisioner.PrepareComponentsAsync(AmdEdition.Components, null, ct);
                     var free = (await HardwareDetector.ReadMemoryAsync(0, ct)).FreeMiB;
                     if ((id != 0 || GromiGame.Game() == 0) && VisionFits(id != 0, free, HardwareDetector.AvailableMemoryMiB().FreeCommit))
                         return await LaunchVisionAsync(id, detailed, true, ct, id != 0 && free < 5120);
@@ -86,7 +86,7 @@ public sealed partial class GromiLight
         var visual = new GromiLight(paths, directory, downloads) { game = id, gpu = cuda, partialVision = partial };
         try
         {
-            await visual.LaunchAsync(cuda ? paths.InklingEngineExe : Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe"),
+            await visual.LaunchAsync(cuda ? AmdEdition.Server(paths) : Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe"),
                 Path.Combine(directory, Vision.FileName), ct, Path.Combine(directory, Projector.FileName), detailed);
             cachedDetail = detailed;
             return cachedVision = visual;

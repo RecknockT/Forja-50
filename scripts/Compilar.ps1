@@ -35,10 +35,25 @@ if ($CompiladorInstalador) {
     & (Join-Path $PSScriptRoot 'Verificar-Instalador.ps1') -Compilador $CompiladorInstalador
 }
 $output = Join-Path $projectRoot ('artifacts\paquete-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$appDirectory = Join-Path $output 'app'
-& $dotnetExe publish (Join-Path $projectRoot 'src\MiIALocal.Desktop') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $appDirectory --nologo
+foreach ($edition in @('NVIDIA','AMD')) {
+& $dotnetExe run --project (Join-Path $projectRoot 'tests\MiIALocal.Tests') -c Release "-p:ForjaEdition=$edition" -- --check-edition $edition
+if ($LASTEXITCODE -ne 0) { throw "Falló la prueba de edición $edition." }
+$amd = $edition -eq 'AMD'
+$prefix = if ($amd) { 'Forja-50-AMD' } else { 'Forja-50' }
+$manifestFile = if ($amd) { 'paquete-amd.json' } else { 'paquete.json' }
+$folder = if ($amd) { 'app-amd' } else { 'app' }
+$appDirectory = Join-Path $output $folder
+& $dotnetExe publish (Join-Path $projectRoot 'src\MiIALocal.Desktop') -c Release -r win-x64 --self-contained true "-p:ForjaEdition=$edition" -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $appDirectory --nologo
 if ($LASTEXITCODE -ne 0) { throw 'La publicación falló.' }
-& "$PSScriptRoot/Integrar-Glimmer.ps1" -Aplicacion (Join-Path $appDirectory 'Forja 50.exe')
+if (!$amd) {
+    & "$PSScriptRoot/Integrar-Glimmer.ps1" -Aplicacion (Join-Path $appDirectory 'Forja 50.exe')
+} else {
+    $exe = Join-Path $appDirectory 'Forja 50 AMD.exe'
+    $probe = Join-Path $output 'prueba-amd'
+    $result = Join-Path $probe 'estado.txt'
+    $p = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -ArgumentList "--data-root `"$probe`" --smoke-amd `"$result`" --smoke-close `"$probe/error.json`""
+    if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0 -or !(Test-Path $result) -or (Get-Content $result -Raw).Trim() -ne 'PASS') { throw 'Falló la prueba de la edición AMD.' }
+}
 if (!(Test-Path -LiteralPath (Join-Path $appDirectory 'forjita.exe') -PathType Leaf)) {
     throw 'Falta forjita.exe en el paquete. Ejecutá scripts/Compilar-Forjita.ps1 antes de publicar.'
 }
@@ -48,20 +63,27 @@ foreach ($requiredLicense in @('NOTICE.md','Apache-2.0.txt','ComfyUI-GPL-3.0.txt
 if (!(Test-Path -LiteralPath (Join-Path $appDirectory 'qwen_voice.py'))) { throw 'Falta el motor de voz de Qwen3-TTS.' }
 if (!(Test-Path -LiteralPath (Join-Path $appDirectory 'basalt_chat.py'))) { throw 'Falta el adaptador de precarga del chat.' }
 if (Get-ChildItem -LiteralPath $appDirectory -Recurse -File | Where-Object { $_.Extension -in '.ninfer','.muse','.basalt','.part','.safetensors','.gguf','.onnx' -or $_.Name -like '*.onnx.data' -or $_.Name -like 'ggml-*.bin' }) { throw 'El paquete contiene archivos de modelo inesperados.' }
+if ($amd) {
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\AMD.md') -Destination (Join-Path $appDirectory 'PRIMEROS-PASOS.md')
+} else {
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\PRIMEROS-PASOS.md') -Destination $appDirectory
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\HIDREAM-MIGRACION.md') -Destination $appDirectory
+}
 [IO.File]::WriteAllText((Join-Path $appDirectory 'portable.flag'), 'Los datos se guardan en la carpeta datos junto al ejecutable.')
-$zip = Join-Path $output "Forja-50-$version-Portable-win-x64.zip"
+$zip = Join-Path $output "$prefix-$version-Portable-win-x64.zip"
 Compress-Archive -LiteralPath $appDirectory -DestinationPath $zip
 $hash = Get-FileHash -LiteralPath $zip -Algorithm SHA256
 $hash | Format-List
 $manifest = [pscustomobject]@{Version=$version;File=[IO.Path]::GetFileName($zip);Bytes=(Get-Item -LiteralPath $zip).Length;Sha256=$hash.Hash.ToLowerInvariant();ModelIncluded=$false;GpuTestsExecutedInThisBuild=$false;SourceCommit=$(if ($env:GITHUB_SHA) {$env:GITHUB_SHA} else {'local-development'})}
 if ($CompiladorInstalador) {
     if (!(Test-Path -LiteralPath $CompiladorInstalador)) { throw 'No existe el compilador de Inno Setup indicado.' }
-    & $CompiladorInstalador /Q "/DAppSource=$appDirectory" "/DSetupOutput=$output" "/DAppVersionText=$version" (Join-Path $projectRoot 'installer\MiIALocal.iss')
+    $defines = @()
+    if ($amd) { $defines += '/DForjaAMD=1' }
+    & $CompiladorInstalador /Q @defines "/DAppSource=$appDirectory" "/DSetupOutput=$output" "/DAppVersionText=$version" (Join-Path $projectRoot 'installer\MiIALocal.iss')
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar el instalador.' }
-    $setup = Get-Item -LiteralPath (Join-Path $output "Forja-50-$version-Setup.exe")
+    $setup = Get-Item -LiteralPath (Join-Path $output "$prefix-$version-Setup.exe")
     $manifest | Add-Member -NotePropertyName Setup -NotePropertyValue ([pscustomobject]@{File=$setup.Name;Bytes=$setup.Length;Sha256=(Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant();Signed=$false})
 }
-$manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $output 'paquete.json') -Encoding UTF8
+$manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $output $manifestFile) -Encoding UTF8
+}
 Write-Output "Paquete de desarrollo: $output"

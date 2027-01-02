@@ -63,10 +63,10 @@ public sealed partial class GromiLight : IAsyncDisposable
     }
 
     internal static bool UseGpu(int game, long freeVram, long freeCommit) =>
-        game == 0 && freeVram >= 7168 && freeCommit >= 6144;
+        game == 0 && freeVram >= (AmdEdition.Enabled ? 5632 : 7168) && freeCommit >= 6144;
 
     public static bool NeedsDownload(AppPaths paths, AppSettings settings) =>
-        (settings.GromiAllowGpu || settings.GromiGameVisionGpu && settings.GromiVisionEnabled ? new[] { Engine, InklingProfile.Engine, InklingProfile.Cuda }
+        (settings.GromiAllowGpu || settings.GromiGameVisionGpu && settings.GromiVisionEnabled ? AmdEdition.Components.Prepend(Engine)
             : new[] { Engine })
             .Any(a => !File.Exists(Path.Combine(paths.Downloads, a.FileName))) ||
         new[] { Model, Small }.Any(a => !File.Exists(Path.Combine(paths.ModelDirectoryPath(settings), a.FileName)));
@@ -78,6 +78,8 @@ public sealed partial class GromiLight : IAsyncDisposable
     internal static async Task<GromiLight> StartAsync(AppPaths paths, AppSettings settings, HttpClient http,
         IProgress<PreparationProgress>? progress, CancellationToken ct, string pipeName, bool vision = false)
     {
+        if (AmdEdition.Enabled && (await HardwareDetector.DetectAsync(ct)).Problem is string problem)
+            throw new InvalidOperationException(problem);
         var light = new GromiLight(paths, paths.ModelDirectoryPath(settings), http)
             { allowGpu = settings.GromiAllowGpu, gameVisionGpu = settings.GromiGameVisionGpu };
         try
@@ -120,12 +122,12 @@ public sealed partial class GromiLight : IAsyncDisposable
         {
             try
             {
-                await provisioner.PrepareComponentsAsync([InklingProfile.Engine, InklingProfile.Cuda], progress, ct);
+                await provisioner.PrepareComponentsAsync(AmdEdition.Components, progress, ct);
                 if (GromiGame.Game() == 0)
                 {
                     CheckMemory();
-                    await LaunchAsync(paths.InklingEngineExe, file, ct);
-                    status = "4B · GPU";
+                    await LaunchAsync(AmdEdition.Server(paths), file, ct);
+                    status = AmdEdition.Enabled ? "4B · Vulkan" : "4B · GPU";
                     return;
                 }
             }
@@ -149,15 +151,16 @@ public sealed partial class GromiLight : IAsyncDisposable
         var threads = game == 0 ? "2" : "1";
         string[] extra = projector == null ? [] : ["--mmproj", projector, .. gpu ? Array.Empty<string>() : new[] { "--no-mmproj-offload" },
             "--no-warmup", "--image-max-tokens", detailed ? "1344" : "384"];
+        string[] device = gpu && AmdEdition.Enabled ? ["--device", await AmdEdition.DeviceAsync(exe, ct)] : [];
         server = OwnedProcess.Start(exe,
             ["--model", file, "--alias", Alias, "--host", "127.0.0.1", "--port", port.ToString(),
              "--api-key", key, "--no-ui", "--ctx-size", "8192", "--parallel", "1",
              "--no-repack", "--batch-size", "256", "--ubatch-size", gpu && game != 0 ? "32" : "128", "--cache-ram", "0",
              "--temp", "0.7", "--top-p", "0.8", "--top-k", "20",
              "--threads", threads, "--threads-batch", threads, "--poll", "0", "--poll-batch", "0",
-             "--n-gpu-layers", !gpu ? "0" : partialVision ? "8" : "99", "--reasoning", "off", .. extra],
+             "--n-gpu-layers", !gpu ? "0" : partialVision ? "8" : "99", "--reasoning", "off", .. device, .. extra],
             Path.GetDirectoryName(exe)!, Path.Combine(paths.Logs, projector == null ? "gromi-light" : "gromi-vision"),
-            gpu ? new Dictionary<string,string> { ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") } : null);
+            gpu && !AmdEdition.Enabled ? new Dictionary<string,string> { ["PATH"] = paths.InklingCudaDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") } : null);
         using var process = Process.GetProcessById(server.Id);
         process.PriorityClass = ProcessPriorityClass.BelowNormal;
         var limit = GromiGame.CpuLimit(game);

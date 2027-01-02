@@ -6,16 +6,26 @@
   #define SetupOutput "..\artifacts"
 #endif
 #ifndef AppVersionText
-  #define AppVersionText "0.5.54-dev"
+  #define AppVersionText "0.5.55-dev"
 #endif
 [Setup]
+#ifdef ForjaAMD
+AppId={{038317EC-06EC-4CE2-B10C-D658C752BD63}
+AppName=Forja 50 AMD
+DefaultGroupName=Forja 50 AMD
+OutputBaseFilename=Forja-50-AMD-{#AppVersionText}-Setup
+UninstallDisplayIcon={app}\Forja 50 AMD.exe
+#else
 AppId={{9AD610A8-C95C-460B-B5BD-2F45CC736DC0}
 AppName=Forja 50
+DefaultGroupName=Forja 50
+OutputBaseFilename=Forja-50-{#AppVersionText}-Setup
+UninstallDisplayIcon={app}\Forja 50.exe
+#endif
 AppVersion={#AppVersionText}
 AppPublisher=Forja 50
 DefaultDirName={code:DefaultInstallDir}
 UsePreviousAppDir=no
-DefaultGroupName=Forja 50
 UsePreviousGroup=no
 UsePreviousTasks=no
 DisableWelcomePage=yes
@@ -27,11 +37,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir={#SetupOutput}
-OutputBaseFilename=Forja-50-{#AppVersionText}-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\Forja 50.exe
 CloseApplications=yes
 SetupLogging=yes
 SetupIconFile=..\src\MiIALocal.Desktop\Assets\app.ico
@@ -41,6 +49,13 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"
 [Files]
 Source: "{#AppSource}\*"; DestDir: "{app}"; Excludes: "portable.flag,datos\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef ForjaAMD
+[Icons]
+Name: "{group}\Forja 50 AMD"; Filename: "{app}\Forja 50 AMD.exe"
+Name: "{autodesktop}\Forja 50 AMD"; Filename: "{app}\Forja 50 AMD.exe"; Check: CreateDesktopShortcut
+[Run]
+Filename: "{app}\Forja 50 AMD.exe"; Flags: nowait; Check: LaunchAfterInstall
+#else
 [InstallDelete]
 ; Previous executable name is removed only within the selected app directory.
 Type: files; Name: "{app}\Mi IA Local.exe"
@@ -55,6 +70,7 @@ Name: "{group}\Forja 50"; Filename: "{app}\Forja 50.exe"
 Name: "{autodesktop}\Forja 50"; Filename: "{app}\Forja 50.exe"; Check: CreateDesktopShortcut
 [Run]
 Filename: "{app}\Forja 50.exe"; Flags: nowait; Check: LaunchAfterInstall
+#endif
 ; La limpieza siempre es optativa. La desinstalación silenciosa conserva los datos.
 [Code]
 var
@@ -93,12 +109,20 @@ end;
 function RegisteredInstallDir: String;
 begin
   Result := '';
+#ifdef ForjaAMD
+  RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{038317EC-06EC-4CE2-B10C-D658C752BD63}_is1', 'InstallLocation', Result);
+#else
   RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9AD610A8-C95C-460B-B5BD-2F45CC736DC0}_is1', 'InstallLocation', Result);
+#endif
 end;
 
 function IsLegacyDefault(Dir: String): Boolean;
 begin
+#ifdef ForjaAMD
+  Result := False;
+#else
   Result := CompareText(RemoveBackslashUnlessRoot(Dir), ExpandConstant('{localappdata}\Programs\Mi IA Local')) = 0;
+#endif
 end;
 
 function DefaultInstallDir(Param: String): String;
@@ -106,9 +130,24 @@ var
   Previous: String;
 begin
   Previous := RegisteredInstallDir;
+#ifdef ForjaAMD
+  Result := ExpandConstant('{localappdata}\Programs\Forja 50 AMD');
+#else
   Result := ExpandConstant('{localappdata}\Programs\Forja 50');
+#endif
   { Preserve custom locations; the old default is the one being renamed. }
   if (Previous <> '') and not IsLegacyDefault(Previous) then Result := Previous;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+#ifdef ForjaAMD
+  if FileExists(AddBackslash(WizardDirValue) + 'Forja 50.exe') or FileExists(AddBackslash(WizardDirValue) + 'Mi IA Local.exe') then
+#else
+  if FileExists(AddBackslash(WizardDirValue) + 'Forja 50 AMD.exe') then
+#endif
+    Result := 'Elegí una carpeta distinta para cada edición de Forja.';
 end;
 
 procedure RegisterExtraCloseApplicationsResources;
@@ -151,7 +190,11 @@ begin
   DesktopShortcutCheck.Caption := 'Crear un acceso directo en el escritorio';
   DesktopShortcutCheck.Checked := True;
   if AppUpdate then
+#ifdef ForjaAMD
+    DesktopShortcutCheck.Checked := FileExists(ExpandConstant('{autodesktop}\Forja 50 AMD.lnk'));
+#else
     DesktopShortcutCheck.Checked := FileExists(ExpandConstant('{autodesktop}\Forja 50.lnk'));
+#endif
   DesktopShortcutCheck.TabOrder := WizardForm.DirBrowseButton.TabOrder + 1;
 
   LaunchCheck := TNewCheckBox.Create(WizardForm);
@@ -195,7 +238,11 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpSelectDir then
   begin
+#ifdef ForjaAMD
+    WizardForm.PageNameLabel.Caption := 'Instalar Forja 50 AMD';
+#else
     WizardForm.PageNameLabel.Caption := 'Instalar Forja 50';
+#endif
     WizardForm.PageDescriptionLabel.Caption := 'Elegí la carpeta y las opciones de instalación.';
     WizardForm.SelectDirBrowseLabel.Caption := 'Podés cambiar la carpeta con Examinar. Cuando esté todo listo, pulsá Instalar.';
     WizardForm.NextButton.Caption := '&Instalar';
@@ -217,8 +264,12 @@ function InitializeUninstall: Boolean;
 begin
   Result := True;
   CleanupRequested := False;
+#ifdef ForjaAMD
+  if not UninstallSilent and DirExists(ExpandConstant('{localappdata}\Forja 50 AMD')) then
+#else
   if not UninstallSilent and (DirExists(ExpandConstant('{localappdata}\Forja 50')) or
     DirExists(ExpandConstant('{localappdata}\MiIALocal'))) then
+#endif
     CleanupRequested := MsgBox(
       '¿Querés eliminar también los datos descargados por Forja?' + #13#10#13#10 +
       'Se abrirá Administrar almacenamiento para elegir modelos, motores, caché, conversaciones y ajustes.' + #13#10 +
@@ -234,7 +285,11 @@ var
 begin
   if (CurUninstallStep = usUninstall) and CleanupRequested then
   begin
+#ifdef ForjaAMD
+    Executed := Exec(ExpandConstant('{app}\Forja 50 AMD.exe'), '--uninstall-cleanup',
+#else
     Executed := Exec(ExpandConstant('{app}\Forja 50.exe'), '--uninstall-cleanup',
+#endif
       ExpandConstant('{app}'), SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode);
     if (not Executed) or (ResultCode <> 0) then
       MsgBox('No se pudo completar la limpieza. Si Forja sigue abierta, cerrala y usá Administrar almacenamiento antes de desinstalar. Los datos restantes se conservan.', mbInformation, MB_OK);

@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using MiIALocal.Core;
 
+if (args is ["--check-edition", var edition]) { EditionTests.Run(edition); return 0; }
+
 if (args.Contains("--wait-fixture")) { await Task.Delay(30000); return 0; }
 if (args.Contains("--early-exit-fixture"))
 {

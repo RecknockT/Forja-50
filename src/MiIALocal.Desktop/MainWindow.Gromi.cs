@@ -94,7 +94,7 @@ public partial class MainWindow
         GromiGameGpu.IsEnabled = settings.GromiVisionEnabled && !light && !changingGromi && !closing;
         GromiGpu.IsEnabled = GromiVision.IsEnabled = !light && !changingGromi && !closing;
         GromiAction.Content = lightStart != null ? "Cancelar inicio" : light ? "Detener chat adaptativo" : "Iniciar chat adaptativo";
-        GromiAction.IsEnabled = !sharing && (available || light && !changingGromi && !closing);
+        GromiAction.IsEnabled = !sharing && (available && (!AmdEdition.Enabled || hardware is { Problem: null }) || light && !changingGromi && !closing);
         ForjitaAction.IsEnabled = lightStart == null && !changingGromi && !closing;
         GromiShare.Content = sharing ? "Dejar de compartir" : "Compartir IA principal";
         GromiShare.IsEnabled = available && runtime.State == RuntimeState.Ready && !light;
@@ -148,7 +148,7 @@ public partial class MainWindow
         }
         if (busy) return;
         if ((vision || GromiLight.NeedsDownload(paths, settings)) && MessageBox.Show(this,
-            (vision ? "La visión agrega una descarga inicial de 1,93 GB. Las imágenes adjuntas al mensaje dirigido al agente se procesan localmente en CPU. " : "") +
+            (vision ? "La visión agrega una descarga inicial de 1,93 GB. Las imágenes adjuntas al mensaje dirigido al agente se procesan localmente" + (AmdEdition.Enabled ? " con Vulkan o CPU. " : " en CPU. ") : "") +
             "Forja usa Qwen3 1,7B en CPU al jugar y Qwen3 4B fuera del juego. Descarga los componentes al necesitarlos (hasta 4,31 GB para texto). " +
             "Al detectar un juego se limita cada motor de Gromi al 1,8 % de la CPU total. " +
             "En Gromi elegí Forja 50. El canal local está disponible para aplicaciones de tu usuario de Windows. " +
