@@ -321,11 +321,16 @@ public sealed class ComfyClient
         using var socket = new ClientWebSocket();
         using var completion = new SemaphoreSlim(0, 1);
         Task socketTask = Task.CompletedTask;
+        string? activePrompt = null;
         if (useSocket)
         {
             socket.Options.SetRequestHeader("Authorization", "Bearer " + token);
             using var connection = CancellationTokenSource.CreateLinkedTokenSource(ct); connection.CancelAfter(TimeSpan.FromSeconds(5));
-            try { await socket.ConnectAsync(new($"ws://127.0.0.1:{endpoint.Port}/ws?clientId={clientId}"), connection.Token); socketTask = ObserveProgressAsync(socket, progress, completion, socketLifetime.Token); }
+            try
+            {
+                await socket.ConnectAsync(new($"ws://127.0.0.1:{endpoint.Port}/ws?clientId={clientId}"), connection.Token);
+                socketTask = ObserveProgressAsync(socket, progress, completion, () => Volatile.Read(ref activePrompt), socketLifetime.Token);
+            }
             catch (WebSocketException) { /* History polling remains available. */ }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* History polling remains available. */ }
         }
@@ -339,6 +344,7 @@ public sealed class ComfyClient
             using var accepted = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             var promptId = accepted.RootElement.GetProperty("prompt_id").GetString()!;
             if (!Guid.TryParse(promptId, out _)) throw new InvalidDataException("Identificador del motor inválido.");
+            Volatile.Write(ref activePrompt, promptId);
             progress?.Report(new(submitted));
             while (true)
             {
@@ -430,7 +436,14 @@ public sealed class ComfyClient
             type.GetString() == "executing" && frame.TryGetProperty("data", out var data) &&
             data.TryGetProperty("node", out var node) && node.ValueKind == JsonValueKind.Null);
 
-    private static async Task ObserveProgressAsync(ClientWebSocket socket, IProgress<PreparationProgress>? progress, SemaphoreSlim completion, CancellationToken ct)
+    internal static bool MatchesPrompt(JsonElement frame, string? expected) =>
+        expected != null && frame.ValueKind == JsonValueKind.Object &&
+        frame.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
+        data.TryGetProperty("prompt_id", out var id) && id.ValueKind == JsonValueKind.String &&
+        id.GetString() == expected;
+
+    private static async Task ObserveProgressAsync(ClientWebSocket socket, IProgress<PreparationProgress>? progress,
+        SemaphoreSlim completion, Func<string?> activePrompt, CancellationToken ct)
     {
         var buffer = new byte[32768];
         try
@@ -442,6 +455,7 @@ public sealed class ComfyClient
                 try
                 {
                     using var data = JsonDocument.Parse(buffer.AsMemory(0, message.Count));
+                    if (!MatchesPrompt(data.RootElement, activePrompt())) continue;
                     if (FinishedEvent(data.RootElement) && completion.CurrentCount == 0) completion.Release();
                     if (data.RootElement.GetProperty("type").GetString() == "executing" && data.RootElement.GetProperty("data").TryGetProperty("node", out var node))
                     {
@@ -454,7 +468,7 @@ public sealed class ComfyClient
                         if (max > 0) progress?.Report(new($"Generando · paso {value:0} de {max:0}", (long)value, (long)max));
                     }
                 }
-                catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
+                catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { }
             }
         }
         catch (WebSocketException) { }

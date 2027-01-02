@@ -309,6 +309,13 @@ public sealed class AjaxAssistant : IAsyncDisposable
         try
         {
             if (file?.IsPdf == true) file = AjaxPdf.SelectPages(file, prompt);
+            conversation ??= fallback;
+            if (Suspended && file is null)
+            {
+                var local = await LocalAnswerAsync(AjaxContext.Intent(prompt), prompt,
+                    token => conversation.Metrics.ReportAsync(prepared.Card, prompt, token), linked.Token);
+                if (local != null) return local;
+            }
             if (Suspended)
             {
                 var visual = file?.NeedsVision == true;
@@ -323,7 +330,6 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 Suspended = false;
             }
             var current = session ?? throw new InvalidOperationException("Reiniciá Ajax.");
-            conversation ??= fallback;
             if (file?.NeedsVision != true) return await RespondAsync(conversation, current.Client, history, prompt, linked.Token, file, webEnabled, stage, links, onText);
             if (!Vision) return "Activá Visión en los ajustes avanzados de Asistente.";
             var target = current.Gaming ? AjaxBalance.Capacity(prepared.Mode, prepared.Card.TotalMiB) : current.Budget;
@@ -369,6 +375,18 @@ public sealed class AjaxAssistant : IAsyncDisposable
             }
         }
         finally { switching = false; turn.Release(); }
+    }
+
+    internal static async Task<string?> LocalAnswerAsync(AjaxIntent intent, string prompt,
+        Func<CancellationToken, Task<string>> readPc, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (intent == AjaxIntent.Clock)
+            return "Según el reloj de Windows, " + AjaxContext.LocalTime(DateTimeOffset.Now) + ".";
+        if (intent != AjaxIntent.Computer || !AjaxContext.DirectReport(prompt)) return null;
+        try { return await readPc(ct); }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        { return "No pude leer el estado actual del equipo."; }
     }
 
     private Task<string> RespondAsync(AjaxConversation conversation, HttpClient client, IReadOnlyList<(string User, string Reply)> history,
@@ -419,15 +437,14 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 intent = AjaxIntent.Web;
             }
         }
+        var localAnswer = await LocalAnswerAsync(intent, prompt, readPc, ct);
+        if (localAnswer != null) return localAnswer;
         switch (intent)
         {
-            case AjaxIntent.Clock:
-                return "Según el reloj de Windows, " + AjaxContext.LocalTime(DateTimeOffset.Now) + ".";
             case AjaxIntent.Computer:
                 try
                 {
                     var report = await readPc(ct);
-                    if (AjaxContext.DirectReport(prompt)) return report;
                     data = "Muestra local en modo de solo lectura. Usá únicamente estos datos para hablar del equipo.\n" + report;
                 }
                 catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)

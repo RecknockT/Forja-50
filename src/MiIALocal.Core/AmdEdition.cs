@@ -41,6 +41,7 @@ public static class AmdEdition
 
     internal static async Task<string> DeviceAsync(string server, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         using var p = Process.Start(new ProcessStartInfo(server, "--list-devices")
@@ -111,8 +112,9 @@ public static class AmdEdition
     internal static GpuMemorySample Usage(GpuInfo card, IEnumerable<(string Instance, double Number)> rows)
     {
         var samples = rows.Where(r => r.Instance.StartsWith(card.Uuid + "_phys_", StringComparison.OrdinalIgnoreCase)).ToList();
-        if (samples.Count == 0) throw new IOException("Windows no informó la memoria dedicada de la Radeon.");
-        var used = Math.Clamp((long)Math.Ceiling(samples.Sum(x => x.Number) / 1048576d), 0, card.TotalMiB);
+        if (samples.Count == 0 || samples.Any(row => !double.IsFinite(row.Number) || row.Number < 0))
+            throw new IOException("Windows no informó un uso válido de memoria dedicada de la Radeon.");
+        var used = (long)Math.Min(card.TotalMiB, Math.Ceiling(samples.Sum(x => x.Number) / 1048576d));
         return new(card.TotalMiB, used, card.TotalMiB - used);
     }
 

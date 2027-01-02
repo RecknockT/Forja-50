@@ -4,6 +4,8 @@
 
 [Optimización de Forja · Etapas A a F](ETAPAS-AF-060.md)
 
+[Asistente personal, programación y multimedia · Etapas H a K](ETAPAS-HK-061.md)
+
 [Forja 50 AMD experimental · Ajax y Gromi con Vulkan](AMD.md)
 
 [Ajax · Etapa A](AJAX-ETAPA-A.md) · [Tiempos y memoria por ronda](ajax-etapa-a.csv)

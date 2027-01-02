@@ -36,16 +36,7 @@ public partial class MainWindow
             {
                 if (turn > 0)
                 {
-                    var target = await runtime.History!.NewAsync(settings.LastProject, default);
-                    await OpenChatAsync(target);
-                    var deadline = DateTime.UtcNow.AddSeconds(30);
-                    while (Chat.Source?.AbsoluteUri != target ||
-                        JsonSerializer.Deserialize<string>(await Chat.CoreWebView2.ExecuteScriptAsync("location.href").WaitAsync(TimeSpan.FromSeconds(5))) != target ||
-                        await Chat.CoreWebView2.ExecuteScriptAsync("typeof window.insertVoice === 'function'").WaitAsync(TimeSpan.FromSeconds(5)) != "true")
-                    {
-                        if (DateTime.UtcNow > deadline) throw new TimeoutException("No se abrió el historial de ensayo.");
-                        await Task.Delay(150);
-                    }
+                    await NewSmokeChatAsync();
                     await SmokeReadToolAsync(folder, turn);
                 }
                 passed &= await SmokeVisionBatchAsync(folder, true, historyTurn: turn);
@@ -162,6 +153,20 @@ public partial class MainWindow
         return exact;
     }
 
+    private async Task NewSmokeChatAsync()
+    {
+        var target = await runtime.History!.NewAsync(settings.LastProject, default);
+        await OpenChatAsync(target);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (Chat.Source?.AbsoluteUri != target ||
+            JsonSerializer.Deserialize<string>(await Chat.CoreWebView2.ExecuteScriptAsync("location.href").WaitAsync(TimeSpan.FromSeconds(5))) != target ||
+            await Chat.CoreWebView2.ExecuteScriptAsync("typeof window.insertVoice === 'function'").WaitAsync(TimeSpan.FromSeconds(5)) != "true")
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("No se abrió el historial de ensayo.");
+            await Task.Delay(150);
+        }
+    }
+
     private async Task SmokeReadToolAsync(string folder, int turn = 0)
     {
         if (App.Argument("--data-root") == null || App.Argument("--smoke-engine") == null ||
@@ -174,6 +179,7 @@ public partial class MainWindow
         var token = paired ? "acf618409eda" : Guid.NewGuid().ToString("N")[..12];
         var name = paired ? "prueba-0fa2e6bbadb2402099244f4c8112b69c.txt" : $"prueba-{Guid.NewGuid():N}.txt";
         var projectRead = App.Arguments.Contains("--smoke-project-read");
+        var multi = App.Arguments.Contains("--smoke-project-pair");
         var replacement = App.Arguments.Contains("--smoke-project-line");
         if (turn == 0 && !projectRead)
         {
@@ -181,7 +187,13 @@ public partial class MainWindow
             await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(token));
         }
         var question = $"Usá la herramienta de lectura para leer {name} del proyecto. Respondé únicamente con su contenido.";
-        if (projectRead && replacement)
+        if (projectRead && multi)
+        {
+            token = "internal static uint CpuLimit(int game) => game == 0 ? 0u : 150u;|" +
+                "internal static int ThreadBudget(int processors, bool gaming) => Math.Clamp(processors / 2, 1, gaming ? 1 : 8);";
+            question = "Leé GromiGame.cs y VoiceTurn.cs usando herramientas. Cambiá solo los límites durante el juego a 150 en CpuLimit y a 1 en ThreadBudget. Devolvé las dos líneas completas modificadas en ese orden, conservando el formato original sin sangría, separadas por | sin espacios alrededor del separador. Una sola línea de respuesta, sin Markdown ni explicación. No escribas archivos.";
+        }
+        else if (projectRead && replacement)
         {
             token = "internal static uint CpuLimit(int game) => game == 0 ? 0u : 150u;";
             question = "Leé GromiGame.cs con la herramienta de lectura. Cambiá solo el límite de CpuLimit durante el juego a 150. Devolvé únicamente la línea completa modificada manteniendo el estilo exacto, sin Markdown. No escribas archivos.";
@@ -227,9 +239,26 @@ public partial class MainWindow
             using var result = JsonDocument.Parse(json);
             var tools = result.RootElement.GetProperty("tools").GetInt32();
             var errors = result.RootElement.GetProperty("errors").GetInt32();
-            var exact = result.RootElement.GetProperty("answer").GetString() == token;
+            var answer = result.RootElement.GetProperty("answer").GetString();
+            var exact = answer == token;
             AppPaths.AtomicWrite(Path.Combine(folder, turn == 0 ? "lectura.json" : $"lectura-{turn}.json"),
                 JsonSerializer.Serialize(new { tools, errors, exact, paired, elapsedMs = watch.ElapsedMilliseconds }));
+            if (projectRead && multi)
+            {
+                if (exact && tools > 0 && errors == 0)
+                    AppPaths.AtomicWrite(Path.Combine(folder, $"lineas-{turn}.txt"), answer!);
+                if (turn == 0)
+                {
+                    for (int round = 1; round < 5; round++)
+                    {
+                        await NewSmokeChatAsync();
+                        await SmokeReadToolAsync(folder, round);
+                    }
+                    if (Enumerable.Range(0, 5).Any(i => !File.Exists(Path.Combine(folder, $"lineas-{i}.txt"))))
+                        throw new InvalidDataException("Alguna edición de dos archivos no coincidió.");
+                }
+                return;
+            }
             if (!exact || tools == 0 || errors != 0) throw new InvalidDataException("La lectura desde el chat no pasó la comprobación.");
             return;
         }

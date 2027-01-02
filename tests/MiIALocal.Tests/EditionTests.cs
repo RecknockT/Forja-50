@@ -22,6 +22,17 @@ internal static class EditionTests
             Check(gpu == "Vulkan1", "Orden de Vulkan.");
             var sample = AmdEdition.Usage(card, [("luid_b_phys_0",4096d*1048576), ("luid_a_phys_0",1500d*1048576)]);
             Check(sample.FreeMiB == total - 1500, "Contabilidad de VRAM.");
+            foreach (var invalid in new[] { -1d, double.NaN, double.PositiveInfinity })
+            {
+                try
+                {
+                    AmdEdition.Usage(card, [("luid_a_phys_0", invalid)]);
+                    throw new Exception("Se aceptó una medición de VRAM inválida.");
+                }
+                catch (IOException) { }
+            }
+            Check(AmdEdition.Usage(card, [("luid_a_phys_0", double.MaxValue)]).FreeMiB == 0,
+                "El desborde se interpretó como VRAM disponible.");
             var args = AjaxAssistant.Arguments("model", 8000,"test",0,1800,vulkan:gpu);
             Check(args.Contains(amd ? "Vulkan1" : "CUDA0"), "Dispositivo de Ajax.");
             Check(AjaxBalance.Capacity(AjaxMode.Automatic,total) == (amd && total == 8192 ? 6144 : 8192), "Objetivo de VRAM.");

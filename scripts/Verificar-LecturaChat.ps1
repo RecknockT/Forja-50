@@ -20,6 +20,7 @@ param(
     [switch]$LecturaFija,
     [switch]$LecturaProyecto,
     [switch]$CambioLinea,
+    [switch]$CambioDoble,
     [switch]$Alto,
     [switch]$CapturasCodigo,
     [switch]$Expertos6,
@@ -28,6 +29,9 @@ param(
     [switch]$CapturasNuevas
 )
 $ErrorActionPreference = 'Stop'
+if ($CambioDoble -and ($CambioLinea -or $LecturaProyecto -or $PrefijoChat -or $Imagenes)) {
+    throw 'El ensayo de dos archivos requiere cinco chats independientes sin otros escenarios.'
+}
 if ($SinDiagnostico -and !$HistorialReal) { throw 'La entrada aislada requiere -HistorialReal.' }
 if ($HistorialReal) { $HistorialMixto = $true }
 if ($HistorialMixto) { $CambioHistorial = $true }
@@ -127,11 +131,15 @@ try {
     if ($TercerLote) { $arguments += '--smoke-third-images' }
     if ($CapturasNuevas) { $arguments += '--smoke-new-images' }
     if ($Expertos625) { $arguments += '--smoke-experts-625' }
-    if ($LecturaProyecto -or $CambioLinea) {
+    if ($LecturaProyecto -or $CambioLinea -or $CambioDoble) {
         $workspace = New-Item -ItemType Directory -Path (Join-Path $root 'workspace')
         Copy-Item (Join-Path $PSScriptRoot '../src/MiIALocal.Core/GromiGame.cs') $workspace.FullName
         $arguments += '--smoke-project-read'
         if ($CambioLinea) { $arguments += '--smoke-project-line' }
+        if ($CambioDoble) {
+            Copy-Item (Join-Path $PSScriptRoot '../src/MiIALocal.Core/VoiceTurn.cs') $workspace.FullName
+            $arguments += '--smoke-project-pair'
+        }
     }
     if ($LecturaFija) { $arguments += '--smoke-paired-read' }
     if ($PrefijoChat) { $arguments += '--smoke-prefix-chat', $PrefijoChat }
@@ -202,6 +210,9 @@ try {
     $read = Get-Content "$report/lectura.json" -Raw | ConvertFrom-Json
     if ([bool]$read.paired -ne [bool]$LecturaFija) { throw 'La lectura no usó el modo solicitado.' }
     if (!$read.exact -or $read.errors -or $read.tools -lt 1) { throw 'Falló la lectura.' }
+    if ($CambioDoble) {
+        & (Join-Path $PSScriptRoot 'Verificar-CambioDoble.ps1') -Informe $report
+    }
     if ($CambioLinea) {
         # Solo se materializa la respuesta exacta ya validada, en una copia temporal.
         $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../src/MiIALocal.Core/GromiGame.cs'))

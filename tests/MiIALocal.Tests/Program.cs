@@ -747,6 +747,24 @@ await Test("Ajax: sensores, VRAM atribuida y diagnósticos siempre locales", () 
     return Task.CompletedTask;
 });
 
+await Test("Ajax: durante la suspensión resuelve solo consultas locales directas", async () =>
+{
+    var calls = 0;
+    Task<string?> Local(string prompt, CancellationToken ct = default) =>
+        AjaxAssistant.LocalAnswerAsync(AjaxContext.Intent(prompt), prompt, _ =>
+        {
+            calls++;
+            return Task.FromResult("muestra local");
+        }, ct);
+    Assert((await Local("¿Qué hora es?"))?.Contains("Windows") == true, "Hora local ausente.");
+    foreach (var prompt in new[] { "¿Cuánta RAM libre tengo?", "VRAM", "¿Qué procesos tengo abiertos?" })
+        Assert(await Local(prompt) == "muestra local", prompt);
+    foreach (var prompt in new[] { "¿Por qué se consume tanta RAM?", "Armame una agenda para mañana", "Resumí este documento" })
+        Assert(await Local(prompt) == null, "No debe omitir el modelo para " + prompt);
+    try { await Local("RAM", new CancellationToken(true)); throw new Exception("Ignoró la cancelación."); }
+    catch (OperationCanceledException) { }
+    Assert(calls == 3, "Se leyó el equipo sin necesidad.");
+});
 await Test("Ajax: consultas breves de recursos consultan la PC", () =>
 {
     foreach (var query in new[] { "Procesos abiertos?", "RAM consumida?", "VRAM?", "¿CPU?", "¿Cuánta VRAM está ocupada?", "RAM y VRAM" })
@@ -1158,6 +1176,20 @@ await Test("Multimedia: respetar el presupuesto del juego y despertar al termina
     {
         using var doc = System.Text.Json.JsonDocument.Parse(frame);
         Assert(ComfyClient.FinishedEvent(doc.RootElement) == expected, "Señal de finalización visual incorrecta.");
+    }
+    return Task.CompletedTask;
+});
+await Test("ComfyUI: aislar las señales de cada generación", () =>
+{
+    foreach (var (json, matches) in new[] {
+        ("""{"data":{"prompt_id":"actual"}}""", true),
+        ("""{"data":{"prompt_id":"anterior"}}""", false),
+        ("""{"data":{"prompt_id":11}}""", false),
+        ("""{"data":null}""", false), ("null", false), ("{}", false) })
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        Assert(ComfyClient.MatchesPrompt(doc.RootElement, "actual") == matches, json);
+        Assert(!ComfyClient.MatchesPrompt(doc.RootElement, null), "Señal anterior al envío.");
     }
     return Task.CompletedTask;
 });
