@@ -44,6 +44,8 @@ public sealed class VoiceConversation
 
 public sealed class VoiceTurn
 {
+    public static int DictationThreads() => ThreadBudget(Environment.ProcessorCount, GromiGame.Game() != 0);
+    internal static int ThreadBudget(int processors, bool gaming) => Math.Clamp(processors / 2, 1, gaming ? 2 : 8);
     public static readonly DownloadAsset Model = new("whisper-turbo-q5", "Whisper Large v3 Turbo",
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
         "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "ggml-large-v3-turbo-q5_0.bin", 574041195);

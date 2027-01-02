@@ -8,11 +8,11 @@ namespace MiIALocal.Core;
 public sealed partial class GromiLight : IAsyncDisposable
 {
     internal const string Alias = "gromi-chat";
-    private const string Zip = "llama-b13880-bin-win-cpu-x64.zip";
+    private const string Zip = "llama-b13895-bin-win-cpu-x64.zip";
     private const string FileName = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
-    internal static readonly DownloadAsset Engine = new("gromi-cpu-b13880", "Motor de chat para CPU",
-        "https://github.com/ggml-org/llama.cpp/releases/download/b13880/" + Zip,
-        "7e68d505477f6389defca1a1108e3e2c513cdbce4ac6589070062e284c3c24f0", Zip, 27845554);
+    internal static readonly DownloadAsset Engine = new("gromi-cpu-b13895", "Motor de chat para CPU",
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13895/" + Zip,
+        "9e87a9f60fbe5dede619faf3e40b4926008b3c6f6c8e9438ec98ce192b1e9fe4", Zip, 27846400);
     internal static readonly DownloadAsset Model = new("gromi-qwen3", "Qwen3 4B-Instruct-2507 para Gromi",
         "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/" + FileName,
         "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", FileName, 2497281120);
@@ -170,7 +170,7 @@ public sealed partial class GromiLight : IAsyncDisposable
             BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
             Timeout = TimeSpan.FromSeconds(180), MaxResponseContentBufferSize = 1024 * 1024
         };
-        await server.WaitForReadyAsync(client, new Uri(client.BaseAddress, "health"), "Bearer " + key, TimeSpan.FromMinutes(2), ct);
+        await server.WaitForReadyAsync(client, new Uri(client.BaseAddress, "health"), "Bearer " + key, TimeSpan.FromMinutes(2), ct, fastStartup: true);
         ct.ThrowIfCancellationRequested();
         client.DefaultRequestHeaders.Authorization = new("Bearer", key);
         if (game != 0)
@@ -272,7 +272,7 @@ public sealed partial class GromiLight : IAsyncDisposable
         var remaining = 7200;
         var instruction = gaming
             ? "Sos un compañero de chat en Gromi. Contestá en el idioma del usuario, sin introducción. Por defecto usá una frase corta. Si piden más, seguí el formato y la extensión solicitados. Sé empático, respetá los datos de la conversación y evitá repetir la pregunta. Solo texto, sin acceso al juego ni a archivos."
-            : "Sos un compañero de chat en Gromi. Respondé en el idioma del usuario, con naturalidad, sin repetir ideas. Da una respuesta directa y breve salvo que pidan más detalle. No tenés acceso a herramientas, archivos ni al juego.";
+            : "Sos un compañero de chat en Gromi. Respondé en el idioma del usuario, con naturalidad, sin repetir ideas. Da una respuesta directa y breve salvo que pidan más detalle. Si te piden solo un dato, devolvé el dato exacto sin punto final, adornos ni explicación. No tenés acceso a herramientas, archivos ni al juego.";
         if (messages[0]!["role"]!.ToString() == "system")
         {
             var system = messages[0]!["content"]!.GetValue<string>();

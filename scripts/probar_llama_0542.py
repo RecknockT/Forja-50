@@ -67,7 +67,7 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("root", type=Path)
     parser.add_argument("device", choices=["cpu", "cuda"])
-    parser.add_argument("--version", choices=["b13815","b13880"], default="b13880")
+    parser.add_argument("--version", choices=["b13815","b13880","b13895"], default="b13880")
     args = parser.parse_args()
     for model in ("Qwen3-1.7B-Q4_K_M.gguf", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"):
         run(args.root.resolve(), args.data.resolve(), args.device, model, args.version)

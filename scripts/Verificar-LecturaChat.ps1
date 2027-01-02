@@ -18,6 +18,8 @@ param(
     [switch]$PrepararVision,
     [switch]$PausaAdjunto,
     [switch]$LecturaFija,
+    [switch]$LecturaProyecto,
+    [switch]$CambioLinea,
     [switch]$Alto,
     [switch]$CapturasCodigo,
     [switch]$Expertos6,
@@ -125,6 +127,12 @@ try {
     if ($TercerLote) { $arguments += '--smoke-third-images' }
     if ($CapturasNuevas) { $arguments += '--smoke-new-images' }
     if ($Expertos625) { $arguments += '--smoke-experts-625' }
+    if ($LecturaProyecto -or $CambioLinea) {
+        $workspace = New-Item -ItemType Directory -Path (Join-Path $root 'workspace')
+        Copy-Item (Join-Path $PSScriptRoot '../src/MiIALocal.Core/GromiGame.cs') $workspace.FullName
+        $arguments += '--smoke-project-read'
+        if ($CambioLinea) { $arguments += '--smoke-project-line' }
+    }
     if ($LecturaFija) { $arguments += '--smoke-paired-read' }
     if ($PrefijoChat) { $arguments += '--smoke-prefix-chat', $PrefijoChat }
     if ($CambioHistorial) { $arguments += '--smoke-history-change' }
@@ -194,6 +202,16 @@ try {
     $read = Get-Content "$report/lectura.json" -Raw | ConvertFrom-Json
     if ([bool]$read.paired -ne [bool]$LecturaFija) { throw 'La lectura no usó el modo solicitado.' }
     if (!$read.exact -or $read.errors -or $read.tools -lt 1) { throw 'Falló la lectura.' }
+    if ($CambioLinea) {
+        # Solo se materializa la respuesta exacta ya validada, en una copia temporal.
+        $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../src/MiIALocal.Core/GromiGame.cs'))
+        $line = 'internal static uint CpuLimit(int game) => game == 0 ? 0u : 180u;'
+        if ($source.Split($line, [StringSplitOptions]::None).Count -ne 2) { throw 'Cambió la referencia de CpuLimit.' }
+        $changed = $source.Replace($line, $line.Replace('180u','150u'))
+        $output = Join-Path $report 'GromiGame.modificado.cs'
+        [IO.File]::WriteAllText($output, $changed)
+        if ([IO.File]::ReadAllText($output) -cne $source.Replace('180u','150u')) { throw 'Cambio inesperado.' }
+    }
     $read
     if ($CambioHistorial) {
         foreach ($turn in 0..2) {

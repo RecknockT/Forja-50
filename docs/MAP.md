@@ -1,5 +1,9 @@
 # Forja 50 · Mapa del repositorio
 
+[Auditoría de Forja 0.5.60 y prioridades](AUDITORIA-060.md) · [Memoria de Ajax durante la suspensión](ajax-suspension-060.csv)
+
+[Optimización de Forja · Etapas A a F](ETAPAS-AF-060.md)
+
 [Forja 50 AMD experimental · Ajax y Gromi con Vulkan](AMD.md)
 
 [Ajax · Etapa A](AJAX-ETAPA-A.md) · [Tiempos y memoria por ronda](ajax-etapa-a.csv)

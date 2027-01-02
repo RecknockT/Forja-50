@@ -392,12 +392,15 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
         profile.Configure();
         if (!profile.Ready) throw new InvalidDataException("La instalación de Pocket TTS está incompleta.");
     }
+    // Estimación para la interfaz. La preparación valida cada archivo antes de usarlo.
+    internal static bool HasRuntimeMarker(AppPaths paths, DownloadAsset asset) =>
+        File.Exists(Path.Combine(paths.Runtime, asset.Id, ".installed-" + asset.Sha256[..16] + ".json"));
+
     internal async Task PrepareComponentsAsync(IEnumerable<DownloadAsset> assets, IProgress<PreparationProgress>? progress, CancellationToken ct)
     {
         foreach (var asset in assets)
         {
-            var archive = Path.Combine(paths.Downloads, asset.FileName);
-            await downloader.DownloadAsync(asset, archive, progress, ct);
+            ct.ThrowIfCancellationRequested();
             var target = Path.Combine(paths.Runtime, asset.Id);
             var ada = asset.Id == BasaltAda.Id;
             var basalt = ada || asset == BasaltProfile.Engine;
@@ -407,7 +410,13 @@ public sealed class Provisioner(AppPaths paths, VerifiedDownloader downloader)
                 : asset.Sha256;
             var markerName = ".installed-" + fingerprint[..16] + ".json";
             var marker = Path.Combine(target, markerName);
-            if (File.Exists(marker) && await ValidateInstalledAsync(target, marker, ct)) continue;
+            if (File.Exists(marker))
+            {
+                progress?.Report(new($"Comprobando {asset.Name} instalado"));
+                if (await ValidateInstalledAsync(target, marker, ct)) continue;
+            }
+            var archive = Path.Combine(paths.Downloads, asset.FileName);
+            await downloader.DownloadAsync(asset, archive, progress, ct);
             progress?.Report(new($"Preparando {asset.Name}"));
             var staging = Path.Combine(paths.Runtime, asset.Id + ".stage-" + Guid.NewGuid().ToString("N"));
             await Task.Run(() => SafeArchive.Extract(archive, staging, ct), ct);

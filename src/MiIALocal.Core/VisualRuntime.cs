@@ -308,22 +308,24 @@ public sealed class ComfyClient
     private async Task<JsonElement> RunAsync(Dictionary<string, object> graph, IProgress<PreparationProgress>? progress, CancellationToken ct, bool useSocket, string submitted, bool monitorAnimation = false)
     {
         // Check the installed node contract before accepting a potentially long generation.
-        using var schema = await GetAsync("object_info", ct);
-        foreach (var node in graph.Values)
+        using (var schema = await GetAsync("object_info", ct))
         {
-            using var serialized = JsonDocument.Parse(JsonSerializer.Serialize(node));
-            var name = serialized.RootElement.GetProperty("class_type").GetString()!;
-            if (!schema.RootElement.TryGetProperty(name, out _)) throw new InvalidDataException("Falta un nodo visual requerido: " + name + ". Prepará el motor para repararlo.");
+            foreach (var node in graph.Values)
+            {
+                var name = JsonSerializer.SerializeToElement(node).GetProperty("class_type").GetString()!;
+                if (!schema.RootElement.TryGetProperty(name, out _)) throw new InvalidDataException("Falta un nodo visual requerido: " + name + ". Prepará el motor para repararlo.");
+            }
         }
         var clientId = Guid.NewGuid().ToString("N");
         using var socketLifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var socket = new ClientWebSocket();
+        using var completion = new SemaphoreSlim(0, 1);
         Task socketTask = Task.CompletedTask;
         if (useSocket)
         {
             socket.Options.SetRequestHeader("Authorization", "Bearer " + token);
             using var connection = CancellationTokenSource.CreateLinkedTokenSource(ct); connection.CancelAfter(TimeSpan.FromSeconds(5));
-            try { await socket.ConnectAsync(new($"ws://127.0.0.1:{endpoint.Port}/ws?clientId={clientId}"), connection.Token); socketTask = ObserveProgressAsync(socket, progress, socketLifetime.Token); }
+            try { await socket.ConnectAsync(new($"ws://127.0.0.1:{endpoint.Port}/ws?clientId={clientId}"), connection.Token); socketTask = ObserveProgressAsync(socket, progress, completion, socketLifetime.Token); }
             catch (WebSocketException) { /* History polling remains available. */ }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* History polling remains available. */ }
         }
@@ -351,7 +353,8 @@ public sealed class ComfyClient
                 // Leave headroom above 500 MiB for other applications between history polls.
                 if (monitorAnimation && freeVram is not null && await freeVram(ct) < 768)
                     throw new IOException("Se detuvo la animación porque quedan menos de 768 MiB de VRAM libres. Cerrá otras aplicaciones que usen la GPU y volvé a iniciar la IA.");
-                await Task.Delay(1000, ct);
+                // La señal adelanta la consulta. Solo el historial del prompt confirma el resultado.
+                await completion.WaitAsync(1000, ct);
             }
         }
         finally { socketLifetime.Cancel(); socket.Abort(); try { await socketTask; } catch (Exception ex) when (ex is OperationCanceledException or WebSocketException) { } }
@@ -422,7 +425,12 @@ public sealed class ComfyClient
         if (files.Count == 0) throw new IOException("La generación terminó sin archivos de salida.");
         return files.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
-    private static async Task ObserveProgressAsync(ClientWebSocket socket, IProgress<PreparationProgress>? progress, CancellationToken ct)
+    internal static bool FinishedEvent(JsonElement frame) =>
+        frame.TryGetProperty("type", out var type) && (type.GetString() is "execution_success" or "execution_error" or "execution_interrupted" ||
+            type.GetString() == "executing" && frame.TryGetProperty("data", out var data) &&
+            data.TryGetProperty("node", out var node) && node.ValueKind == JsonValueKind.Null);
+
+    private static async Task ObserveProgressAsync(ClientWebSocket socket, IProgress<PreparationProgress>? progress, SemaphoreSlim completion, CancellationToken ct)
     {
         var buffer = new byte[32768];
         try
@@ -434,6 +442,7 @@ public sealed class ComfyClient
                 try
                 {
                     using var data = JsonDocument.Parse(buffer.AsMemory(0, message.Count));
+                    if (FinishedEvent(data.RootElement) && completion.CurrentCount == 0) completion.Release();
                     if (data.RootElement.GetProperty("type").GetString() == "executing" && data.RootElement.GetProperty("data").TryGetProperty("node", out var node))
                     {
                         var stage = node.ValueKind == JsonValueKind.String ? node.GetString() switch { "31" => "Preparando la descripción y analizando la referencia", "32" => "Liberando memoria del asistente visual", "11" => "Generando la imagen o animación", "12" => "Convirtiendo el resultado en imagen", _ => null } : null;

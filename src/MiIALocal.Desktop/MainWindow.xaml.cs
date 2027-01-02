@@ -253,7 +253,7 @@ public partial class MainWindow : Window
         verificationTimer.Tick += async (_, _) => await VerifyCurrentTurnAsync();
         verificationTimer.Start();
         Closed += (_, _) => verificationTimer.Stop();
-        memoryTimer.Tick += async (_, _) => { if (AmdEdition.Enabled) await RefreshAmdAsync(); else await RefreshMemoryAsync(); }; memoryTimer.Start();
+        memoryTimer.Tick += async (_, _) => await RefreshDashboardAsync(); memoryTimer.Start();
         Closed += (_, _) => { updateTimer.Stop(); memoryTimer.Stop(); memoryLifetime.Cancel(); memoryLifetime.Dispose(); };
         UpdateConfigurationSummary(); synchronizingProfile = false;
         if (AmdEdition.Enabled) ConfigureAmdHome();
@@ -1361,7 +1361,7 @@ public partial class MainWindow : Window
                     + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
                 return;
             }
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13880 · MTP 2 · CUDA 13.5\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13895 · MTP 2 · CUDA 13.5\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens · 1 sesión\nFlash Attention · KV Q8/Q8\n"
                 + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;

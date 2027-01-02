@@ -65,6 +65,7 @@ internal static class GromiTests
         if (await Send("https://example.invalid/photo.jpg") != "" || await Send("file:///test") != ""
             || await Send(WithDimensions(2561, 100)) != "" || await Send(WithDimensions(100, 2561)) != ""
             || await Send(WithDimensions(1500, 901)) != "" || await Send(WithDimensions(2354, 560)) != "image"
+            || await Send(jpeg[..^4] + "!!!!") != "" || await Send(jpeg[..^4]) != ""
             || await Send("data:image/jpeg;base64,AA==") != "" || await Send(jpeg, "assistant") != ""
             || await Send(jpeg) != "image" || await Send(null) != "text" || calls != 3)
             throw new Exception("Validación de adjuntos de Gromi incorrecta");

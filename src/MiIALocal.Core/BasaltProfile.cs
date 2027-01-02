@@ -91,8 +91,8 @@ public static class BasaltProfile
             "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", "pypdf-7.4.2-py3-none-any.whl", 441183),
         new("basalt-pyyaml", "Basalt · pyyaml", "https://files.pythonhosted.org/packages/53/e8/1f393fa258c0f26d284e8d511b928106754871d2b62a1bb3365aaf220540/pyyaml-6.0.5-cp312-cp312-win_amd64.whl",
             "f570b8a68c24563f835c398a63114daabc93edac6d96500018bf944ebe6b3e17", "pyyaml-6.0.5-cp312-cp312-win_amd64.whl", 154977),
-        new("basalt-regex", "Basalt · regex", "https://files.pythonhosted.org/packages/47/17/80ce6924c1c2e70b1ddd448e5d21864c36c955f3b652c6a19fbdd988587d/regex-2026.12.32-cp312-cp312-win_amd64.whl",
-            "eeb5ce9cee8647d6cf3aa633d328d6f69dc9af8f94816763aff991926a00a1d4", "regex-2026.12.32-cp312-cp312-win_amd64.whl", 293096),
+        new("basalt-regex", "Basalt · regex", "https://files.pythonhosted.org/packages/75/d4/e1f560ae9e36e8ff69302b67329f859ddb7dd2ec7bab3b17247569f6a460/regex-2027.1.1-cp312-cp312-win_amd64.whl",
+            "96f16a9c4eb605614a364b5cc718d577f700aac4df584428d17b889b4bc0fdb2", "regex-2027.1.1-cp312-cp312-win_amd64.whl", 293742),
         new("basalt-tqdm", "Basalt · tqdm", "https://files.pythonhosted.org/packages/62/3b/1be88874b4a3ba59026e1eb28bf3a1e9b56641162e86cbfd38baeb3282d9/tqdm-4.70.2-py3-none-any.whl",
             "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e", "tqdm-4.70.2-py3-none-any.whl", 80326),
     ];

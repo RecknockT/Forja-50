@@ -968,17 +968,17 @@ await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
             && ReleaseProfile.Agent.FileName == "opencode-2.7.0.zip"
             && ReleaseProfile.Agent.Sha256.Length == 64, "Se reutiliza un agente anterior");
     var preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
-    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13880")
-        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13880")
-        && QwenPlannerProfile.Engine.FileName.Contains("b13880"), "Se mezclaron los motores");
-    Assert(GromiLight.Engine.Id == "gromi-cpu-b13880"
-        && GromiLight.Engine.FileName == "llama-b13880-bin-win-cpu-x64.zip"
-        && GromiLight.Engine.Bytes == 27845554, "Paquete de CPU de Gromi incorrecto");
+    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13895")
+        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13895")
+        && QwenPlannerProfile.Engine.FileName.Contains("b13895"), "Se mezclaron los motores");
+    Assert(GromiLight.Engine.Id == "gromi-cpu-b13895"
+        && GromiLight.Engine.FileName == "llama-b13895-bin-win-cpu-x64.zip"
+        && GromiLight.Engine.Bytes == 27846400, "Paquete de CPU de Gromi incorrecto");
     if (!preview)
         Assert(InklingProfile.Engine.Sha256 == QwenPlannerProfile.Engine.Sha256
             && InklingProfile.Engine.Bytes == QwenPlannerProfile.Engine.Bytes, "Los paquetes CUDA deben coincidir");
     Assert(BasaltProfile.Packages.Any(p => p.FileName == "numpy-2.6.0-cp312-cp312-win_amd64.whl")
-        && BasaltProfile.Packages.Any(p => p.FileName == "regex-2026.12.32-cp312-cp312-win_amd64.whl"),
+        && BasaltProfile.Packages.Any(p => p.FileName == "regex-2027.1.1-cp312-cp312-win_amd64.whl"),
         "Paquetes de Python de Basalt incorrectos");
     return Task.CompletedTask;
 });
@@ -1145,6 +1145,50 @@ await Test("Hardware de escritorio y mínimos de memoria", () =>
     Assert(new HardwareReport([new(2, names[6], 16384, 15000, "test")], 32).Problem is not null, "Se aceptó una 3090 sin 24 GB.");
     Assert(new HardwareReport([gpus[6]], 32).SelectedGpu?.Index == 6, "No se seleccionó la 3090.");
     return Task.CompletedTask;
+});
+await Test("Multimedia: respetar el presupuesto del juego y despertar al terminar un flujo", () =>
+{
+    Assert(VoiceTurn.ThreadBudget(16, true) == 2 && VoiceTurn.ThreadBudget(16, false) == 8 &&
+        VoiceTurn.ThreadBudget(1, true) == 1, "Presupuesto de dictado incorrecto.");
+    foreach (var (frame, expected) in new[] {
+        ("""{"type":"execution_success"}""", true), ("""{"type":"execution_error"}""", true),
+        ("""{"type":"executing","data":{"node":null}}""", true),
+        ("""{"type":"executing","data":{"node":"11"}}""", false),
+        ("""{"type":"progress"}""", false) })
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(frame);
+        Assert(ComfyClient.FinishedEvent(doc.RootElement) == expected, "Señal de finalización visual incorrecta.");
+    }
+    return Task.CompletedTask;
+});
+await Test("Componentes: reutilizar sin ZIP, cancelar y reparar un binario alterado", async () =>
+{
+    var paths = new AppPaths(Path.Combine(root, "installed-cache"));
+    using var stream = new MemoryStream();
+    using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
+    {
+        using var writer = new StreamWriter(zip.CreateEntry("bin/app.txt").Open());
+        writer.Write("original");
+    }
+    var bytes = stream.ToArray();
+    var asset = new DownloadAsset("demo", "demo", "https://example.invalid/demo.zip",
+        Convert.ToHexStringLower(SHA256.HashData(bytes)), "demo.zip", bytes.Length);
+    var requests = 0;
+    using var client = new HttpClient(new Handler(_ =>
+    {
+        requests++;
+        return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+    }));
+    var setup = new Provisioner(paths, new VerifiedDownloader(client));
+    await setup.PrepareComponentsAsync([asset], null, default);
+    File.Delete(Path.Combine(paths.Downloads, asset.FileName));
+    await setup.PrepareComponentsAsync([asset], null, default);
+    Assert(requests == 1, "Se volvió a descargar un componente íntegro.");
+    var path = Path.Combine(paths.Runtime, asset.Id, "bin", "app.txt");
+    File.WriteAllText(path, "alterado");
+    await Throws<OperationCanceledException>(() => setup.PrepareComponentsAsync([asset], null, new CancellationToken(true)));
+    await setup.PrepareComponentsAsync([asset], null, default);
+    Assert(requests == 2 && File.ReadAllText(path) == "original", "No se reparó la instalación.");
 });
 await Test("ZIP: rechazar traversal y rutas absolutas", async () =>
 {

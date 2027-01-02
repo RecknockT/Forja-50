@@ -53,7 +53,8 @@ public sealed class OwnedProcess : IAsyncDisposable
         while (await reader.ReadLineAsync() is { } line) await output.WriteLineAsync(line);
     }
     public async Task WaitForReadyAsync(HttpClient client, Uri endpoint, string authorization, TimeSpan timeout, CancellationToken ct,
-        Action<TimeSpan, int?>? onAttempt = null, Func<HttpResponseMessage, CancellationToken, Task<bool>>? ready = null)
+        Action<TimeSpan, int?>? onAttempt = null, Func<HttpResponseMessage, CancellationToken, Task<bool>>? ready = null,
+        bool fastStartup = false)
     {
         var elapsed = Stopwatch.StartNew();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(timeout);
@@ -69,7 +70,10 @@ public sealed class OwnedProcess : IAsyncDisposable
                 }
                 using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
                 request.Headers.TryAddWithoutValidation("Authorization", authorization);
-                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token); attempt.CancelAfter(TimeSpan.FromSeconds(2));
+                // En Windows el primer intento puede quedar esperando mientras el servidor abre el puerto.
+                var early = fastStartup && elapsed.ElapsedMilliseconds < 4000;
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+                attempt.CancelAfter(early ? 250 : 2000);
                 int? status = null;
                 try
                 {
@@ -80,7 +84,7 @@ public sealed class OwnedProcess : IAsyncDisposable
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }
                 deadline.Token.ThrowIfCancellationRequested();
                 onAttempt?.Invoke(elapsed.Elapsed, status);
-                await Task.Delay(300, deadline.Token);
+                await Task.Delay(early ? 100 : 300, deadline.Token);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("La IA tardó demasiado en responder. Revisá los registros antes de reintentar."); }

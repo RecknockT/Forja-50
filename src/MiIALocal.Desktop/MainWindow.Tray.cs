@@ -44,12 +44,27 @@ public partial class MainWindow
         catch (Exception error) { LogError(error); }
     }
 
+    private long nextHiddenSample;
+
+    private async Task RefreshDashboardAsync()
+    {
+        // Mantener el ritmo habitual cuando un motor necesita ajustar su perfil.
+        var idle = !IsVisible && !busy && ajaxStart == null && ajax is not { Alive: true, Suspended: false } &&
+            lightChat == null && lightStart == null && !visualPane.IsActive && runtime.State == RuntimeState.Stopped;
+        var now = Environment.TickCount64;
+        if (idle && now < nextHiddenSample) return;
+        nextHiddenSample = idle ? now + 20000 : 0;
+        if (AmdEdition.Enabled) await RefreshAmdAsync();
+        else await RefreshMemoryAsync();
+    }
+
     private void RestoreForja()
     {
         if (closing || exiting) return;
         Show();
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
+        _ = RefreshDashboardAsync();
     }
 
     private void MinimizeToTray()

@@ -136,7 +136,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
     {
         var local = PrivatePaths(paths);
         return Weights.Where(a => !Present(Path.Combine(DirectoryFor(paths, settings), a.FileName), a))
-            .Concat(Components(mode).Where(a => !Present(Path.Combine(local.Downloads, a.FileName), a)))
+            .Concat(Components(mode).Where(a => !Provisioner.HasRuntimeMarker(local, a) && !Present(Path.Combine(local.Downloads, a.FileName), a)))
             .Sum(a => a.Bytes ?? 0);
     }
     private static bool Present(string file, DownloadAsset asset) => File.Exists(file) && new FileInfo(file).Length == asset.Bytes;
@@ -268,8 +268,13 @@ public sealed class AjaxAssistant : IAsyncDisposable
         };
         try
         {
-            if (gaming) process.SetCpuLimit(600);
-            await process.WaitForReadyAsync(http, new Uri(http.BaseAddress, "health"), "Bearer " + key, TimeSpan.FromMinutes(3), ct);
+            if (gaming)
+            {
+                process.SetCpuLimit(600);
+                using var worker = System.Diagnostics.Process.GetProcessById(process.Id);
+                worker.PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal;
+            }
+            await process.WaitForReadyAsync(http, new Uri(http.BaseAddress, "health"), "Bearer " + key, TimeSpan.FromMinutes(3), ct, fastStartup: true);
             ct.ThrowIfCancellationRequested();
             http.DefaultRequestHeaders.Authorization = new("Bearer", key);
             return new(process, http, budget, gaming, vision);

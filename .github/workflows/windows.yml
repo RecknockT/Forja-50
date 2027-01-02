@@ -89,11 +89,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.60-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.61-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Ajax libera la memoria del modelo después de 30 minutos sin consultas. El avatar y el historial quedan disponibles.
-            - El siguiente mensaje reactiva el asistente y se envía automáticamente con el perfil adecuado para el equipo.
-            - Las respuestas en curso siguen hasta terminar. Si detenés Ajax a mano, queda apagado hasta que lo inicies.
+            - Ajax comprueba antes si el motor está listo y reduce su prioridad durante el juego. Se conserva la suspensión a los 30 minutos.
+            - Forja verifica los componentes instalados antes de volver a descargar un paquete. Actualiza llama.cpp a b13895, SharpCompress a 0.51.0 y regex a 2027.1.1.
+            - Gromi reutiliza memoria al validar imágenes y respeta mejor las respuestas de un solo dato.
+            - Menos consultas de memoria en bandeja, límites del dictado durante el juego y detección del fin de trabajos de ComfyUI.
             - NVIDIA · Elegí los archivos Forja-50 habituales. Se mantienen los perfiles y motores de la edición NVIDIA.
             - AMD experimental · Elegí los archivos Forja-50-AMD para Radeon RX 5700 XT de 8 GB, RX 9060 de 8 GB y RX 9060 XT de 8 o 16 GB.
             - La edición AMD incluye Ajax y el chat adaptativo de Gromi con Vulkan y CPU. No incluye programación ni generación de imágenes. Las pruebas en placas Radeon físicas siguen pendientes.

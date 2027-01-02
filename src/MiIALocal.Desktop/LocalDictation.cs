@@ -36,6 +36,8 @@ internal static class LocalDictation
         Task.Run(async () =>
         {
             if (samples.Length == 0) return "";
+            ct.ThrowIfCancellationRequested();
+            var threads = VoiceTurn.DictationThreads();
             using var factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions { UseGpu = false, UseFlashAttention = true });
             ct.ThrowIfCancellationRequested();
             // 50 encoder frames per second. Pad short turns without processing 30 s of silence.
@@ -47,7 +49,7 @@ internal static class LocalDictation
             {
                 ct.ThrowIfCancellationRequested();
                 var builder = factory.CreateBuilder().WithLanguage("es").WithNoContext()
-                    .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 1, 8));
+                    .WithThreads(threads);
                 if (context < 1500)
                     builder.WithAudioContextSize(context).WithSingleSegment().WithTemperature(0).WithTemperatureInc(0);
                 using var decoder = builder.Build();

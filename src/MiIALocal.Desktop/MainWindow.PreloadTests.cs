@@ -173,13 +173,25 @@ public partial class MainWindow
         var paired = App.Arguments.Contains("--smoke-paired-read");
         var token = paired ? "acf618409eda" : Guid.NewGuid().ToString("N")[..12];
         var name = paired ? "prueba-0fa2e6bbadb2402099244f4c8112b69c.txt" : $"prueba-{Guid.NewGuid():N}.txt";
-        if (turn == 0)
+        var projectRead = App.Arguments.Contains("--smoke-project-read");
+        var replacement = App.Arguments.Contains("--smoke-project-line");
+        if (turn == 0 && !projectRead)
         {
             await using var file = new FileStream(Path.Combine(workspace, name), FileMode.CreateNew, FileAccess.Write);
             await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(token));
         }
         var question = $"Usá la herramienta de lectura para leer {name} del proyecto. Respondé únicamente con su contenido.";
-        if (App.Argument("--smoke-prefix-chat") != null)
+        if (projectRead && replacement)
+        {
+            token = "internal static uint CpuLimit(int game) => game == 0 ? 0u : 150u;";
+            question = "Leé GromiGame.cs con la herramienta de lectura. Cambiá solo el límite de CpuLimit durante el juego a 150. Devolvé únicamente la línea completa modificada manteniendo el estilo exacto, sin Markdown. No escribas archivos.";
+        }
+        else if (projectRead)
+        {
+            token = "cod|180";
+            question = "Leé GromiGame.cs con la herramienta de lectura. ¿Qué nombre busca GetProcessesByName y qué entero devuelve CpuLimit cuando game es distinto de cero? Respondé solo nombre|entero sin espacios ni comillas.";
+        }
+        else if (App.Argument("--smoke-prefix-chat") != null)
         {
             var real = App.Arguments.Contains("--smoke-history-real");
             var count = real ? 1 : App.Arguments.Contains("--smoke-history-mixed") ? 3072 : 1024;

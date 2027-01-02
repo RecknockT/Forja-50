@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -117,9 +118,18 @@ public sealed partial class GromiLight
             pic["image_url"] is not JsonObject { Count: 1 } image ||
             image["url"] is not JsonValue value || !value.TryGetValue<string>(out var url) ||
             !url.StartsWith(prefix, StringComparison.Ordinal) || url.Length > 800000) return false;
-        byte[] jpeg;
-        try { jpeg = Convert.FromBase64String(url[prefix.Length..]); }
-        catch (FormatException) { return false; }
+        var encoded = url.AsSpan(prefix.Length);
+        var buffer = ArrayPool<byte>.Shared.Rent((encoded.Length / 4 + 1) * 3);
+        try
+        {
+            return Convert.TryFromBase64Chars(encoded, buffer, out var count)
+                && ValidJpeg(buffer.AsSpan(0, count));
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    private static bool ValidJpeg(ReadOnlySpan<byte> jpeg)
+    {
         if (jpeg.Length < 20 || jpeg[0] != 255 || jpeg[1] != 216 || jpeg[^2] != 255 || jpeg[^1] != 217)
             return false;
         // Gromi re-encodes the first frame as a bounded baseline JPEG.
