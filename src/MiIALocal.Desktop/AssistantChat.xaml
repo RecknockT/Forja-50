@@ -9,7 +9,7 @@
     <Button DockPanel.Dock="Right" Content="&#xE713;" FontFamily="Segoe MDL2 Assets" Background="Transparent" Margin="0" Padding="8" Click="Settings" ToolTip="Configurar asistente" AutomationProperties.Name="Configurar asistente"/>
     <Button DockPanel.Dock="Right" Content="&#xE710;" FontFamily="Segoe MDL2 Assets" Background="Transparent" Margin="0" Padding="8" Click="ClearChat" x:Name="NewChat" ToolTip="Nuevo chat" AutomationProperties.Name="Nuevo chat"/>
     <Button DockPanel.Dock="Right" Content="&#xE81C;" FontFamily="Segoe MDL2 Assets" Background="Transparent" Margin="0" Padding="8" Click="ShowHistory" x:Name="HistoryButton" ToolTip="Historial de chats" AutomationProperties.Name="Historial de chats"/>
-    <DockPanel x:Name="ChatHandle" Background="Transparent" Cursor="SizeAll" ToolTip="Arrastrá para mover el mini chat" MouseLeftButtonDown="MoveChat">
+    <DockPanel x:Name="ChatHandle" Background="Transparent" Cursor="SizeAll" ToolTip="Arrastrá para mover el chat y el avatar juntos" MouseLeftButtonDown="MoveChat">
      <Image x:Name="Portrait" RenderOptions.BitmapScalingMode="HighQuality" Width="42" Height="46" Margin="0,0,10,0"/>
      <StackPanel VerticalAlignment="Center">
      <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>

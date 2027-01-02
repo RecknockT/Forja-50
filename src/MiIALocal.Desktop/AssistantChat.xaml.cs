@@ -18,18 +18,28 @@ public partial class AssistantChat : Window
     private AjaxConversation conversation = new();
     private CancellationTokenSource? sending;
     internal bool IsResponding => sending != null;
-    internal bool Detached { get; private set; }
+    internal event Action? ChatMoved;
+    internal bool DraggingChat { get; private set; }
 
     private void MoveChat(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || !AssistantScreens.Bounds(this, out var before)) return;
+        if (e.LeftButton != MouseButtonState.Pressed) return;
         e.Handled = true;
-        var previous = Detached;
-        Detached = true;
-        DragMove();
-        if (AssistantScreens.Bounds(this, out var after) && before.Left == after.Left && before.Top == after.Top)
-            Detached = previous;
-        AssistantScreens.Constrain(this);
+        bool moved = false;
+        void Follow(object? sender, EventArgs args)
+        {
+            moved = true;
+            ChatMoved?.Invoke();
+        }
+        DraggingChat = true;
+        LocationChanged += Follow;
+        try { DragMove(); }
+        finally
+        {
+            LocationChanged -= Follow;
+            DraggingChat = false;
+            if (moved) ChatMoved?.Invoke();
+        }
     }
     private string status = "";
     private readonly AssistantMotion motion;

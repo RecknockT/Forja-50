@@ -48,8 +48,6 @@ internal static class AssistantScreens
     private static void Move(nint handle, int x, int y) =>
         SetWindowPos(handle, 0, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010); // conservar tamaño, orden y foco
 
-    internal static bool Bounds(Window window, out Box box) => GetWindowRect(new WindowInteropHelper(window).Handle, out box);
-
     internal static void Drag(Window pet, Pixel cursor, Point anchor, bool released)
     {
         var handle = new WindowInteropHelper(pet).Handle;
@@ -69,23 +67,48 @@ internal static class AssistantScreens
         }
     }
 
-    internal static void Constrain(Window window)
+    internal static Pixel Adjacent(Box area, Box anchor, Box other, bool chatLeads, out Pixel adjustment)
     {
-        var handle = new WindowInteropHelper(window).Handle;
-        if (handle == 0 || !GetWindowRect(handle, out var box) || !WorkArea(MonitorFromWindow(handle, 2), out var area)) return;
-        var x = Fit(box.Left, area.Left, area.Right - box.Width);
-        var y = Fit(box.Top, area.Top, area.Bottom - box.Height);
-        if (x != box.Left || y != box.Top) Move(handle, x, y);
+        adjustment = default;
+        var gap = Math.Max(4, (chatLeads ? anchor.Height : other.Height) / 56);
+        var left = anchor.Left - gap - other.Width;
+        var right = anchor.Right + gap;
+        var y = Fit(anchor.Bottom - other.Height, area.Top, area.Bottom - other.Height);
+        // El chat abre hacia el interior del monitor. Al arrastrarlo, el avatar
+        // conserva su lado hasta que deje de caber en el área de trabajo.
+        var preferRight = chatLeads
+            ? other.Left + other.Right >= anchor.Left + anchor.Right
+            : area.Right - anchor.Right >= anchor.Left - area.Left;
+        if (preferRight && right + other.Width <= area.Right) return new(right, y);
+        if (left >= area.Left) return new(left, y);
+        if (right + other.Width <= area.Right) return new(right, y);
+
+        var x = Fit(anchor.Right - other.Width, area.Left, area.Right - other.Width);
+        var above = anchor.Top - gap - other.Height;
+        var below = anchor.Bottom + gap;
+        if (chatLeads && below + other.Height <= area.Bottom) return new(x, below);
+        if (above >= area.Top) return new(x, above);
+        if (below + other.Height <= area.Bottom) return new(x, below);
+
+        // En áreas pequeñas elegimos el borde que deja más espacio libre.
+        var horizontal = Math.Max(anchor.Left - area.Left, area.Right - anchor.Right);
+        var vertical = Math.Max(anchor.Top - area.Top, area.Bottom - anchor.Bottom);
+        var fitsAcross = area.Width >= anchor.Width + gap + other.Width;
+        var fitsDown = area.Height >= anchor.Height + gap + other.Height;
+        if (!fitsDown || (fitsAcross && horizontal - other.Width >= vertical - other.Height))
+        {
+            var useLeft = anchor.Left - area.Left == horizontal;
+            if (fitsAcross) adjustment.X = (useLeft ? 1 : -1) * (other.Width + gap - horizontal);
+            return new(useLeft ? area.Left : Math.Max(area.Left, area.Right - other.Width), y);
+        }
+        var useTop = anchor.Top - area.Top == vertical;
+        adjustment.Y = (useTop ? 1 : -1) * (other.Height + gap - vertical);
+        return new(x, useTop ? area.Top : area.Bottom - other.Height);
     }
 
-    internal static void Arrange(Window pet, AssistantChat chat, bool constrain)
+    internal static void Arrange(Window anchor, Window other, bool constrain)
     {
-        if (chat.Detached)
-        {
-            if (constrain) { Constrain(pet); Constrain(chat); }
-            return;
-        }
-        var handle = new WindowInteropHelper(pet).Handle;
+        var handle = new WindowInteropHelper(anchor).Handle;
         if (handle == 0 || !GetWindowRect(handle, out var box) || !WorkArea(MonitorFromWindow(handle, 2), out var area)) return;
         if (constrain)
         {
@@ -94,26 +117,18 @@ internal static class AssistantScreens
             if (x != box.Left || y != box.Top) Move(handle, x, y);
             if (!GetWindowRect(handle, out box)) return;
         }
-        var panel = new WindowInteropHelper(chat).Handle;
-        if (panel == 0) return;
-        for (int i = 0; i < 2 && GetWindowRect(panel, out var size); i++)
+        var follower = new WindowInteropHelper(other).Handle;
+        if (follower == 0) return;
+        for (int i = 0; i < 2 && GetWindowRect(follower, out var size); i++)
         {
-            var gap = Math.Max(4, size.Height / 56);
-            var x = box.Right - size.Width;
-            var y = box.Top - gap - size.Height;
-            if (y < area.Top)
+            var target = Adjacent(area, box, size, anchor is AssistantChat, out var adjust);
+            if (constrain && (adjust.X != 0 || adjust.Y != 0))
             {
-                y = box.Bottom + gap;
-                if (y + size.Height > area.Bottom)
-                {
-                    x = box.Left - gap - size.Width >= area.Left ? box.Left - gap - size.Width : box.Right + gap;
-                    y = box.Top;
-                }
+                Move(handle, box.Left + adjust.X, box.Top + adjust.Y);
+                if (!GetWindowRect(handle, out box)) return;
             }
-            x = Fit(x, area.Left, area.Right - size.Width);
-            y = Fit(y, area.Top, area.Bottom - size.Height);
-            if (x == size.Left && y == size.Top) break;
-            Move(panel, x, y);
+            if (target.X == size.Left && target.Y == size.Top) break;
+            Move(follower, target.X, target.Y);
         }
     }
 }

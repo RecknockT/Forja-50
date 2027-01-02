@@ -112,6 +112,11 @@ public partial class MainWindow
             Activate();
             AssistantMenu_Click(this, new());
         }, motion);
+        mini.ChatMoved += () =>
+        {
+            chatLeads = true;
+            PositionMini();
+        };
         mini.LoadHistory(paths);
         AssistantPreview.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Source") { Source = sprite });
         mini.Portrait.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Source") { Source = sprite });
@@ -132,6 +137,7 @@ public partial class MainWindow
             if (!AssistantScreens.GetCursorPos(out var cursor)) return;
             if (!moved && Math.Abs(cursor.X - origin.X) < 5 && Math.Abs(cursor.Y - origin.Y) < 5) return;
             moved = true;
+            chatLeads = false;
             AssistantScreens.Drag(pet, cursor, anchor, false);
             if (mini.IsVisible) AssistantScreens.Arrange(pet, mini, false);
         };
@@ -204,10 +210,15 @@ public partial class MainWindow
         sizeSave.Start();
     }
 
+    private bool chatLeads;
+
     private void PositionMini()
     {
         if (mini == null || mascot == null) return;
-        AssistantScreens.Arrange(mascot, mini, true);
+        if (chatLeads)
+            AssistantScreens.Arrange(mini, mascot, !mini.DraggingChat);
+        else
+            AssistantScreens.Arrange(mascot, mini, true);
     }
 
     private void ShowMini()

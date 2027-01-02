@@ -89,11 +89,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.58-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.59-dev · Windows 11 x64 · 32 GB de RAM
 
-            - La bandeja muestra por qué la IA no puede iniciarse y distingue programación del modo visual. Los controles comprueban el estado del motor antes de ejecutar la acción.
-            - En NVIDIA, Forja actualiza la memoria disponible al detener Ajax o Gromi y conserva el historial al detener la IA de programación desde la bandeja.
-            - La ventana de configuración muestra la versión instalada.
+            - El mini chat y el avatar se mueven juntos al arrastrar cualquiera de los dos.
+            - El chat se abre hacia el lado con más espacio y cambia de lado al llegar al borde de la pantalla.
+            - Si no hay espacio a los costados, el chat se ubica arriba o abajo del avatar.
             - NVIDIA · Elegí los archivos Forja-50 habituales. Se mantienen los perfiles y motores de la edición NVIDIA.
             - AMD experimental · Elegí los archivos Forja-50-AMD para Radeon RX 5700 XT de 8 GB, RX 9060 de 8 GB y RX 9060 XT de 8 o 16 GB.
             - La edición AMD incluye Ajax y el chat adaptativo de Gromi con Vulkan y CPU. No incluye programación ni generación de imágenes. Las pruebas en placas Radeon físicas siguen pendientes.
