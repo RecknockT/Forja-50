@@ -143,14 +143,15 @@ public partial class AssistantChat
         }
     }
 
-    private void ShowHistory(object sender, RoutedEventArgs e)
+    private void PopulateHistory(ContextMenu menu)
     {
-        if (privateChat || archive == null || sending != null || reading || !SavePending()) return;
-        var menu = new ContextMenu { PlacementTarget = HistoryButton, MaxHeight = 340 };
-        try
+        if (privateChat || !Directory.Exists(archive)) return;
+        var files = new DirectoryInfo(archive).EnumerateFiles("*.chat")
+            .Where(f => Guid.TryParseExact(Path.GetFileNameWithoutExtension(f.Name), "N", out _))
+            .OrderByDescending(f => f.LastWriteTimeUtc).ToArray();
+        void Page(int offset, int position)
         {
-            if (Directory.Exists(archive))
-            foreach (var file in new DirectoryInfo(archive).EnumerateFiles("*.chat").OrderByDescending(f => f.LastWriteTimeUtc))
+            foreach (var file in files.Skip(offset).Take(25))
             {
                 if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(file.Name), "N", out var id)) continue;
                 string title;
@@ -166,8 +167,27 @@ public partial class AssistantChat
                     (id == current ? "  ·  Actual" : ""), FontSize = 11, Opacity = 0.75 });
                 var entry = new MenuItem { Header = row };
                 entry.Click += (_, _) => OpenChat(id);
-                menu.Items.Add(entry);
+                menu.Items.Insert(position++, entry);
             }
+            if (files.Length <= offset+25) return;
+            var next = new MenuItem { Header = "Ver chats anteriores…", StaysOpenOnClick = true };
+            next.Click += (_, _) =>
+            {
+                menu.Items.Remove(next);
+                Page(offset+25, position);
+            };
+            menu.Items.Insert(position, next);
+        }
+        Page(0, 0);
+    }
+
+    private void ShowHistory(object sender, RoutedEventArgs e)
+    {
+        if (privateChat || archive == null || sending != null || reading || !SavePending()) return;
+        var menu = new ContextMenu { PlacementTarget = HistoryButton, MaxHeight = 340 };
+        try
+        {
+            PopulateHistory(menu);
             if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "Todavía no hay chats guardados", IsEnabled = false });
             if (turns.Count > 0)
             {

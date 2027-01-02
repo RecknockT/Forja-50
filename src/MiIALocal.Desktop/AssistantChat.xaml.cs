@@ -425,7 +425,7 @@ public partial class AssistantChat : Window
             else
             {
                 var links = new List<Uri>();
-                conversation.PersonalContext = privateChat ? "" : hub?.Data.Context() ?? "";
+                conversation.PersonalContext = privateChat ? "" : hub?.Data.Context(prompt) ?? "";
                 reply = await engine.ReplyAsync(history, prompt, source.Token, file, web && !privateChat,
                     new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }),
                     links, export == null ? ((IProgress<string>)updates).Report : null, conversation);
@@ -436,6 +436,7 @@ public partial class AssistantChat : Window
                 {
                     Bubble(reply, false, links);
                     Remember(shown, prompt, reply);
+                    if (file==null && intent==AjaxIntent.Chat) SuggestPreference(question);
                     motion.Speak(reply.Length);
                     ReadAloud(reply);
                     return;

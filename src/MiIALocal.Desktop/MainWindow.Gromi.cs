@@ -82,6 +82,7 @@ public partial class MainWindow
 
     private void RefreshGromi()
     {
+        if (lightChat?.Recovering == true) personal?.Incident("Gromi");
         var sharing = runtime.SharingWithGromi;
         var light = lightChat != null || lightStart != null;
         var available = !closing && !busy && !changingGromi;

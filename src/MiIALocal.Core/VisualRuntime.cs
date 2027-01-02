@@ -9,6 +9,7 @@ namespace MiIALocal.Core;
 public sealed class VisualRuntime(AppPaths paths, HttpClient http) : IAsyncDisposable
 {
     private OwnedProcess? worker;
+    public int? WorkerId => worker?.Id;
     private ComfyClient? client;
     private GpuInfo? activeGpu;
     private bool promptAssistant, fibo, fiboProfile, ltxProfile, ltxSelected, ltxAccepted;

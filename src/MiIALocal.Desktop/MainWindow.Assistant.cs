@@ -244,7 +244,7 @@ public partial class MainWindow
     {
         if (loadingAssistant || mascot == null) return;
         companion = companion with { Name = CleanName(AssistantName.Text), AvatarPixels = (int)AssistantSize.Value,
-            Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 2), Vision = AssistantVision.IsChecked == true,
+            Mode = (AjaxMode)Math.Clamp(AssistantDevice.SelectedIndex, 0, 3), Vision = AssistantVision.IsChecked == true,
             AllowImages = AssistantImages.IsChecked == true, WebSearch = AssistantWeb.IsChecked == true };
         AssistantName.Text = companion.Name;
         SaveCompanion();
@@ -329,6 +329,7 @@ public partial class MainWindow
 
     private void UpdateAssistant()
     {
+        if (ajax?.Recovering == true) personal?.Incident("Ajax");
         if (mini == null || sprite == null) return;
         var ready = ajax?.Alive == true;
         var active = ajaxStart != null;
@@ -349,6 +350,7 @@ public partial class MainWindow
             {
                 AjaxMode.Cpu => "8K de contexto · CPU con cuatro hilos. Puede responder más lento.",
                 AjaxMode.Mixed => "Adapta el reparto entre RAM y GPU con un objetivo de hasta 4 GiB de VRAM. Recarga entre respuestas.",
+                AjaxMode.HybridGame => "Experimental · En juegos usa 2 hilos y hasta 4 GiB de capas si hay 8 GiB de VRAM libres. Puede afectar los FPS.",
                 _ => "Al detectar un juego, Ajax usa solo CPU con 2 hilos. Al salir, vuelve a ajustar la GPU entre respuestas."
             };
         mini.Update(companion.Name, ready ? ajax : null, AssistantStatus.Text,

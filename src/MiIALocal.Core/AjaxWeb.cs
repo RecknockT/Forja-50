@@ -68,6 +68,41 @@ public static partial class AjaxContext
     }
 
     private static readonly Regex MatchDay = new(@"\b(?:[0-3]?\d\s+(?:de\s+)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|\d{1,2}/\d{1,2}/20\d\d|20\d\d-\d\d-\d\d)\b", RegexOptions.IgnoreCase, PageTimeout);
+    internal static bool MismatchedCitation(string answer, IReadOnlyList<string> evidence)
+    {
+        foreach (var line in Regex.Split(answer, @"\r?\n|(?<=[.!?])\s+(?!\[)", RegexOptions.None, PageTimeout))
+        {
+            var cited = new List<string>();
+            foreach (Match match in Regex.Matches(line, @"\[(\d+)\]", RegexOptions.None, PageTimeout))
+            {
+                if (!int.TryParse(match.Groups[1].Value, out var index) || index < 1 || index > evidence.Count) return true;
+                cited.Add(evidence[index-1]);
+            }
+            if (cited.Count > 0 && Unsupported(line, string.Join("\n", cited), evidence.Count)) return true;
+        }
+        return false;
+    }
+
+    internal static bool ConflictingKickoff(IEnumerable<Result> hits)
+    {
+        // Compare only the same explicitly named fixture, date and local time zone.
+        var seen = new Dictionary<string,(string Host,string Hour)>();
+        foreach (var hit in hits)
+        {
+            var text = Normalize(hit.Title + " " + hit.Snippet);
+            var fixture = Regex.Match(text, @"\b([\p{L}]+)\s+(?:vs\.?|contra)\s+([\p{L}]+)\b", RegexOptions.None, PageTimeout);
+            var dates = MatchDay.Matches(text);
+            var times = Regex.Matches(text, @"\b([01]?\d|2[0-3]):([0-5]\d)\s*(?:hs?\.?\s*)?(?:\(?hora argentina|art\b|argentina\b)", RegexOptions.None, PageTimeout);
+            if (!fixture.Success || dates.Count != 1 || times.Count != 1) continue;
+            var key = fixture.Groups[1].Value+" "+fixture.Groups[2].Value+" "+dates[0].Value.Replace(" de "," ");
+            var hour = times[0].Groups[1].Value.PadLeft(2,'0')+":"+times[0].Groups[2].Value;
+            var host = new Uri(hit.Url).IdnHost;
+            if (seen.TryGetValue(key,out var prior) && prior.Host != host && prior.Hour != hour) return true;
+            seen[key]=(host,hour);
+        }
+        return false;
+    }
+
     internal static bool Unsupported(string answer, string evidence, int sourceCount)
     {
         var normalized = Normalize(answer.Replace("*", ""));

@@ -88,6 +88,6 @@ internal sealed class AssistantMotion
         var blink = Math.Max(0, 1 - Math.Abs(now % 4100 - 2000) / 125d);
         var speaking = now < speakingUntil;
         pet.Pose(now / 1000d, sleep, interest, jump, tilt, speaking ? 1 : 0, blink);
-        timer.Interval = TimeSpan.FromMilliseconds(sleep == 1 ? 125 : speaking || now - jumpAt < 400 ? 33 : 55);
+        timer.Interval = TimeSpan.FromMilliseconds(sleep == 1 ? 250 : speaking || now - jumpAt < 400 ? 33 : 55);
     }
 }

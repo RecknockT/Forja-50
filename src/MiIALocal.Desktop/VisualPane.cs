@@ -92,6 +92,7 @@ public sealed class VisualPane : UserControl
     private bool available, compatible, preparing, generating, loading, wasSelectedPrepared, animationFormats;
     public bool IsReady => runtime.IsReady;
     public bool IsActive => runtime.HasProcess;
+    public int? WorkerId => runtime.WorkerId;
     public bool IsPreparing => preparing;
     public bool IsPrepared => provisioner.IsPrepared(false, gpu(), Assistant, settings().Visual.FullEdit, settings().Visual.LargeAssistant, Fibo, settings().Visual.PreferWan);
     private bool AllSelectedPrepared => provisioner.IsPrepared(settings().Visual.IncludeAnimation, gpu(), Assistant, fibo: Fibo, preferWan: settings().Visual.PreferWan);

@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace MiIALocal.Core;
 
-public enum AjaxMode { Automatic, Mixed, Cpu }
+public enum AjaxMode { Automatic, Mixed, Cpu, HybridGame }
 
 // Pertenece al chat. El motor puede cambiar de perfil sin perder la última muestra.
 public sealed class AjaxConversation
@@ -23,22 +23,32 @@ internal sealed class AjaxBalance(AjaxMode mode, int budget, long started, bool 
     private long since;
     public static int Capacity(AjaxMode mode, long totalMiB = 0) => mode switch
     {
-        AjaxMode.Automatic => AmdEdition.Enabled && totalMiB < 12000 ? 6144 : 8192,
+        AjaxMode.Automatic or AjaxMode.HybridGame => AmdEdition.Enabled && totalMiB < 12000 ? 6144 : 8192,
         AjaxMode.Mixed => 4096,
         _ => 0
     };
 
+    internal static int GameBudget(AjaxMode mode,long free) =>
+        mode==AjaxMode.HybridGame && free>=8192 ? 4096 : 0;
+
     public int? Observe(long freeGpu, long freeRam, long freeCommit, bool busy, long now, bool gameDetected = false)
     {
-        if (mode == AjaxMode.Automatic && gaming != gameDetected)
+        if ((mode is AjaxMode.Automatic or AjaxMode.HybridGame) && gaming != gameDetected)
         {
             direction = 0;
             gameChange ??= now;
             if (busy || now - gameChange < (gameDetected ? 4000 : 30000)) return null;
-            return gameDetected ? 0 : Capacity(mode, totalMiB);
+            return gameDetected ? GameBudget(mode,freeGpu) : Capacity(mode, totalMiB);
         }
         gameChange = null;
-        if (gaming) return null;
+        if (gaming)
+        {
+            // Reduce during play but never oscillate back to GPU in the same session.
+            if (budget<=0 || freeGpu<0 || freeGpu>=3072 || busy || Math.Min(freeRam,freeCommit)<budget+2048)
+            { direction=0; return null; }
+            if (direction!=-1) { direction=-1; since=now; }
+            return now-since>=4000 ? 0 : null;
+        }
         var available = Math.Min(freeRam, freeCommit);
         var reduce = freeGpu < 1024 && budget > 0;
         var increase = freeGpu >= (budget == 0 ? 4096 : 3072) && budget < Capacity(mode, totalMiB);
@@ -84,9 +94,11 @@ public sealed class AjaxAssistant : IAsyncDisposable
     private bool switching;
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
     public bool Suspended { get; private set; }
-    public bool Alive => !lifetime.IsCancellationRequested && (Suspended || switching || session?.Server.HasExited == false);
-    public string Device => Suspended ? "En suspensión · Se activa al enviar" : session is not { } s ? "Cambiando motor…" :
-        s.Gaming ? "Juego · CPU con 2 hilos" : s.Budget == 0 ? "CPU" : $"{(AmdEdition.Enabled ? "Vulkan" : "GPU")} + RAM · objetivo {s.Budget / 1024d:0.#} GiB de VRAM";
+    public bool Alive => !lifetime.IsCancellationRequested && (Suspended || switching || session != null);
+    public int? WorkerId => session is { Server.HasExited:false } running ? running.Server.Id : null;
+    public bool Recovering => !switching && !Suspended && session?.Server.HasExited==true;
+    public string Device => Recovering ? "Se reiniciará al enviar" : Suspended ? "En suspensión · Se activa al enviar" : session is not { } s ? "Cambiando motor…" :
+        s.Gaming && s.Budget>0 ? "Juego híbrido · GPU + 2 hilos" : s.Gaming ? "Juego · CPU con 2 hilos" : s.Budget == 0 ? "CPU" : $"{(AmdEdition.Enabled ? "Vulkan" : "GPU")} + RAM · objetivo {s.Budget / 1024d:0.#} GiB de VRAM";
     internal static readonly DownloadAsset Projector = new("ajax-mmproj", "Visión de Ajax", Source + "mmproj-ajax-f16.gguf",
         "c8cdf77cfff9640da21570a7cd9a520eba6385d38f4fd825a3b1a9c6dde16ec9", "mmproj-ajax-f16.gguf", 918165440);
     private static readonly DownloadAsset[] Weights = [Model, Adapter];
@@ -104,17 +116,17 @@ public sealed class AjaxAssistant : IAsyncDisposable
     }
 
     private long visualUntil;
-    internal const int VisualWindowMs = 45000;
+    internal const int VisualWindowMs = 20000;
     internal static bool KeepVision(bool gaming, long freeGpu, long available, long until, long now) =>
         !gaming && freeGpu >= 2048 && available >= 3072 && now < until;
 
     public int? SuggestBudget(int index, long freeMiB, bool busy)
     {
-        if (switching || index != prepared.Card.Index || session is not { } running) return null;
+        if (switching || Recovering || index != prepared.Card.Index || session is not { } running) return null;
         var memory = HardwareDetector.AvailableMemoryMiB();
         var now = Environment.TickCount64;
-        var gameDetected = (prepared.Mode == AjaxMode.Automatic || running.Visual) && GromiGame.Game() != 0;
-        var gaming = prepared.Mode == AjaxMode.Automatic && gameDetected;
+        var gameDetected = (prepared.Mode is AjaxMode.Automatic or AjaxMode.HybridGame || running.Visual) && GromiGame.Game() != 0;
+        var gaming = (prepared.Mode is AjaxMode.Automatic or AjaxMode.HybridGame) && gameDetected;
         var next = balance.Observe(freeMiB, memory.FreeRam, memory.FreeCommit, busy, now, gaming);
         if (next.HasValue) return next;
         if (!busy && running.Visual && !KeepVision(gameDetected, freeMiB, Math.Min(memory.FreeRam, memory.FreeCommit), visualUntil, now))
@@ -122,7 +134,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
         return null;
     }
 
-    private static bool GameMode(AjaxMode mode) => mode == AjaxMode.Automatic && GromiGame.Game() != 0;
+    private static bool GameMode(AjaxMode mode) => (mode is AjaxMode.Automatic or AjaxMode.HybridGame) && GromiGame.Game() != 0;
 
     private static string DirectoryFor(AppPaths paths, AppSettings settings) =>
         Path.Combine(paths.ModelDirectoryPath(settings), "Ajax-9B");
@@ -224,11 +236,11 @@ public sealed class AjaxAssistant : IAsyncDisposable
         IProgress<PreparationProgress>? progress, CancellationToken ct, bool gaming, bool vision)
     {
         try { return await OpenBackendAsync(setup, target, progress, ct, gaming, vision); }
-        catch (Exception e) when (AmdEdition.Enabled && !gaming && target > 0 && !ct.IsCancellationRequested &&
+        catch (Exception e) when (((AmdEdition.Enabled && !gaming) || (gaming && setup.Mode == AjaxMode.HybridGame)) && target > 0 && !ct.IsCancellationRequested &&
             e is IOException or TimeoutException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            progress?.Report(new("Vulkan no disponible. Iniciando Ajax en CPU…"));
-            return await OpenBackendAsync(setup, 0, progress, ct, false, vision);
+            progress?.Report(new(gaming ? "Juego · Volviendo a CPU…" : "Vulkan no disponible. Iniciando Ajax en CPU…"));
+            return await OpenBackendAsync(setup, 0, progress, ct, gaming, vision);
         }
     }
 
@@ -236,11 +248,12 @@ public sealed class AjaxAssistant : IAsyncDisposable
         IProgress<PreparationProgress>? progress, CancellationToken ct, bool gaming, bool vision)
     {
         var (local, folder, card, mode, _) = setup;
-        if (gaming) target = 0;
+        if (gaming && mode!=AjaxMode.HybridGame) target = 0;
         var index = card.Index;
         ct.ThrowIfCancellationRequested();
         var free = target == 0 ? 0 : (await HardwareDetector.ReadMemoryAsync(index, ct)).FreeMiB;
         var memory = HardwareDetector.AvailableMemoryMiB();
+        if (gaming) target=Math.Min(target, AjaxBalance.GameBudget(mode,free));
         var margin = FitMargin(mode, free);
         var budget = margin.HasValue ? Math.Min(target, (int)free - margin.Value) : 0;
         if (budget < 1536) budget = 0;
@@ -253,7 +266,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
         var commitRequired = gaming ? 6144 : required;
         if (memory.FreeRam < required || memory.FreeCommit < commitRequired)
             throw new InvalidOperationException($"Ajax requiere {required:N0} MiB de RAM libre y {commitRequired:N0} MiB de margen de memoria comprometida con este reparto.");
-        progress?.Report(new(gaming ? "Perfil de juego · Cargando Ajax en CPU…" : gpu ? "Ajustando las capas de Ajax a la VRAM disponible…" : "Cargando Ajax en CPU…"));
+        progress?.Report(new(gaming && gpu ? "Juego híbrido · Reservando memoria para el juego…" : gaming ? "Perfil de juego · Cargando Ajax en CPU…" : gpu ? "Ajustando las capas de Ajax a la VRAM disponible…" : "Cargando Ajax en CPU…"));
         var port = RuntimeSupervisor.FreePort();
         var key = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var directory = Path.Combine(local.Runtime, gpu ? AmdEdition.Engine.Id : Engine.Id);
@@ -309,6 +322,13 @@ public sealed class AjaxAssistant : IAsyncDisposable
         await turn.WaitAsync(linked.Token);
         try
         {
+            if (Recovering && session is {} lost)
+            {
+                Suspended=true;
+                session=null;
+                await lost.DisposeAsync();
+                stage?.Report("Recuperando el motor de Ajax…");
+            }
             if (file?.IsPdf == true) file = AjaxPdf.SelectPages(file, prompt);
             conversation ??= fallback;
             if (Suspended && file is null)
@@ -368,14 +388,19 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 if (!retain && !lifetime.IsCancellationRequested)
                 {
                     switching = true;
-                    stage?.Report("Volviendo al chat…");
+                    stage?.Report("Liberando visión…");
                     if (session != null) await session.DisposeAsync();
-                    session = await OpenSessionAsync(prepared, target, null, lifetime.Token, GameMode(prepared.Mode), false);
-                    balance = new(prepared.Mode, session.Budget, Environment.TickCount64, session.Gaming, prepared.Card.TotalMiB);
+                    session = null;
+                    Suspended = true;
                 }
             }
         }
-        finally { switching = false; turn.Release(); }
+        finally
+        {
+            if (session==null && !lifetime.IsCancellationRequested) Suspended=true;
+            switching=false;
+            turn.Release();
+        }
     }
 
     internal static async Task<string?> LocalAnswerAsync(AjaxIntent intent, string prompt,
@@ -482,6 +507,12 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or
                     OperationCanceledException or System.Text.RegularExpressions.RegexMatchTimeoutException)
                 { return "No pude consultar el buscador. No hay resultados verificados para esta pregunta."; }
+                if (AjaxContext.Fixture(prompt) && AjaxContext.ConflictingKickoff(hits))
+                {
+                    links?.AddRange(hits.Select(h => new Uri(h.Url)));
+                    return "Las fuentes dan horarios distintos para el mismo partido. El horario queda sin confirmar.";
+                }
+                var evidence = hits.Select(h => h.Title + " " + h.Snippet).ToArray();
                 var results = string.Join("\n\n", hits.Select((hit, i) =>
                     $"[{i+1}] {new Uri(hit.Url).IdnHost} " + (hit.Published is DateTime day ? $"(publicación {day:yyyy-MM-dd}) " : "") +
                     $"{hit.Title} — {hit.Snippet}"));
@@ -494,7 +525,8 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 if (System.Text.RegularExpressions.Regex.IsMatch(prompt, @"(?i)\b(poe ?2|path of exile 2)\b"))
                     guidance += " PoE 2 es Path of Exile 2. Si no encontrás la habilidad consultada en ese juego, pedí su nombre o una captura. No inventes traducciones ni estadísticas.";
                 bool Invalid(string text) => AjaxContext.IgnoredSources(text) || AjaxContext.Repeated(text) ||
-                    AjaxContext.SuspiciousText(text) || AjaxContext.Unsupported(text, results, hits.Count);
+                    AjaxContext.SuspiciousText(text) || AjaxContext.Unsupported(text, results, hits.Count) ||
+                    AjaxContext.MismatchedCitation(text, evidence);
                 var summary = await SendAsync(http, [], prompt, ct, results, webInstructions: guidance);
                 if (Invalid(summary))
                 {

@@ -20,7 +20,7 @@ public static class QwenPlannerProfile
     private const string ModelSource = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/";
     private const string ModelFile = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
     private const string EmbeddingsFile = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf";
-    private const string EngineFile = "llama-b13895-bin-win-cuda-13.5-x64.zip";
+    private const string EngineFile = "llama-b13917-bin-win-cuda-13.5-x64.zip";
     public static readonly DownloadAsset Model = new("qwen4-planner-model", ModelName, ModelSource + ModelFile,
         "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033", ModelFile, 15537914144);
     public static readonly DownloadAsset Embeddings = new("qwen4-planner-embeddings", "Qwen4 · tabla Q8", ModelSource + "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
@@ -33,9 +33,9 @@ public static class QwenPlannerProfile
         new("qwen4-planner-iq4-embeddings", "Qwen4 UD-IQ4_XS anterior · tabla", PreviousSource + "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf",
             "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", 11520258240)
     ];
-    public static readonly DownloadAsset Engine = new("llama-qwen4-b13895", "llama.cpp b13895 · Qwen4",
-        "https://github.com/ggml-org/llama.cpp/releases/download/b13895/" + EngineFile,
-        "d7f0e7cc6ebbee954d2a462456db11ee3b10fc76f24bcf3e6bdd1ce38b1a6471", EngineFile, 231772899);
+    public static readonly DownloadAsset Engine = new("llama-qwen4-b13917", "llama.cpp b13917 · Qwen4",
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13917/" + EngineFile,
+        "f4aeb55af4e3c9d22eab19b45cc3c03068a50e39a61e1a6d6c7ea8892c45f091", EngineFile, 231858124);
 
     public static string ModelPath(AppPaths paths, AppSettings settings, DownloadAsset asset) =>
         Path.Combine(paths.ModelDirectoryPath(settings), asset.FileName);

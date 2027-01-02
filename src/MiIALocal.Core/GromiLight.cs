@@ -8,11 +8,11 @@ namespace MiIALocal.Core;
 public sealed partial class GromiLight : IAsyncDisposable
 {
     internal const string Alias = "gromi-chat";
-    private const string Zip = "llama-b13895-bin-win-cpu-x64.zip";
+    private const string Zip = "llama-b13917-bin-win-cpu-x64.zip";
     private const string FileName = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
-    internal static readonly DownloadAsset Engine = new("gromi-cpu-b13895", "Motor de chat para CPU",
-        "https://github.com/ggml-org/llama.cpp/releases/download/b13895/" + Zip,
-        "9e87a9f60fbe5dede619faf3e40b4926008b3c6f6c8e9438ec98ce192b1e9fe4", Zip, 27846400);
+    internal static readonly DownloadAsset Engine = new("gromi-cpu-b13917", "Motor de chat para CPU",
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13917/" + Zip,
+        "88701dae03fec034350d3a901ef7259d150e06483713979a329d5c52bb65a0f7", Zip, 27849640);
     internal static readonly DownloadAsset Model = new("gromi-qwen3", "Qwen3 4B-Instruct-2507 para Gromi",
         "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/" + FileName,
         "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", FileName, 2497281120);
@@ -41,7 +41,25 @@ public sealed partial class GromiLight : IAsyncDisposable
     public string Status => viewing ? "Leyendo imagen…" : (visionReady ? status + " · Visión" : status)
         + (forjita == null ? "" : " · Forjita " + forjita.Status);
     public bool HasExited => failed;
+    public bool Recovering => suspended && status.StartsWith("Motor interrumpido",StringComparison.Ordinal);
     internal int ProcessId => server!.Id;
+    public int? WorkerId => server?.Id;
+    public int? VisionId => cachedVision?.server?.Id;
+    private volatile bool suspended;
+    public bool CanSuspend => !failed && !suspended && gate.CurrentCount!=0 && server!=null;
+
+    public async Task SuspendIdleAsync()
+    {
+        if (!CanSuspend || !gate.Wait(0)) return;
+        try
+        {
+            if (stop.IsCancellationRequested || suspended) return;
+            suspended=true;
+            status="En suspensión · Se reactiva con el próximo mensaje";
+            await UnloadAsync();
+        }
+        finally { gate.Release(); }
+    }
     private GromiLight(AppPaths paths, string directory, HttpClient http)
     {
         this.paths = paths;
@@ -185,6 +203,21 @@ public sealed partial class GromiLight : IAsyncDisposable
         await gate.WaitAsync(ct);
         try
         {
+            if (suspended && !failed)
+            {
+                using var resume=CancellationTokenSource.CreateLinkedTokenSource(ct,stop.Token);
+                try
+                {
+                    await LoadAsync(GromiGame.Game(),null,resume.Token);
+                    suspended=false;
+                }
+                catch
+                {
+                    await UnloadAsync();
+                    status="En suspensión · Reintentar cuando haya memoria";
+                    throw;
+                }
+            }
             if (failed || client == null) throw new IOException("Gromi no está disponible.");
             if (messages[^1]!["content"] is JsonArray picture)
                 return await ViewAsync(messages, picture, ct);
@@ -208,12 +241,20 @@ public sealed partial class GromiLight : IAsyncDisposable
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
             while (await timer.WaitForNextTickAsync(stop.Token))
             {
-                if (server!.HasExited) throw new IOException("El motor de Gromi se detuvo.");
+                if (suspended) continue;
                 var id = GromiGame.Game();
                 inactive = id == 0 ? inactive + 1 : 0;
                 if (!gate.Wait(0)) continue;
                 try
                 {
+                    if (suspended) continue;
+                    if (server == null || server.HasExited)
+                    {
+                        suspended=true;
+                        status="Motor interrumpido · Se reactivará con el próximo mensaje";
+                        await UnloadAsync();
+                        continue;
+                    }
                     if (id != game && (id != 0 || inactive >= 15)) await LoadAsync(id, null, stop.Token);
                     else if (cachedVision != null && await ShouldReleaseVisionAsync(stop.Token)) await ReleaseVisionAsync();
                 }

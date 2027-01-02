@@ -20,6 +20,7 @@ async function attach(files, enabled=true, vision=true) {
   };
   vm.runInNewContext(source,context);
   await context.addFiles(files);
+  if(enabled && vision && files.length===3)assert.equal(context.attached.length,1);
   return events;
 }
 const png={type:"image/png",name:"a.png",size:20};
@@ -70,6 +71,11 @@ test("Las regiones conservan el original y respetan límites, orientación y ree
     if(expected===5){
       assert.deepEqual(draws[3],[32-w/2,32-h/2,w/2+32,h/2+32]);
       assert.equal(canvas.width,0);
+      const count=draws.length;
+      const retry={text,files:[original]};
+      await context.addContext(retry);
+      assert.equal(draws.length,count);
+      assert.equal(retry.files.length,5);
       const edited={text,files:payload.files};
       await context.addContext(edited);
       assert.equal(edited.files.length,5);

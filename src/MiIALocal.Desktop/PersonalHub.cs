@@ -14,6 +14,8 @@ internal sealed class PersonalHub : IDisposable
     private readonly CancellationTokenSource lifetime = new();
     internal AjaxPersonal Data { get; private set; } = new();
     internal MaintenanceReport? Report { get; private set; }
+    internal Func<EngineWorker[]> Workers { get; init; } = () => [];
+    internal Task<string> EnginesAsync(CancellationToken ct) => EngineResources.ReadAsync(Workers(),ct);
     internal bool Busy { get; private set; }
     private bool working, readFailed, deferred;
     private DateTime retry, lastAlert, lastReview;
@@ -49,6 +51,18 @@ internal sealed class PersonalHub : IDisposable
                 JsonSerializer.SerializeToUtf8Bytes(Data), null, DataProtectionScope.CurrentUser)));
         }
         catch { Reload(); throw; }
+    }
+
+    private readonly Dictionary<string,long> incidents = new();
+    internal void Incident(string engine)
+    {
+        if (readFailed || lifetime.IsCancellationRequested) return;
+        var now = Environment.TickCount64;
+        if (incidents.TryGetValue(engine, out var last) && now-last < 300000) return;
+        incidents[engine] = now;
+        Data.Log(engine + " · Se interrumpió el motor. Revisá Diagnóstico si vuelve a ocurrir.");
+        try { Save(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException) { }
     }
 
     private void Notice(string text)
@@ -191,6 +205,36 @@ internal sealed class PersonalHub : IDisposable
 public partial class MainWindow
 {
     private PersonalHub? personal;
+    private bool AjaxIdle => ajaxStart==null && !stoppingAjax && ajax is { Alive:true,Suspended:false } && mini?.IsResponding==false;
+    private bool CanReleaseIdle => AjaxIdle || lightChat?.CanSuspend==true;
+
+    private async Task YieldIdleAsync(CancellationToken ct)
+    {
+        if (hardware?.SelectedGpu is not {} gpu || runtime.ProcessesHealthy || !CanReleaseIdle) return;
+        var minimum=runtime.Glimmer!=null ? GlimmerProfile.MinimumFreeMiB : GpuProfiles.MinimumFreeMiB(settings,gpu);
+        var ram=GpuProfiles.MinimumRamMiB(settings.EngineMode,settings.ContextTokens);
+        bool Short() => EngineResources.NeedsSpace(hardware.AvailableRamMiB,ram,hardware.SelectedGpu!.FreeMiB,minimum);
+        if (!Short()) return;
+        if (AjaxIdle && ajax is {} active)
+        {
+            await active.SuspendAsync();
+            UpdateAssistant();
+            hardware=await HardwareDetector.DetectAsync(ct);
+            if (hardware.Problem!=null || hardware.SelectedGpu==null) throw new InvalidOperationException(hardware.Problem);
+        }
+        if (Short() && lightChat is { CanSuspend:true } light)
+        {
+            await light.SuspendIdleAsync();
+            RefreshGromi();
+            hardware=await HardwareDetector.DetectAsync(ct);
+            if (hardware.Problem!=null || hardware.SelectedGpu==null) throw new InvalidOperationException(hardware.Problem);
+        }
+    }
+    private EngineWorker[] Workers() =>
+    [
+        new("Ajax",ajax?.WorkerId), new("Gromi",lightChat?.WorkerId), new("Visión de Gromi",lightChat?.VisionId),
+        new("Programación",runtime.ModelProcess), new("OpenCode",runtime.AgentProcess), new("Multimedia",visualPane.WorkerId)
+    ];
     private PersonalHub Personal => personal ??= new(paths, message =>
     {
         if (personal?.Data.Reactions == true) motion?.Jump();
@@ -201,7 +245,7 @@ public partial class MainWindow
         if (mini != null) return companion.WebSearch;
         try { return !File.Exists(CompanionFile) || JsonSerializer.Deserialize<Companion>(File.ReadAllText(CompanionFile))?.WebSearch == true; }
         catch { return false; }
-    });
+    }) { Workers=Workers };
 
     private void OpenPersonal(object sender, System.Windows.RoutedEventArgs args)
     {

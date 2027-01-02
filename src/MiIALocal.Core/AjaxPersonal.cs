@@ -88,6 +88,7 @@ public sealed class AjaxPersonal
     public List<string> Allowed { get; set; } = [];
     public string Nickname { get; set; } = "";
     public bool Reactions { get; set; } = true;
+    public bool SuggestPreferences { get; set; }
     public string Greeting(DateTime now)
     {
         var name=Nickname.Trim();
@@ -111,7 +112,7 @@ public sealed class AjaxPersonal
     public bool Weekly { get; set; }
     public DateTime LastScan { get; set; }
 
-    public string Context()
+    public string Context(string question="")
     {
         var style = Style switch {
             "Breve" => "Usá respuestas cortas y directas.",
@@ -120,7 +121,7 @@ public sealed class AjaxPersonal
             _ => "" };
         var entries = new List<string>();
         var budget = 950;
-        foreach (var note in Notes.AsEnumerable().Reverse())
+        foreach (var note in AssistantRequests.Relevant(Notes,question))
         {
             var size = Encoding.UTF8.GetByteCount(note) + 3;
             if (size <= budget) { entries.Add(note); budget -= size; }

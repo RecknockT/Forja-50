@@ -89,12 +89,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.63-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.64-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Ajax incorpora el panel Personal con recuerdos editables, chat privado, agenda, resumen diario y avisos de partidos de River y la selección argentina.
-            - El mini chat permite dictar, escuchar respuestas y adjuntar capturas. Ajax contrasta los horarios de las imágenes con el lector local cuando está disponible.
-            - Podés seguir temas web y consultar el estado del equipo, las mediciones locales y los errores recientes de Windows.
-            - La revisión de actualizaciones usa fuentes oficiales. Por defecto solo informa. Edge, Node.js y GitHub CLI admiten instalación con permiso. Los controladores, la BIOS y el firmware son informativos.
+            - Ajax estrena el perfil opcional Juego híbrido. El modo automático conserva la CPU al detectar un juego. El impacto sobre los FPS sigue pendiente de medición.
+            - Consultá el consumo de RAM y VRAM de cada IA. Si falta memoria para programación, Forja puede suspender Ajax y Gromi inactivos y comprobar de nuevo el espacio disponible.
+            - Ajax verifica mejor las citas web, permite guardar preferencias con aprobación y recupera el motor al siguiente mensaje tras una interrupción. El historial carga 25 títulos por tanda.
+            - Actualizamos llama.cpp a b13917 y evitamos repetir imágenes idénticas y procesar de nuevo los mismos recortes de Glimmer.
             - Siguen pendientes las pruebas con Warzone, micrófono y Whisper, dos monitores físicos e instalación de programas en una máquina descartable.
             - NVIDIA · Elegí los archivos Forja-50 habituales. Se mantienen los perfiles y motores de la edición NVIDIA.
             - AMD experimental · Elegí los archivos Forja-50-AMD para Radeon RX 5700 XT de 8 GB, RX 9060 de 8 GB y RX 9060 XT de 8 o 16 GB.

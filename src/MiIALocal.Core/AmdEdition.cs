@@ -12,10 +12,10 @@ public static class AmdEdition
     public static bool Enabled => false;
 #endif
     public const string Requirement = "Se requiere una Radeon RX 5700 XT, RX 9060 o RX 9060 XT de escritorio con controlador Vulkan.";
-    private const string Archive = "llama-b13895-bin-win-vulkan-x64.zip";
-    internal static readonly DownloadAsset Vulkan = new("llama-vulkan-b13895", "llama.cpp b13895 · Vulkan",
-        "https://github.com/ggml-org/llama.cpp/releases/download/b13895/" + Archive,
-        "6ac73346eb5f5f1b561ea5e15e33f1db6199ea00d85c093d8ba399024a752c40", Archive, 31271768);
+    private const string Archive = "llama-b13917-bin-win-vulkan-x64.zip";
+    internal static readonly DownloadAsset Vulkan = new("llama-vulkan-b13917", "llama.cpp b13917 · Vulkan",
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13917/" + Archive,
+        "6d9da38f14d11fbcedbe7ef952903499edcbf303cfb4c1c1d9d61e33baef68e4", Archive, 31278213);
     internal static DownloadAsset Engine => Enabled ? Vulkan : InklingProfile.Engine;
     internal static DownloadAsset[] Components => Enabled ? [Vulkan] : [InklingProfile.Engine, InklingProfile.Cuda];
     internal static string Server(AppPaths paths) => Path.Combine(paths.Runtime, Engine.Id, "llama-server.exe");

@@ -374,7 +374,10 @@ function regionBounds(pixels,w,h){
   const [x,width]=span(left,right,w,560),[y,height]=span(top,bottom,h,280);
   return width*height<=w*h/2 ? {x,y,width,height} : null;
 }
+const regionCache=new WeakMap();
 async function visualRegions(file){
+  const cached=regionCache.get(file);
+  if(cached && cached.uri===file.uri)return cached.parts;
   const image=new Image();
   image.src=file.uri;
   await image.decode();
@@ -404,6 +407,7 @@ async function visualRegions(file){
       }
       parts.push({name:"forja-zona-"+(i+1)+".png",uri});
     }
+    regionCache.set(file,{uri:file.uri,parts});
     return parts;
   }finally{canvas.width=canvas.height=0;}
 }
@@ -750,6 +754,14 @@ async function addFiles(list) {
     if(prepare && visual && f.type.startsWith("image/")){host("prepareVision");prepare=false;}
     const reader=new FileReader();
     const uri=await new Promise((ok,fail)=>{reader.onload=()=>ok(reader.result);reader.onerror=()=>fail(reader.error);reader.readAsDataURL(f);});
+    if(visual && f.type.startsWith("image/") && attached.some(x=>x.name===f.name && x.uri===uri)){
+      notice("Esa imagen ya está adjunta.");
+      continue;
+    }
+    if(attached.length>=6 || attached.reduce((a,b)=>a+b.uri.length,0)+uri.length>28e6){
+      notice("Se alcanzó el límite de adjuntos.");
+      continue;
+    }
     attached.push({name:f.name,uri:visual?uri:uri.replace(/^data:[^;]*;/,"data:text/plain;")});
     renderFiles();
   }

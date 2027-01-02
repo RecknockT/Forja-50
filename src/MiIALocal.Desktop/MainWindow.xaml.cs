@@ -79,6 +79,7 @@ public partial class MainWindow : Window
         LicenseCheck.IsChecked = settings.LicenseAccepted;
         runtime.StateChanged += (state, message) => Dispatcher.Invoke(() =>
         {
+            if (state == RuntimeState.Error) personal?.Incident("Programación");
             if (state is RuntimeState.Stopped or RuntimeState.Error && PermissionChoice.SelectedIndex == (int)PermissionMode.Full)
                 PermissionChoice.SelectedIndex = (int)PermissionMode.Automatic;
             StatusLabel.Text = message;
@@ -848,12 +849,13 @@ public partial class MainWindow : Window
         else ContextAvailability.Text = "";
         var prepared = provisioner.IsPrepared(settings);
         if (!preparing) UpdatePreparationSection(prepared && settings.LicenseAccepted);
-        StartButton.IsEnabled = available && compatible && memoryProblem == null && prepared
+        var releaseIdle=memoryProblem!=null && !memoryUnavailable && CanReleaseIdle;
+        StartButton.IsEnabled = available && compatible && (memoryProblem == null || releaseIdle) && prepared
             && (runtime.State == RuntimeState.Ready || settings.LicenseAccepted);
         var prerequisite = !compatible ? "No se detectó un equipo compatible." : !prepared ? "Prepará los modelos y herramientas de programación."
             : runtime.State != RuntimeState.Ready && !settings.LicenseAccepted ? "Revisá y aceptá las licencias antes de iniciar."
             : null;
-        StartButton.ToolTip = prerequisite ?? memoryProblem;
+        StartButton.ToolTip = prerequisite ?? (releaseIdle ? "Se suspenderán los motores inactivos y se volverá a comprobar la memoria. "+memoryProblem : memoryProblem);
         RefreshGromi();
         StartButton.Content = runtime.State == RuntimeState.Ready ? "Volver al chat" : "Iniciar IA";
         StopButton.IsEnabled = available && (runtime.State is not (RuntimeState.Stopped or RuntimeState.Error) || visualPane.IsActive);
@@ -1361,7 +1363,7 @@ public partial class MainWindow : Window
                     + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
                 return;
             }
-            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13895 · MTP 2 · CUDA 13.5\n"
+            ConfigurationSummary.Text = $"Perfil: {hardware?.SelectedGpu?.Profile ?? "por detectar"}\n{QwenPlannerProfile.ModelName}\nllama.cpp b13917 · MTP 2 · CUDA 13.5\n"
                 + $"Contexto: {settings.ContextTokens:N0} tokens · 1 sesión\nFlash Attention · KV Q8/Q8\n"
                 + $"VRAM libre al iniciar: {GpuProfiles.MinimumQwenMiB(settings):N0} MiB · reserva de 512 MiB\nOpenCode {ReleaseProfile.AgentVersion} · 127.0.0.1";
             return;
@@ -2032,6 +2034,11 @@ public partial class MainWindow : Window
         ApplyHardwareProfile();
         var gpu = hardware.SelectedGpu!;
         GpuProfiles.ValidateBackend(settings);
+        if (runtime.State!=RuntimeState.Ready && CanReleaseIdle)
+        {
+            await YieldIdleAsync(ct);
+            gpu=hardware.SelectedGpu!;
+        }
         if (runtime.State != RuntimeState.Ready && ChatMemoryProblem(settings.ContextTokens, hardware) is { } issue)
             throw new InvalidOperationException(issue);
         var selected = runtime.Browsing ? CurrentSession() : null;

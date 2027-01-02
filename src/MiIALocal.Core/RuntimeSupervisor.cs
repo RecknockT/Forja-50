@@ -10,6 +10,8 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private OwnedProcess? model, agent;
+    public int? ModelProcess => model?.Id;
+    public int? AgentProcess => agent?.Id;
     public ChatHistory? History { get; private set; }
     private GromiBridge? bridge;
     private string activeModel = "";
@@ -65,6 +67,7 @@ public sealed partial class RuntimeSupervisor(AppPaths paths, HttpClient client)
             using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{ModelPort}/vision/prepare");
             request.Headers.Authorization = new("Bearer", modelKey);
             using var response = await client.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode && preparedVision == current) preparedVision=null;
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException or ObjectDisposedException)
         {

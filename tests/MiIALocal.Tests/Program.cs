@@ -747,6 +747,39 @@ await Test("Ajax: sensores, VRAM atribuida y diagnósticos siempre locales", () 
     return Task.CompletedTask;
 });
 
+await Test("Ajax · memoria y juego híbrido optativo", () =>
+{
+    Assert(AjaxBalance.GameBudget(AjaxMode.Automatic,16000)==0 &&
+        AjaxBalance.GameBudget(AjaxMode.HybridGame,8191)==0 &&
+        AjaxBalance.GameBudget(AjaxMode.HybridGame,8192)==4096,"Presupuesto incorrecto.");
+    var game = new AjaxBalance(AjaxMode.HybridGame,4096,0,true,16000);
+    Assert(game.Observe(2000,9000,9000,true,0,true)==null &&
+        game.Observe(2000,9000,9000,false,5000,true)==null &&
+        game.Observe(2000,9000,9000,false,9000,true)==0,"Cambio con trabajo en curso o sin demora.");
+    Assert(!EngineResources.NeedsSpace(-1,16000,0,13000) &&
+        !EngineResources.NeedsSpace(16000,16000,13000,13000) &&
+        EngineResources.NeedsSpace(16000,16000,12999,13000),"Umbrales de memoria.");
+    return Task.CompletedTask;
+});
+
+await Test("Ajax · citas, preferencias y utilidades limitadas", () =>
+{
+    string[] sources = ["23 de enero a las 18:00", "24 de enero a las 20:00"];
+    Assert(AjaxContext.MismatchedCitation("24 de enero a las 20:00 [1]",sources) &&
+        !AjaxContext.MismatchedCitation("23 de enero [1]. 24 de enero [2]",sources),"Referencia incorrecta.");
+    AjaxContext.Result[] hits = [new("River vs. Boca","23 de enero 18:00 ART","https://a.test/"),
+        new("River vs. Boca","23 de enero 20:00 ART","https://b.test/")];
+    Assert(AjaxContext.ConflictingKickoff(hits) &&
+        !AjaxContext.ConflictingKickoff([hits[0],hits[1] with {Title="River vs. Racing"}]),"Conflicto deportivo.");
+    Assert(AssistantRequests.Utility("Abrí la calculadora")=="calc.exe" &&
+        AssistantRequests.Utility("Abrí la calculadora y el navegador")==null &&
+        AssistantRequests.Utility("Abrí el bloc de notas archivo")==null,"Acción no permitida.");
+    Assert(AssistantRequests.Preference("Prefiero mate")!=null &&
+        AssistantRequests.Preference("Prefiero la clave 123456")==null &&
+        AssistantRequests.Relevant(["mi mascota es Nube","prefiero mate"],"mi mascota").First().Contains("Nube"),"Recuerdos.");
+    return Task.CompletedTask;
+});
+
 await Test("Ajax personal · agenda y preferencias locales", () =>
 {
     var now = new DateTime(2026,12,21,10,0,0);
@@ -1117,12 +1150,12 @@ await Test("Componentes versionados sin reemplazar llama.cpp de Qwen4", () =>
             && ReleaseProfile.Agent.FileName == "opencode-2.7.0.zip"
             && ReleaseProfile.Agent.Sha256.Length == 64, "Se reutiliza un agente anterior");
     var preview = Environment.GetEnvironmentVariable("FORJA_INKLING_B13638") == "1";
-    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13895")
-        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13895")
-        && QwenPlannerProfile.Engine.FileName.Contains("b13895"), "Se mezclaron los motores");
-    Assert(GromiLight.Engine.Id == "gromi-cpu-b13895"
-        && GromiLight.Engine.FileName == "llama-b13895-bin-win-cpu-x64.zip"
-        && GromiLight.Engine.Bytes == 27846400, "Paquete de CPU de Gromi incorrecto");
+    Assert(InklingProfile.Engine.FileName.Contains(preview ? "b13638" : "b13917")
+        && InklingProfile.Engine.Id == (preview ? "llama-inkling-b13638" : "llama-inkling-b13917")
+        && QwenPlannerProfile.Engine.FileName.Contains("b13917"), "Se mezclaron los motores");
+    Assert(GromiLight.Engine.Id == "gromi-cpu-b13917"
+        && GromiLight.Engine.FileName == "llama-b13917-bin-win-cpu-x64.zip"
+        && GromiLight.Engine.Bytes == 27849640, "Paquete de CPU de Gromi incorrecto");
     if (!preview)
         Assert(InklingProfile.Engine.Sha256 == QwenPlannerProfile.Engine.Sha256
             && InklingProfile.Engine.Bytes == QwenPlannerProfile.Engine.Bytes, "Los paquetes CUDA deben coincidir");

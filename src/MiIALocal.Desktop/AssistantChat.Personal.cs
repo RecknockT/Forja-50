@@ -36,15 +36,33 @@ public partial class AssistantChat
         if (!privateChat && archive != null && File.Exists(ChatFile(previousChat))) OpenChat(previousChat);
     }
 
+    private void SuggestPreference(string text)
+    {
+        if (privateChat || hub is not {Available:true} || !hub.Data.SuggestPreferences || recording!=null ||
+            AssistantRequests.Preference(text) is not {} note || hub.Data.Notes.Contains(note,StringComparer.OrdinalIgnoreCase)) return;
+        var chat=current;
+        var button=new Button {Content="Recordar para otros chats",ToolTip=note,Margin=new(10,0,10,8),HorizontalAlignment=HorizontalAlignment.Left};
+        button.Click+=(_,_)=>{
+            if(privateChat || chat!=current || !hub.Available)return;
+            var msg=hub.Data.Local("Recordá que "+note,DateTime.Now,out var changed);
+            try { if(changed)hub.Save(); button.Content=changed?"Guardado en Personal":"No se guardó";button.ToolTip=msg;button.IsEnabled=false; }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException){button.Content="No se pudo guardar";}
+        };
+        Messages.Children.Add(button);
+    }
+
     private async Task<bool> PersonalReplyAsync(string question)
     {
         if (hub == null) return false;
         var normalized = AjaxContext.Normalize(question.Trim()).Trim('¿','?','!','.');
+        var utility=AssistantRequests.Utility(question);
         var scan = AjaxMaintenance.IsRequest(question);
         var errors = normalized is "errores de windows" or "errores del sistema" or "que errores tuvo mi pc";
-        var sample = errors || normalized is "estado de mi pc" or "salud de mi pc" or "medir mi pc";
+        var engines=Regex.IsMatch(normalized,@"^(?:(?:mostrame|decime|medi) (?:el |la )?)?(?:consumo|memoria|ram|vram|cuant[oa]s? (?:ram |vram |memoria )?(?:consumen?|usan?|ocupan?))\b") &&
+            Regex.IsMatch(normalized,@"\b(motores|cada ia|las ias|ajax|gromi|forja|glimmer|qwen4)\b");
+        var sample = engines || errors || normalized is "estado de mi pc" or "salud de mi pc" or "medir mi pc";
         var command = Regex.IsMatch(normalized, @"^(recorda que|recuerda que|guarda en |recordame|avisame|recuerdame|recordarme|mis recuerdos|mis recordatorios|que recordas de mi|que sabes de mi|agenda|mi agenda|que tengo pendiente|que tengo hoy)\b");
-        if (!scan && !sample && !command) return false;
+        if (utility==null && !scan && !sample && !command) return false;
         if (scan && !web) { Bubble("Activá la búsqueda web para consultar los sitios oficiales.",false); return true; }
         if (privateChat || !hub.Available)
         {
@@ -55,7 +73,19 @@ public partial class AssistantChat
         try
         {
             string? reply;
-            if (MatchAlert.Parse(question) is {} match)
+            if (utility!=null)
+            {
+                if (recording!=null) {StopListening();reply="Para abrir una aplicación, escribí la solicitud y confirmala.";}
+                else if(MessageBox.Show(this,$"¿Abrir {utility} en este equipo?","Forja 50",MessageBoxButton.YesNo,
+                    MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                {
+                    using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                        Path.Combine(Environment.SystemDirectory,utility)){UseShellExecute=false});
+                    reply="Solicité a Windows que abra "+utility+".";
+                }
+                else reply="Cancelado.";
+            }
+            else if (MatchAlert.Parse(question) is {} match)
             {
                 if (!web) reply="Activá la búsqueda web para consultar el calendario.";
                 else if (hub.Data.Matches.Any(m=>m.Team==match.Team)) reply="Ya estás siguiendo ese partido. Podés cancelar el aviso en Personal → Agenda.";
@@ -82,7 +112,7 @@ public partial class AssistantChat
                 sending = cancel;
                 Sync();
                 StateLabel.Text = scan ? "Verificando actualizaciones…" : "Midiendo recursos…";
-                reply = scan ? (await hub.ScanAsync(cancel.Token)).Summary : errors ? await AjaxMaintenance.RecentErrorsAsync(cancel.Token) : await hub.SampleAsync(cancel.Token);
+                reply = scan ? (await hub.ScanAsync(cancel.Token)).Summary : engines ? await hub.EnginesAsync(cancel.Token) : errors ? await AjaxMaintenance.RecentErrorsAsync(cancel.Token) : await hub.SampleAsync(cancel.Token);
             }
             else
             {
@@ -224,6 +254,8 @@ public partial class AssistantChat
                     var nickname=Input("Cómo querés que te llame",data.Nickname,40);
                     Act("Guardar nombre",()=>{data.Nickname=nickname.Text.Trim();Save();});
                     Toggle("Reacciones del avatar al recibir avisos y guardar recuerdos",data.Reactions,v=>data.Reactions=v);
+                    Toggle("Sugerir guardar preferencias escritas después de responder",data.SuggestPreferences,v=>data.SuggestPreferences=v);
+                    Label("Podés pedir abrir la calculadora, el bloc de notas o el administrador de tareas. Cada apertura requiere confirmación.");
                     string[] styles=["Natural","Breve","Detallado","Cercano"];
                     Choice("Estilo",styles,Array.IndexOf(styles,data.Style),i=>data.Style=styles[i]);
                     var note=Input("Nuevo recuerdo","",200);
@@ -276,6 +308,7 @@ public partial class AssistantChat
                     Label("Estado del equipo",true);
                     Toggle("Medir recursos cada cinco minutos y avisar si queda poco margen",data.Health,v=>data.Health=v);
                     Label("Las alertas se activan por debajo de 2 GiB de RAM, 512 MiB de VRAM o 10 GiB en el disco de Windows, o con CPU al 95 % o más en dos muestras consecutivas. Se guardan hasta 288 muestras locales.");
+                    ButtonFor(panel,"Consumo por motor",async ()=>{statusLine.Text=await hub.EnginesAsync(personalLifetime.Token);});
                     ButtonFor(panel,"Medir ahora",async ()=>{statusLine.Text=await hub.SampleAsync(personalLifetime.Token);Render();});
                     ButtonFor(panel,"Errores del sistema · últimas 24 h",async ()=>{statusLine.Text=await AjaxMaintenance.RecentErrorsAsync(personalLifetime.Token);});
                     foreach(var s in data.Samples.TakeLast(12).Reverse())

@@ -51,11 +51,11 @@ public partial class MainWindow
     private async Task RefreshDashboardAsync()
     {
         // Mantener el ritmo habitual cuando un motor necesita ajustar su perfil.
-        var idle = !IsVisible && !busy && ajaxStart == null && ajax is not { Alive: true, Suspended: false } &&
+        var idle = (!IsVisible || WindowState==WindowState.Minimized) && !busy && ajaxStart == null && ajax is not { Alive: true, Suspended: false } &&
             lightChat == null && lightStart == null && !visualPane.IsActive && runtime.State == RuntimeState.Stopped;
         var now = Environment.TickCount64;
         if (idle && now < nextHiddenSample) return;
-        nextHiddenSample = idle ? now + 20000 : 0;
+        nextHiddenSample = idle ? now + 30000 : 0;
         if (AmdEdition.Enabled) await RefreshAmdAsync();
         else await RefreshMemoryAsync();
     }
@@ -66,6 +66,7 @@ public partial class MainWindow
         Show();
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
+        nextHiddenSample=0;
         _ = RefreshDashboardAsync();
     }
 

@@ -245,6 +245,7 @@
             <ComboBoxItem Content="Automático · Priorizar velocidad"/>
             <ComboBoxItem Content="Mixto · Objetivo de 4 GiB de VRAM"/>
             <ComboBoxItem Content="CPU · Sin capas en GPU"/>
+            <ComboBoxItem Content="Juego híbrido · Experimental"/>
           </ComboBox>
           <TextBlock x:Name="AssistantStatus" TextWrapping="Wrap" Foreground="#D6D2DB" FontSize="13"/>
           <Button x:Name="AssistantAction" Click="AssistantAction_Click" Padding="6,8" FontWeight="SemiBold" Margin="0,10,0,0"/>

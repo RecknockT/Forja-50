@@ -8,6 +8,8 @@
 
 [Ajax personal · Memoria, agenda, voz, equipo y actualizaciones oficiales](AJAX-PERSONAL.md)
 
+[Optimización U–Z · Ajax, recursos, Glimmer y recuperación](AJAX-UZ.md)
+
 [Forja 50 AMD experimental · Ajax y Gromi con Vulkan](AMD.md)
 
 [Ajax · Etapa A](AJAX-ETAPA-A.md) · [Tiempos y memoria por ronda](ajax-etapa-a.csv)
