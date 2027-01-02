@@ -78,11 +78,12 @@ public partial class MainWindow
             AssistantToggle_Click(this, new());
         });
         var running = ajax?.Alive == true;
-        Add(ajaxStart != null ? "Cancelar inicio de Ajax" : running ? "Detener Ajax" : "Iniciar Ajax", () =>
+        var pendingAjaxStart = ajaxStart;
+        Add(stoppingAjax ? "Deteniendo Ajax…" : pendingAjaxStart != null ? "Cancelar inicio de Ajax" : running ? "Detener Ajax" : "Iniciar Ajax", () =>
         {
             if (mini == null) ConfigureAssistant(false);
             UpdateAssistant();
-            if ((ajax?.Alive == true) != running) return;
+            if ((ajax?.Alive == true) != running || ajaxStart != pendingAjaxStart || stoppingAjax) return;
             if (!AssistantAction.IsEnabled || (!running && ajaxStart == null && AjaxAssistant.MissingBytes(paths, settings, companion.Mode) > 0))
             {
                 RestoreForja();
@@ -92,19 +93,26 @@ public partial class MainWindow
             AssistantAction_Click(this, new());
         }, !stoppingAjax);
         RefreshGromi();
-        var light = lightStart != null || lightChat != null;
-        Add(lightStart != null ? "Cancelar inicio de Gromi" : light ? "Detener chat de Gromi" : "Iniciar chat de Gromi", () =>
+        var pendingLightStart = lightStart;
+        var light = pendingLightStart != null || lightChat != null;
+        Add(changingGromi ? "Actualizando Gromi…" : pendingLightStart != null ? "Cancelar inicio de Gromi" : light ? "Detener chat de Gromi" : "Iniciar chat de Gromi", () =>
         {
             RefreshGromi();
-            if (!GromiAction.IsEnabled || light != (lightStart != null || lightChat != null)) return;
+            if (!GromiAction.IsEnabled || lightStart != pendingLightStart || light != (lightStart != null || lightChat != null)) return;
             if (!light && (settings.GromiVisionEnabled || GromiLight.NeedsDownload(paths, settings))) RestoreForja();
             GromiAction_Click(this, new());
         }, GromiAction.IsEnabled);
         if (!AmdEdition.Enabled)
         {
+            var visual = settings.Mode == AppMode.Visual;
+            var kind = visual ? "IA visual" : "IA de programación";
             var stop = StopButton.IsEnabled;
-            Add(stop ? "Detener IA de programación" : "Iniciar IA de programación", () =>
+            var label = stop ? $"Detener {kind}" : $"Iniciar {kind}";
+            if (!stop && !StartButton.IsEnabled)
+                label = busy ? $"{kind} · Operación en curso" : $"{kind} · {StartButton.ToolTip ?? "No disponible"}";
+            Add(label, () =>
             {
+                if (visual != (settings.Mode == AppMode.Visual)) return;
                 if (stop && StopButton.IsEnabled) Stop_Click(this, new());
                 if (!stop && !StopButton.IsEnabled && StartButton.IsEnabled) Start_Click(this, new());
             }, stop || StartButton.IsEnabled);

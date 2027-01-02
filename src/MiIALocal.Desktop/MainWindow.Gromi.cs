@@ -199,6 +199,7 @@ public partial class MainWindow
         lightChat = null;
         try { await active.DisposeAsync(); }
         catch (Exception ex) { LogError(ex); }
+        if (!closing && !AmdEdition.Enabled) await RefreshMemoryAsync();
         if (!closing) RefreshControls();
     }
 }

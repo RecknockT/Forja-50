@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent(); System.Windows.Controls.ToolTipService.SetShowOnDisabled(StartButton, true); NativeWindowTheme.Attach(this); this.paths = paths; settings = paths.LoadSettings();
         provisioner = new(paths, new VerifiedDownloader(http)); runtime = new(paths, http);
+        InstalledVersion.Text = $"Forja 50  ·  {ReleaseProfile.Version}";
         SyncInstalledGlimmer();
         if (!AmdEdition.Enabled) PreviewKeyDown += ChatShortcut;
         replyTimer.Tick += CheckReply;
@@ -2141,7 +2142,7 @@ public partial class MainWindow : Window
     private async void Stop_Click(object sender, RoutedEventArgs e) => await RunOperationAsync(async ct =>
     {
         dictation?.Cancel();
-        if (ChatHost.IsVisible && OwnChat && runtime.ProcessesHealthy)
+        if (ChatHost.Visibility == Visibility.Visible && OwnChat && runtime.ProcessesHealthy)
         {
             await StopInChatAsync(ct);
             return;

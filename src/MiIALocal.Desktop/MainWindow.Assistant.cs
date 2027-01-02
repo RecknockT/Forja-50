@@ -429,6 +429,7 @@ public partial class MainWindow
         UpdateAssistant();
         try { if (current != null) await current.DisposeAsync(); }
         finally { stoppingAjax = false; assistantNote = ""; if (!closing) UpdateAssistant(); }
+        if (current != null && !closing && !AmdEdition.Enabled) await RefreshMemoryAsync();
     }
     private async Task CloseAssistantAsync()
     {

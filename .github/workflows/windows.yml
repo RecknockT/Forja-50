@@ -89,11 +89,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.57-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.58-dev · Windows 11 x64 · 32 GB de RAM
 
-            - Ajax crea PDF en el mini chat. Pedile un informe en PDF o escribí «Pasámelo en PDF» después de una respuesta. Podés abrirlo, guardarlo o compartirlo copiando o arrastrando el archivo.
-            - El icono junto al reloj permite volver a Forja, controlar los motores compatibles, abrir Ajax, mostrar el avatar y buscar actualizaciones. Minimizar a la bandeja es independiente de cerrar con la X.
-            - El historial local de Ajax recupera el último chat y sus PDF. Usá el reloj del mini chat para abrir otras conversaciones o eliminar la actual.
+            - La bandeja muestra por qué la IA no puede iniciarse y distingue programación del modo visual. Los controles comprueban el estado del motor antes de ejecutar la acción.
+            - En NVIDIA, Forja actualiza la memoria disponible al detener Ajax o Gromi y conserva el historial al detener la IA de programación desde la bandeja.
+            - La ventana de configuración muestra la versión instalada.
             - NVIDIA · Elegí los archivos Forja-50 habituales. Se mantienen los perfiles y motores de la edición NVIDIA.
             - AMD experimental · Elegí los archivos Forja-50-AMD para Radeon RX 5700 XT de 8 GB, RX 9060 de 8 GB y RX 9060 XT de 8 o 16 GB.
             - La edición AMD incluye Ajax y el chat adaptativo de Gromi con Vulkan y CPU. No incluye programación ni generación de imágenes. Las pruebas en placas Radeon físicas siguen pendientes.
