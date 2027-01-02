@@ -62,7 +62,7 @@ public static partial class AjaxContext
     }
 
     internal static bool NeedsVisualCheck(string question) => Regex.IsMatch(Normalize(question),
-        @"\b(numero|importe|monto|precio|codigo|puntaje|score|bajas|dano|marcador|total|factura|patente|fecha|cifras)\b");
+        @"\b(numero|importe|monto|precio|codigo|puntaje|score|bajas|dano|marcador|total|factura|patente|fecha|hora|horario|turno|cifras)\b");
 
     internal static bool ConflictingNumbers(string answer, string check)
     {

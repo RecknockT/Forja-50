@@ -18,6 +18,12 @@
     </DockPanel>
    </DockPanel>
    <Border DockPanel.Dock="Top" Height="1" Background="#494550"/>
+   <DockPanel DockPanel.Dock="Top" Margin="0,6,0,4" LastChildFill="False">
+    <Button Content="Personal" Padding="8,4" Margin="0,0,5,0" Click="PersonalClick" ToolTip="Memoria, recordatorios, seguimiento y actualizaciones"/>
+    <Button x:Name="PrivateButton" Content="Privado" Padding="8,4" Margin="0,0,5,0" Click="PrivateClick" ToolTip="Chat temporal sin recuerdos ni historial"/>
+    <Button x:Name="ScreenButton" DockPanel.Dock="Right" Content="&#xE722;" FontFamily="Segoe MDL2 Assets" Padding="8,5" Click="CaptureClick" ToolTip="Capturar pantalla, ventana o región" AutomationProperties.Name="Capturar pantalla"/>
+    <Button x:Name="MicButton" DockPanel.Dock="Right" Content="&#xE720;" FontFamily="Segoe MDL2 Assets" Padding="8,5" Margin="0,0,5,0" Click="MicClick" ToolTip="Dictar o interrumpir voz" AutomationProperties.Name="Micrófono"/>
+   </DockPanel>
    <Border DockPanel.Dock="Bottom" Background="#393740" CornerRadius="14" Padding="10,6">
     <DockPanel>
      <Button DockPanel.Dock="Right" x:Name="Send" Content="↑" Click="Send_Click" ToolTip="Enviar" AutomationProperties.Name="Enviar" FontSize="17" Margin="6,0,0,0" Width="32" Height="32" Padding="0" Background="#9FEFCE" Foreground="#152D2A"/>

@@ -11,6 +11,8 @@ public partial class MainWindow
     private Forms.NotifyIcon? tray;
     private void StartTray(object? sender, EventArgs e)
     {
+        _ = Personal;
+        Closed += (_, _) => personal?.Dispose();
         try
         {
             using var stream = Application.GetResourceStream(new Uri("Assets/app.ico", UriKind.Relative)).Stream;
@@ -87,6 +89,7 @@ public partial class MainWindow
         Add("Minimizar a la bandeja", MinimizeToTray, IsVisible);
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add("Abrir chat de Ajax", () => { if (mini == null) ConfigureAssistant(false); ShowMini(); });
+        Add("Agenda y ajustes personales", () => { if (mini == null) ConfigureAssistant(false); mini?.ShowPersonal(null); });
         Add(mascot?.IsVisible == true ? "Ocultar avatar" : "Mostrar avatar", () =>
         {
             if (mini == null) ConfigureAssistant(false);

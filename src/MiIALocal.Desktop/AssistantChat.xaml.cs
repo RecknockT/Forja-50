@@ -84,7 +84,7 @@ public partial class AssistantChat : Window
         var ready = engine?.Alive == true;
         StateLabel.Text = sending != null ? "Pensando…" : engine?.Suspended == true ? "Ajax 9B · En suspensión" :
             ready ? "Ajax 9B · En línea" : "Ajax 9B · Sin conexión";
-        Send.IsEnabled = !reading && (ready || sending != null);
+        Send.IsEnabled = !reading && (ready || sending != null || hub != null);
         Attach.IsEnabled = !reading && sending == null;
         Attached.Visibility = attachment == null ? Visibility.Collapsed : Visibility.Visible;
         Attached.IsEnabled = !reading && sending == null;
@@ -97,12 +97,16 @@ public partial class AssistantChat : Window
         Send.Content = sending != null ? "■" : "↑";
         Send.ToolTip = sending != null ? "Cancelar respuesta" : "Enviar";
         NewChat.IsEnabled = !reading && sending == null;
-        HistoryButton.IsEnabled = NewChat.IsEnabled;
+        HistoryButton.IsEnabled = NewChat.IsEnabled && !privateChat;
+        PrivateButton.IsEnabled = NewChat.IsEnabled;
+        ScreenButton.IsEnabled = NewChat.IsEnabled && allowImages;
+        MicButton.IsEnabled = !reading;
         OpenSetup.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         Notice.Text = reading ? "Leyendo archivo…" : attachment != null ? "Adjunto local · Sin búsqueda web" :
             ready ? $"{(web ? "Web automática" : "Solo local")} · {engine!.Device}" : status;
         if (!reading && attachment?.IsPdf == true) Notice.Text = "PDF local · Para consultar una hoja, escribí «Página 2: …»";
         if (!allowImages && attachment?.NeedsVision == true) Notice.Text = ImagesOff;
+        if (privateChat) Notice.Text = "Privado · Sin historial ni web · " + Notice.Text.Replace("Web automática", "Solo local");
     }
 
     private static AjaxAttachment LoadFile(string path)
@@ -345,12 +349,14 @@ public partial class AssistantChat : Window
     private void ClearChat(object sender, RoutedEventArgs e)
     {
         if (sending != null || reading || !SavePending()) return;
-        try { SelectChat(Guid.Empty); }
+        try { if (!privateChat) SelectChat(Guid.Empty); }
         catch (Exception) { Bubble("No pude guardar la selección del chat.", false); return; }
         ResetChat(Guid.NewGuid());
     }
     private void ResetChat(Guid id)
     {
+        StopListening();
+        StopVoice();
         turns.Clear();
         current = id;
         history.Clear();
@@ -360,7 +366,7 @@ public partial class AssistantChat : Window
         attachment = null;
         Sync();
         Messages.Children.Clear();
-        Bubble("¡Hola! ¿En qué te puedo ayudar?", false);
+        Bubble(privateChat ? "Chat privado. Al salir, se descartan los mensajes y adjuntos." : hub?.Data.Greeting(DateTime.Now) ?? "¡Hola! ¿En qué te puedo ayudar?", false);
         Prompt.Clear();
     }
     private void Prompt_KeyDown(object sender, KeyEventArgs e)
@@ -375,7 +381,10 @@ public partial class AssistantChat : Window
         if (sending != null) { Cancel(); return; }
         var question = Prompt.Text.Trim();
         var file = attachment;
-        if (reading || (question.Length == 0 && file == null) || engine?.Alive != true) { Sync(); return; }
+        if (reading || (question.Length == 0 && file == null)) { Sync(); return; }
+        StopVoice();
+        if (file == null && await PersonalReplyAsync(question)) return;
+        if (engine?.Alive != true) { Sync(); Notice.Text = "Iniciá Ajax para conversar. Agenda y recordatorios siguen disponibles."; return; }
         if (file?.NeedsVision == true && (!allowImages || !engine.Vision)) { Bubble(ImagesOff, false); return; }
         if (question.Length == 0) question = file?.Image != null ? "Describí esta imagen." : "Resumí este documento.";
         if (file?.IsPdf != true) attachment = null;
@@ -406,7 +415,7 @@ public partial class AssistantChat : Window
             var prompt = export?.Prompt ?? question;
             var intent = file == null ? AjaxContext.Intent(prompt) : AjaxIntent.Chat;
             if (intent == AjaxIntent.Computer) StateLabel.Text = "Leyendo procesos…";
-            if (intent == AjaxIntent.Web && web) StateLabel.Text = "Consultando la web…";
+            if (intent == AjaxIntent.Web && web && !privateChat) StateLabel.Text = "Consultando la web…";
             string reply;
             if (export?.Previous == true)
             {
@@ -416,7 +425,8 @@ public partial class AssistantChat : Window
             else
             {
                 var links = new List<Uri>();
-                reply = await engine.ReplyAsync(history, prompt, source.Token, file, web,
+                conversation.PersonalContext = privateChat ? "" : hub?.Data.Context() ?? "";
+                reply = await engine.ReplyAsync(history, prompt, source.Token, file, web && !privateChat,
                     new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }),
                     links, export == null ? ((IProgress<string>)updates).Report : null, conversation);
                 source.Token.ThrowIfCancellationRequested();
@@ -427,6 +437,7 @@ public partial class AssistantChat : Window
                     Bubble(reply, false, links);
                     Remember(shown, prompt, reply);
                     motion.Speak(reply.Length);
+                    ReadAloud(reply);
                     return;
                 }
             }

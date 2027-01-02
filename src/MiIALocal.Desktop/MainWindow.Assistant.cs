@@ -113,6 +113,7 @@ public partial class MainWindow
             Activate();
             AssistantMenu_Click(this, new());
         }, motion);
+        mini.ConnectPersonal(Personal, paths);
         mini.ChatMoved += () =>
         {
             chatLeads = true;

@@ -24,7 +24,7 @@ public partial class AssistantChat
     // El menú puede leer el título sin descifrar los mensajes ni los PDF de cada conversación.
     private void WriteChat()
     {
-        if (archive == null || !unsaved) return;
+        if (privateChat || archive == null || !unsaved) return;
         Directory.CreateDirectory(archive);
         var path = ChatFile(current);
         var temp = Path.Combine(archive, $"{Guid.NewGuid():N}.tmp");
@@ -70,6 +70,7 @@ public partial class AssistantChat
 
     private void Remember(string question, string prompt, string reply, AjaxPdfExport? pdf = null, bool previous = false)
     {
+        if (privateChat) return;
         turns.Add(new(question, prompt, reply, [.. lastSources], pdf, previous));
         unsaved = true;
         SavePending();
@@ -144,7 +145,7 @@ public partial class AssistantChat
 
     private void ShowHistory(object sender, RoutedEventArgs e)
     {
-        if (archive == null || sending != null || reading || !SavePending()) return;
+        if (privateChat || archive == null || sending != null || reading || !SavePending()) return;
         var menu = new ContextMenu { PlacementTarget = HistoryButton, MaxHeight = 340 };
         try
         {

@@ -9,6 +9,7 @@ public enum AjaxMode { Automatic, Mixed, Cpu }
 // Pertenece al chat. El motor puede cambiar de perfil sin perder la última muestra.
 public sealed class AjaxConversation
 {
+    public string PersonalContext { get; set; } = "";
     internal AjaxMetrics Metrics { get; } = new();
     internal AjaxContext.SourceCache Sources { get; private set; } = new();
     public void ForgetSources() => Sources = new();
@@ -393,10 +394,10 @@ public sealed class AjaxAssistant : IAsyncDisposable
         string prompt, CancellationToken ct, AjaxAttachment? file, bool webEnabled, IProgress<string>? stage, List<Uri>? links = null, Action<string>? onText = null) =>
         AnswerAsync(client, history, prompt, token => AjaxContext.DirectReport(prompt)
             ? conversation.Metrics.ReportAsync(prepared.Card, prompt, token)
-            : diagnostics.ReadAsync(prepared.Card, token), ct, file: file, webEnabled: webEnabled, stage: stage, links: links, onText: onText, cache: conversation.Sources);
+            : diagnostics.ReadAsync(prepared.Card, token), ct, file: file, webEnabled: webEnabled, stage: stage, links: links, onText: onText, cache: conversation.Sources, personal: conversation.PersonalContext);
 
     internal static async Task<string> AnswerAsync(HttpClient http, IReadOnlyList<(string User, string Reply)> history,
-        string prompt, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null, bool webEnabled = true, IProgress<string>? stage = null, List<Uri>? links = null, Action<string>? onText = null, AjaxContext.SourceCache? cache = null)
+        string prompt, Func<CancellationToken, Task<string>> readPc, CancellationToken ct, HttpClient? search = null, AjaxAttachment? file = null, bool webEnabled = true, IProgress<string>? stage = null, List<Uri>? links = null, Action<string>? onText = null, AjaxContext.SourceCache? cache = null, string personal = "")
     {
         ct.ThrowIfCancellationRequested();
         if (file?.Pages != null) return await AjaxPdf.AnswerAsync(http, history, prompt, file.Pages, ct, stage);
@@ -405,12 +406,20 @@ public sealed class AjaxAssistant : IAsyncDisposable
             var limit = 5100 - System.Text.Encoding.UTF8.GetByteCount(prompt);
             var excerpt = AjaxAttachment.Excerpt(file.Text ?? "", Math.Max(256, limit));
             var checkImage = file.Image != null && AjaxContext.NeedsVisualCheck(prompt);
+            var ocr = checkImage ? await AjaxImageText.TimeAsync(file.Image!,prompt,ct) : null;
+            if (ocr != null) excerpt += "\nHora detectada por el lector local en la imagen: "+ocr+". Contrastala con el adjunto.";
             var answer = await SendAsync(http, history, prompt, ct, excerpt, file.Image, onText: checkImage ? null : onText);
             if (checkImage && answer.Any(char.IsDigit))
             {
                 stage?.Report("Comprobando cifras…");
                 var check = await SendAsync(http, [], "Volvé a leer la imagen. Respondé solo lo pedido, sin numerar la lista. " + prompt,
                     ct, excerpt, file.Image);
+                if (ocr != null && System.Text.RegularExpressions.Regex.IsMatch(AjaxContext.Normalize(prompt),
+                    @"\bsolo (?:la )?hora\b"))
+                    return AjaxImageText.SingleTime(answer)==ocr || AjaxImageText.SingleTime(check)==ocr
+                        ? ocr : $"El lector local detectó {ocr}. No pude confirmarlo con visión.";
+                if (ocr != null && AjaxImageText.SingleTime(answer)!=ocr && AjaxImageText.SingleTime(check)!=ocr)
+                    return "No pude confirmar el horario de la imagen con el lector local.";
                 if (AjaxContext.ConflictingNumbers(answer, check))
                     return "Las dos lecturas de la imagen dieron cifras distintas. No pude verificar los valores.";
             }
@@ -501,7 +510,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
                 return System.Text.RegularExpressions.Regex.Replace(summary, @"\[(\d+)\]",
                     m => int.TryParse(m.Groups[1].Value, out var i) && i > 0 && i <= hits.Count ? $"[{offset + i}]" : m.Value);
         }
-        return await SendAsync(http, history, prompt, ct, data, onText: onText);
+        return await SendAsync(http, history, prompt, ct, data, onText: onText, personal: intent == AjaxIntent.Chat ? personal : "");
     }
 
     internal static string ReplyExcerpt(string reply, int bytes)
@@ -525,7 +534,7 @@ public sealed class AjaxAssistant : IAsyncDisposable
 
     internal static async Task<string> SendAsync(HttpClient http, IReadOnlyList<(string User, string Reply)> history,
         string prompt, CancellationToken ct, string data = "", byte[]? image = null, string? webInstructions = null,
-        string? pdfInstructions = null, Action<string>? onText = null)
+        string? pdfInstructions = null, Action<string>? onText = null, string personal = "")
     {
         var system = "Sos el asistente personal local de Forja. Respondé en español claro. " +
             "Solo Forja consulta la web y mide el equipo. No ejecutes acciones ni inventes mediciones o búsquedas. " +
@@ -542,10 +551,11 @@ public sealed class AjaxAssistant : IAsyncDisposable
         var now = DateTimeOffset.Now;
         var precise = webInstructions != null || System.Text.RegularExpressions.Regex.IsMatch(prompt,
             @"(?i)\b(segundos?|reloj|hora|ahora|minutos?|temporizador)\b");
-        system += "\nReloj de Windows " + (precise ? AjaxContext.LocalTime(now) :
+        if (image == null) system += "\nReloj de Windows " + (precise ? AjaxContext.LocalTime(now) :
             now.ToString("dddd d 'de' MMMM 'de' yyyy, HH:mm 'UTC'zzz", System.Globalization.CultureInfo.GetCultureInfo("es-AR"))) + ".";
+        if (personal.Length > 0) system += "\n" + personal;
         var messages = new List<object> { new { role = "system", content = system } };
-        var budget = 5200 - (image != null ? 1024 : 0) - System.Text.Encoding.UTF8.GetByteCount(prompt) - System.Text.Encoding.UTF8.GetByteCount(data);
+        var budget = 5200 - (image != null ? 1024 : 0) - System.Text.Encoding.UTF8.GetByteCount(prompt) - System.Text.Encoding.UTF8.GetByteCount(data) - System.Text.Encoding.UTF8.GetByteCount(personal);
         var recent = new Stack<(string User, string Reply)>();
         for (var i = history.Count - 1; i >= 0; i--)
         {

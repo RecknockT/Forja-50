@@ -6,6 +6,8 @@
 
 [Asistente personal, programación y multimedia · Etapas H a K](ETAPAS-HK-061.md)
 
+[Ajax personal · Memoria, agenda, voz, equipo y actualizaciones oficiales](AJAX-PERSONAL.md)
+
 [Forja 50 AMD experimental · Ajax y Gromi con Vulkan](AMD.md)
 
 [Ajax · Etapa A](AJAX-ETAPA-A.md) · [Tiempos y memoria por ronda](ajax-etapa-a.csv)

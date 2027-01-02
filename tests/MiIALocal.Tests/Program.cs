@@ -747,6 +747,137 @@ await Test("Ajax: sensores, VRAM atribuida y diagnósticos siempre locales", () 
     return Task.CompletedTask;
 });
 
+await Test("Ajax personal · agenda y preferencias locales", () =>
+{
+    var now = new DateTime(2026,12,21,10,0,0);
+    var profile = new AjaxPersonal();
+    profile.Local("Recordá que prefiero mate",now,out var changed);
+    Assert(changed && profile.Context().Contains("prefiero mate"),"Falta el recuerdo.");
+    profile.Local("Recordá que prefiero mate",now,out changed);
+    Assert(!changed && profile.Notes.Count==1,"Duplicó el recuerdo.");
+    profile.Local("Avisame en 15 minutos del café",now,out changed);
+    Assert(changed && profile.Collect(now.AddMinutes(14)).Count==0,"Se adelantó.");
+    Assert(profile.Collect(now.AddMinutes(15)).Count==1 && profile.Collect(now.AddMinutes(16)).Count==0,"Aviso duplicado.");
+    var weekly=PersonalReminder.Parse("Recordame cada miércoles a las 14:30 que tengo reunión",now)!;
+    Assert(weekly.Days==7 && weekly.After(weekly.Due.AddDays(15))?.Due==weekly.Due.AddDays(21),"Repetición semanal.");
+    Assert(PersonalReminder.Parse("Avisame 30 minutos antes del partido mañana a las 18",now)?.Due==now.Date.AddDays(1).AddHours(17.5),"Anticipación.");
+    Assert(PersonalReminder.Parse("Avisame 30 minutos antes del partido",now)==null,"No inventar hora.");
+    Assert(PersonalReminder.Parse("Avisame hoy a las 25:70 algo",now)==null,"Fecha inválida.");
+    profile.Notes.AddRange(Enumerable.Repeat(new string('ñ',200),49));
+    Assert(System.Text.Encoding.UTF8.GetByteCount(profile.Context())<1250,"Exceso de memoria en el contexto.");
+    return Task.CompletedTask;
+});
+await Test("Ajax personal · calendario, cambios de horario y avisos únicos", () =>
+{
+    var now=DateTimeOffset.Parse("2027-01-05T10:00:00Z");
+    var alert=MatchAlert.Parse("Avisame 30 minutos antes del próximo partido de River")!;
+    Assert(alert.Team==16 && MatchAlert.Parse("Avisame 15 min antes de que juegue la selección argentina")?.Team==202,"Equipo.");
+    Assert(MatchAlert.Parse("Avisame 30 minutos antes de mi cita")==null,"Texto privado.");
+    const string data="""{"team":{"id":"16"},"events":[{"id":"123","date":"2027-01-06T20:00Z","competitions":[{"timeValid":true,"status":{"type":{"name":"STATUS_SCHEDULED","detail":"confirmed"}},"competitors":[{"team":{"id":"16","displayName":"River Plate"}},{"team":{"id":"2","displayName":"Rival"}}]}]}]}""";
+    Assert(alert.Resolve(data.Replace("true","false"),now).Kickoff==null,"Horario tentativo.");
+    Assert(alert.Resolve(data.Replace("confirmed","TBD"),now).Kickoff==null,"Horario indefinido.");
+    var verified=alert.Resolve(data,now);
+    Assert(verified.Kickoff==now.AddHours(34),"Conversión de hora.");
+    Assert(verified.Resolve(data.Replace("123","456"),now).Kickoff==null,"Cambió a otro evento.");
+    Assert(verified.Resolve(data.Replace("SCHEDULED","POSTPONED"),now).Kickoff==null,"Aplazado.");
+    var moved=verified.Resolve(data.Replace("20:00","22:00"),now);
+    var profile=new AjaxPersonal{Matches=[moved],Nickname="Sol",Morning=true};
+    Assert(profile.Greeting(now.LocalDateTime).Contains("Sol"),"Saludo.");
+    Assert(profile.Collect(now.AddHours(34).LocalDateTime).All(t=>!t.StartsWith("Próximo partido")),"Hora antigua.");
+    var due=now.AddHours(35.5).LocalDateTime;
+    Assert(profile.Collect(due).Single().Contains("Rival") && profile.Collect(due).Count==0,"Duplicado.");
+    return Task.CompletedTask;
+});
+await Test("Ajax personal · lectura de horarios y perfiles gráficos",async () =>
+{
+    Assert(AjaxImageText.SingleTime("Turno 09 : 20")=="09:20" && AjaxImageText.SingleTime("25:90")==null &&
+        AjaxImageText.SingleTime("ida 12:45 vuelta 17:30")==null,"Hora ambigua o inválida.");
+    Assert(AjaxContext.NeedsVisualCheck("¿Qué hora indica la captura?"),"Falta verificación.");
+    foreach (var gpu in new[]{"5700 XT","9060","9060 XT"})
+    {
+        MachineItem[] items=[new("App","AMD Software","26.11.1","AMD",""),new("Device","AMD Radeon RX "+gpu,"32.0.21045.29003","AMD","")];
+        var report=await OfficialCatalog.CheckAsync(items,(_,_)=>Task.FromResult(
+            "Windows 11 - 64-Bit Edition Driver AMD Software: Adrenalin Edition Revision Number Adrenalin 26.12.1 WHQL (Recommended)"),true,default);
+        Assert(report.Apps[0].Comparison>0 && report.Apps[1].Comparison==null && report.Apps.All(a=>!a.Eligible),"No mezclar paquete y dispositivo.");
+    }
+    return;
+});
+await Test("Ajax personal · MSI oficiales con permiso individual",async () =>
+{
+    var user=new AjaxPersonal {Mode=MaintenanceMode.Selected,Weekly=true,Allowed=["GitHub CLI","Node.js"]};
+    var node=new AppUpgrade("Node.js","26.10.0","26.11.0","https://nodejs.org/en/download",false);
+    var cli=new AppUpgrade("GitHub CLI","2.107.0","2.108.0","https://github.com/cli/cli/releases/latest",false);
+    foreach(var item in new[]{node,cli})
+        Assert(AjaxMaintenance.Allowed(item,user,true) && !AjaxMaintenance.Allowed(item,user,false),"Requiere confirmación.");
+    var sha=new string('a',64);
+    var pkg=await OfficialCatalog.PackageAsync(node,(_,_)=>Task.FromResult(sha+"  node-v26.11.0-x64.msi\n"),default);
+    Assert(pkg.Hash==sha && pkg.Url=="https://nodejs.org/dist/v26.11.0/node-v26.11.0-x64.msi","MSI incorrecto.");
+    try { await OfficialCatalog.PackageAsync(node with {Available="27.0.0"},(_,_)=>throw new Exception(),default);throw new Exception("Cambio de rama."); }
+    catch(InvalidDataException){}
+    const string json="""{"tag_name":"v2.108.0","prerelease":false,"draft":false,"assets":[{"name":"gh_2.108.0_windows_amd64.msi","size":1234,"digest":"sha256:HASH","browser_download_url":"https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.msi"}]}""";
+    var cliPkg=await OfficialCatalog.PackageAsync(cli,(_,_)=>Task.FromResult(json.Replace("HASH",sha)),default);
+    Assert(cliPkg.Hash==sha,"SHA de CLI.");
+    try { await OfficialCatalog.PackageAsync(cli,(_,_)=>Task.FromResult(json.Replace("HASH",sha).Replace("github.com","other.invalid")),default);throw new Exception("Origen incorrecto."); }
+    catch(InvalidDataException){}
+});
+await Test("Ajax personal · fuentes oficiales y versiones comparables", async () =>
+{
+    foreach(var q in new[]{"Buscá una actualización de VLC","Revisá el controlador de red","¿Qué programas tengo desactualizados?","¿Está actualizado el driver de mi RTX 5080?","Buscá actualizaciones","Actualizá Brave"})
+        Assert(AjaxMaintenance.IsRequest(q),q);
+    foreach(var q in new[]{"¿Qué es la BIOS?","Recordame mañana a las 15 actualizar drivers","qué programas consumen RAM"})
+        Assert(!AjaxMaintenance.IsRequest(q),q);
+    MachineItem[] items=[
+        new("BIOS","PRIME B650M-A II","3800","ASUSTeK COMPUTER INC.",""),
+        new("Device","NVIDIA GeForce RTX 5080","32.0.16.2147","NVIDIA",""),
+        new("Device","Realtek High Definition Audio","6.0.9888.1","Realtek","VEN_10EC&DEV_0000"),
+        new("Device","Realtek Gaming","1125.21.903.2024","Realtek","VEN_10EC&DEV_8125&SUBSYS"),
+        new("App","Brave","159.1.101.68","",""),
+        new("App","Git","2.56.1.windows.1","",""),
+        new("App","https://invalid.example","3.5","",""),
+        new("App","Google Chrome","145.2.1.0","","")
+    ];
+    var calls=new List<string>();
+    Task<string> Fetch(string url,CancellationToken ct)
+    {
+        calls.Add(url);
+        return Task.FromResult(new Uri(url).Host switch {
+            "www.asus.com" => "BIOS Version 4016 16.67 MB Realtek Audio Driver v6.0.9888.1 for Windows 11 64-bit Realtek RTL8125 LAN driver v1125.27.50.919 for Windows 11 64-bit",
+            "gfwsl.geforce.com" => """{"IDS":[{"downloadInfo":{"IsWHQL":"1","IsBeta":"0","IsCRD":"0","Version":"621.47"}}]}""",
+            "api.github.com" => url.Contains("/brave/") ? """{"draft":false,"prerelease":false,"tag_name":"v1.101.68"}""" : """{"draft":false,"prerelease":false,"tag_name":"v2.56.1.windows.2"}""",
+            _ => throw new HttpRequestException()
+        });
+    }
+    var report=await OfficialCatalog.CheckAsync(items,Fetch,true,default);
+    Assert(report.Unsupported==1 && calls.Count==6 && calls.All(u=>u.StartsWith("https://")&&!u.Contains("invalid.example")),"Fuente incorrecta o repetida.");
+    Assert(report.Apps.Count(a=>a.Comparison>0)==3 && report.Apps.Count(a=>a.Comparison==0)==3,"Comparación.");
+    Assert(report.Apps.Single(a=>a.Id=="Google Chrome").Comparison==null,"Error remoto oculto.");
+    Assert(!report.Apps.Any(a=>a.Eligible),"No autorizar instalaciones.");
+    var other=await OfficialCatalog.CheckAsync(items[1..4],Fetch,false,default);
+    Assert(other.Apps.All(a=>a.Comparison==null),"Modelo o sistema equivocado.");
+    Assert(AppUpgrade.Compare("1.0.0","1.0")==0 && AppUpgrade.Compare("1.2","1.2-beta")==null,"Versiones incompatibles.");
+    try { await OfficialCatalog.CheckAsync(items,Fetch,true,new CancellationToken(true)); throw new Exception("Ignoró cancelar."); }
+    catch(OperationCanceledException) {}
+});
+await Test("Ajax personal · permisos de mantenimiento y validación del paquete", () =>
+{
+    var edge=new AppUpgrade("Microsoft Edge","159.0.0.1","159.0.0.2",OfficialCatalog.EdgeSite,false);
+    var profile=new AjaxPersonal();
+    Assert(!AjaxMaintenance.Allowed(edge,profile,true),"Por defecto solo informe.");
+    profile.Mode=MaintenanceMode.Ask;
+    Assert(AjaxMaintenance.Allowed(edge,profile,true) && !AjaxMaintenance.Allowed(edge,profile,false),"Requiere confirmación.");
+    profile.Mode=MaintenanceMode.Selected;
+    profile.Allowed.Add(edge.Id);
+    Assert(!AjaxMaintenance.Allowed(edge,profile,false),"Falta revisión semanal.");
+    profile.Weekly=true;
+    Assert(AjaxMaintenance.Allowed(edge,profile,false),"Permiso individual.");
+    foreach(var invalid in new[]{edge with { Hardware=true },edge with { Site="https://invalid.example" },edge with { Available="99.0" }})
+        Assert(!AjaxMaintenance.Allowed(invalid,profile,true),"Paquete no permitido.");
+    const string json="""[{"Product":"Stable","Releases":[{"Platform":"Windows","Architecture":"x64","ProductVersion":"159.0.0.2","Artifacts":[{"ArtifactName":"msi","Location":"https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/ebc5f4e8-0890-4f7a-9c48-c2bc1da1507f/MicrosoftEdgeEnterpriseX64.msi","HashAlgorithm":"SHA256","Hash":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","SizeInBytes":12345}]}]}]""";
+    Assert(OfficialCatalog.Edge(json).Version==edge.Available,"Paquete correcto.");
+    foreach(var bad in new[]{json.Replace("microsoft.com","microsoft.com.invalid"),json.Replace("SHA256","MD5"),json.Replace("12345","0")})
+        try { OfficialCatalog.Edge(bad);throw new Exception("Aceptó metadatos inválidos."); } catch(InvalidDataException){}
+    return Task.CompletedTask;
+});
 await Test("Ajax: durante la suspensión resuelve solo consultas locales directas", async () =>
 {
     var calls = 0;

@@ -15,7 +15,7 @@ public static partial class AjaxContext
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 512 * 1024 };
 
-    internal static string Normalize(string input) => new(input.ToLowerInvariant().Normalize(NormalizationForm.FormD)
+    public static string Normalize(string input) => new(input.ToLowerInvariant().Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
 
     internal static bool DirectReport(string prompt) =>
