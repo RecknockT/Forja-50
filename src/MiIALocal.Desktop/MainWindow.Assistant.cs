@@ -30,6 +30,9 @@ public partial class MainWindow
     private string assistantNote = "";
 
     private void AssistantMenu_Click(object sender, RoutedEventArgs e)
+        => ConfigureAssistant(true);
+
+    private void ConfigureAssistant(bool showMenu)
     {
         if (closing) return;
         loadingAssistant = true;
@@ -57,8 +60,11 @@ public partial class MainWindow
             AssistantScroll.ScrollToHome();
             PaintCompanion();
             UpdateAssistant();
-            AssistantMenu.IsOpen = true;
-            AssistantToggle.Focus();
+            if (showMenu)
+            {
+                AssistantMenu.IsOpen = true;
+                AssistantToggle.Focus();
+            }
         }
         finally { loadingAssistant = false; }
     }
@@ -106,6 +112,7 @@ public partial class MainWindow
             Activate();
             AssistantMenu_Click(this, new());
         }, motion);
+        mini.LoadHistory(paths);
         AssistantPreview.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Source") { Source = sprite });
         mini.Portrait.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding("Source") { Source = sprite });
         AssistantScreens.Pixel origin = default;

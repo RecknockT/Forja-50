@@ -22,7 +22,7 @@ public partial class App : Application
         var data = new AppPaths(Argument("--data-root") ?? portableRoot);
         var identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(data.Root))).Substring(0, 20);
         instance = new Mutex(true, "Local\\MiIALocal-" + identity, out var first);
-        if (!first) { if (!Arguments.Contains("--uninstall-cleanup")) MessageBox.Show("Forja 50 ya está abierta. Buscá su ventana en la barra de tareas.", "Forja 50"); Shutdown(3); return; }
+        if (!first) { if (!Arguments.Contains("--uninstall-cleanup")) MessageBox.Show("Forja 50 ya está abierta. Buscá su ventana en la barra de tareas o su icono junto al reloj.", "Forja 50"); Shutdown(3); return; }
         if (Arguments.Contains("--uninstall-cleanup"))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

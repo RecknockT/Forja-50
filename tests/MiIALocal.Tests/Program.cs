@@ -696,7 +696,7 @@ await Test("Ajax: caché breve por sesión y repreguntas sin enviar historial", 
     using var model = new HttpClient(new Handler(r =>
     {
         var payload = r.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
-        Assert(payload.Contains("21:30") && !payload.Contains("reservado"), "Referencia o privacidad incorrecta.");
+        Assert(payload.Contains("Partido a las 21:30") && !payload.Contains("reservado"), "Referencia o privacidad incorrecta.");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"21:30 [1]"}}]}""") };
     })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
     Assert((await AjaxContext.LookupAsync(q,default,search,cache)).Count == 1, "No reutilizó las fuentes.");
@@ -712,7 +712,7 @@ await Test("Ajax: caché breve por sesión y repreguntas sin enviar historial", 
     using var local = new HttpClient(new Handler(r =>
     {
         var payload = r.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
-        Assert(!payload.Contains("21:30"), "Recuperó fuentes de otro tema.");
+        Assert(!payload.Contains("Partido a las 21:30"), "Recuperó fuentes de otro tema.");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"choices":[{"message":{"content":"¿A qué evento te referís?"}}]}""") };
     })) { BaseAddress = new Uri("http://127.0.0.1:40500/") };
     await AjaxAssistant.AnswerAsync(local, [(q,"ok"), ("Hablemos de otra cosa", "ok")],
@@ -755,6 +755,63 @@ await Test("Ajax: consultas breves de recursos consultan la PC", () =>
     return Task.CompletedTask;
 });
 
+await Test("Ajax: pedidos de PDF, repreguntas y consultas sin exportación", () =>
+{
+    foreach (var q in new[] { "Pasámelo en PDF", "¿Me lo pasás en PDF?", "Convertí la respuesta anterior a PDF", "En PDF por favor", "/pdf" })
+        Assert(AjaxPdfRequest.Parse(q)?.Previous == true, q);
+    foreach (var q in new[] { "Haceme un PDF sobre Córdoba", "Generá un PDF de consumo de RAM", "Dame un PDF con el resumen",
+        "Armá un presupuesto en formato PDF", "Resumí este documento y mandámelo en PDF", "/pdf Escribí una carta" })
+        Assert(AjaxPdfRequest.Parse(q) is { Previous: false, Prompt.Length: > 0 } request && !request.Prompt.Contains("PDF"), q);
+    foreach (var q in new[] { "¿Leés PDF?", "¿Podés generar un PDF?", "Resumí este PDF", "No lo quiero en PDF",
+        "¿Cómo se crea un PDF?", "Abrí datos.pdf", "Explicame qué dice la página 3 del PDF", "chau", "PDF" })
+        Assert(AjaxPdfRequest.Parse(q) == null, q);
+    Assert(AjaxPdfRequest.IsNotice("No pude leer el estado actual del equipo."), "Error convertido en informe");
+    return Task.CompletedTask;
+});
+await Test("Ajax: pedido de informe, medición y relectura de un PDF local con fuentes", async () =>
+{
+    using var offline = new HttpClient(new Handler(_ => throw new Exception("No consultar la red ni el modelo.")));
+    var request = AjaxPdfRequest.Parse("Haceme un informe del consumo de RAM, CPU y VRAM de mi PC y pasámelo en PDF.")!;
+    Assert(request.Prompt.EndsWith("mi PC"), request.Prompt);
+    var report = await AjaxAssistant.AnswerAsync(offline, [], request.Prompt,
+        _ => Task.FromResult("# Medición del equipo\n- **RAM** 12537 MiB\n- CPU 33%\n- VRAM 6144 MiB"), default, offline);
+    var pdf = AjaxPdfExport.Create(report, [new Uri("https://example.org/informe")], default);
+    var path = Path.Combine(root, pdf.Name);
+    File.WriteAllText(path, "reemplazo autorizado");
+    pdf.SaveAs(path);
+    Assert(File.ReadAllBytes(path).SequenceEqual(pdf.Bytes), "El PDF guardado cambió.");
+    try { pdf.SaveAs(path + ".exe"); throw new Exception("Extensión incorrecta aceptada"); }
+    catch (InvalidDataException) { }
+    using (var locked = File.OpenRead(path))
+    {
+        try { pdf.SaveAs(path); throw new Exception("Se reemplazó un archivo abierto"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+    Assert(File.ReadAllBytes(path).SequenceEqual(pdf.Bytes), "El guardado fallido dañó el PDF.");
+    var file = AjaxAttachment.ReadDocument(path);
+    var text = file.Pages!.Single().Text;
+    Assert(!file.NeedsVision && pdf.Pages == 1 && text.Contains("Medición") && text.Contains("12537") &&
+        text.Contains("33%") && text.Contains("6144") && text.Contains("example.org") && !text.Contains("**"), text);
+});
+await Test("Ajax: PDF multipágina, límites, texto largo y cancelación", () =>
+{
+    var content = string.Join("\n", Enumerable.Range(1, 86).Select(i => $"Línea {i} con información útil")) +
+        "\n" + new string('W', 600) + "\núltima referencia 98765";
+    var pdf = AjaxPdfExport.Create(content, null, default);
+    using var doc = UglyToad.PdfPig.PdfDocument.Open(pdf.Bytes);
+    Assert(pdf.Pages == doc.NumberOfPages && pdf.Pages >= 3, "Paginación");
+    var letters = doc.GetPages().SelectMany(p => p.Letters).ToList();
+    Assert(letters.All(l => l.BoundingBox.Right < 556) && letters.Count(l => l.Value == "W") == 600 &&
+        doc.GetPage(pdf.Pages).Text.Contains("98765"), "Contenido cortado");
+    foreach (var bad in new[] { "", new string('a', 150001), string.Concat(Enumerable.Repeat("dato\n", 1500)) })
+    {
+        try { AjaxPdfExport.Create(bad, null, default); throw new Exception("Sin límite"); }
+        catch (InvalidDataException) { }
+    }
+    try { AjaxPdfExport.Create("dato", null, new(true)); throw new Exception("Sin cancelar"); }
+    catch (OperationCanceledException) { }
+    return Task.CompletedTask;
+});
 await Test("Ajax: PDF con tabla, escaneo y páginas mixtas sin enviar datos a internet", async () =>
 {
     var calls = new List<string>();

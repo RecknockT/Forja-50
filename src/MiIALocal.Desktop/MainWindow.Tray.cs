@@ -1,0 +1,117 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using MiIALocal.Core;
+using Forms = System.Windows.Forms;
+
+namespace MiIALocal.Desktop;
+
+public partial class MainWindow
+{
+    private Forms.NotifyIcon? tray;
+    private void StartTray(object? sender, EventArgs e)
+    {
+        try
+        {
+            using var stream = Application.GetResourceStream(new Uri("Assets/app.ico", UriKind.Relative)).Stream;
+            using var source = new System.Drawing.Icon(stream);
+            var icon = new System.Drawing.Icon(source, Forms.SystemInformation.SmallIconSize);
+            var menu = new Forms.ContextMenuStrip();
+            tray = new Forms.NotifyIcon { Icon = icon, Text = AmdEdition.Enabled ? "Forja 50 AMD" : "Forja 50",
+                ContextMenuStrip = menu, Visible = true };
+            Closed += (_, _) =>
+            {
+                tray.Visible = false;
+                tray.Dispose();
+                menu.Dispose();
+                icon.Dispose();
+            };
+            tray.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) RestoreForja(); };
+            menu.Opening += (_, args) =>
+            {
+                args.Cancel = closing || exiting;
+                if (args.Cancel) return;
+                while (menu.Items.Count > 0) menu.Items[0].Dispose();
+                PopulateTray(menu);
+            };
+            var minimize = new Button { Content = "\uE972", Width = 36, FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                ToolTip = "Minimizar a la bandeja" };
+            System.Windows.Automation.AutomationProperties.SetName(minimize, "Minimizar a la bandeja");
+            minimize.Click += (_, _) => MinimizeToTray();
+            DockPanel.SetDock(minimize, Dock.Right);
+            DeskBar.Children.Insert(DeskBar.Children.IndexOf(MinimizeButton) + 1, minimize);
+        }
+        catch (Exception error) { LogError(error); }
+    }
+
+    private void RestoreForja()
+    {
+        if (closing || exiting) return;
+        Show();
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+        Activate();
+    }
+
+    private void MinimizeToTray()
+    {
+        if (tray?.Visible == true && !closing && !exiting) Hide();
+    }
+
+    private void PopulateTray(Forms.ContextMenuStrip menu)
+    {
+        void Add(string text, Action click, bool enabled = true)
+        {
+            var item = menu.Items.Add(text);
+            item.Enabled = enabled;
+            item.Click += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!closing && !exiting) click();
+            }));
+        }
+        Add("Abrir Forja", RestoreForja);
+        Add("Minimizar a la bandeja", MinimizeToTray, IsVisible);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        Add("Abrir chat de Ajax", () => { if (mini == null) ConfigureAssistant(false); ShowMini(); });
+        Add(mascot?.IsVisible == true ? "Ocultar avatar" : "Mostrar avatar", () =>
+        {
+            if (mini == null) ConfigureAssistant(false);
+            AssistantToggle_Click(this, new());
+        });
+        var running = ajax?.Alive == true;
+        Add(ajaxStart != null ? "Cancelar inicio de Ajax" : running ? "Detener Ajax" : "Iniciar Ajax", () =>
+        {
+            if (mini == null) ConfigureAssistant(false);
+            UpdateAssistant();
+            if ((ajax?.Alive == true) != running) return;
+            if (!AssistantAction.IsEnabled || (!running && ajaxStart == null && AjaxAssistant.MissingBytes(paths, settings, companion.Mode) > 0))
+            {
+                RestoreForja();
+                ConfigureAssistant(true);
+                return;
+            }
+            AssistantAction_Click(this, new());
+        }, !stoppingAjax);
+        RefreshGromi();
+        var light = lightStart != null || lightChat != null;
+        Add(lightStart != null ? "Cancelar inicio de Gromi" : light ? "Detener chat de Gromi" : "Iniciar chat de Gromi", () =>
+        {
+            RefreshGromi();
+            if (!GromiAction.IsEnabled || light != (lightStart != null || lightChat != null)) return;
+            if (!light && (settings.GromiVisionEnabled || GromiLight.NeedsDownload(paths, settings))) RestoreForja();
+            GromiAction_Click(this, new());
+        }, GromiAction.IsEnabled);
+        if (!AmdEdition.Enabled)
+        {
+            var stop = StopButton.IsEnabled;
+            Add(stop ? "Detener IA de programación" : "Iniciar IA de programación", () =>
+            {
+                if (stop && StopButton.IsEnabled) Stop_Click(this, new());
+                if (!stop && !StopButton.IsEnabled && StartButton.IsEnabled) Start_Click(this, new());
+            }, stop || StartButton.IsEnabled);
+        }
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        Add("Buscar actualizaciones", () => { RestoreForja(); Update_Click(UpdateButton, new()); },
+            AmdEdition.Enabled || UpdateButton.IsEnabled);
+        Add("Salir", () => { RestoreForja(); Close(); });
+    }
+}

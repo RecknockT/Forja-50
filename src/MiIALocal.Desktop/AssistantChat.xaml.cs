@@ -36,6 +36,7 @@ public partial class AssistantChat : Window
     internal AssistantChat(Action configure, AssistantMotion motion)
     {
         InitializeComponent();
+        Closed += (_, _) => ClearPreviews();
         this.configure = configure;
         this.motion = motion;
         AllowDrop = true;
@@ -84,6 +85,7 @@ public partial class AssistantChat : Window
         Send.Content = sending != null ? "■" : "↑";
         Send.ToolTip = sending != null ? "Cancelar respuesta" : "Enviar";
         NewChat.IsEnabled = !reading && sending == null;
+        HistoryButton.IsEnabled = NewChat.IsEnabled;
         OpenSetup.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         Notice.Text = reading ? "Leyendo archivo…" : attachment != null ? "Adjunto local · Sin búsqueda web" :
             ready ? $"{(web ? "Web automática" : "Solo local")} · {engine!.Device}" : status;
@@ -330,7 +332,18 @@ public partial class AssistantChat : Window
     private void HideChat(object sender, RoutedEventArgs e) => Hide();
     private void ClearChat(object sender, RoutedEventArgs e)
     {
+        if (sending != null || reading || !SavePending()) return;
+        try { SelectChat(Guid.Empty); }
+        catch (Exception) { Bubble("No pude guardar la selección del chat.", false); return; }
+        ResetChat(Guid.NewGuid());
+    }
+    private void ResetChat(Guid id)
+    {
+        turns.Clear();
+        current = id;
         history.Clear();
+        lastSources = [];
+        ClearPreviews();
         conversation = new();
         attachment = null;
         Sync();
@@ -355,7 +368,8 @@ public partial class AssistantChat : Window
         if (question.Length == 0) question = file?.Image != null ? "Describí esta imagen." : "Resumí este documento.";
         if (file?.IsPdf != true) attachment = null;
         Prompt.Clear();
-        Bubble(file == null ? question : file.Name + "\n" + question, true);
+        var shown = file == null ? question : file.Name + "\n" + question;
+        Bubble(shown, true);
         using var source = sending = new CancellationTokenSource();
         TextBlock? draft = null;
         var updates = new Progress<string>(value =>
@@ -376,16 +390,49 @@ public partial class AssistantChat : Window
         Sync();
         try
         {
-            var intent = file == null ? AjaxContext.Intent(question) : AjaxIntent.Chat;
+            var export = AjaxPdfRequest.Parse(question);
+            var prompt = export?.Prompt ?? question;
+            var intent = file == null ? AjaxContext.Intent(prompt) : AjaxIntent.Chat;
             if (intent == AjaxIntent.Computer) StateLabel.Text = "Leyendo procesos…";
             if (intent == AjaxIntent.Web && web) StateLabel.Text = "Consultando la web…";
-            var links = new List<Uri>();
-            var reply = await engine.ReplyAsync(history, question, source.Token, file, web,
-                new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }),
-                links, ((IProgress<string>)updates).Report, conversation);
-            source.Token.ThrowIfCancellationRequested();
-            history.Add((question, reply));
-            Bubble(reply, false, links);
+            string reply;
+            if (export?.Previous == true)
+            {
+                if (history.Count == 0) { Bubble("¿Qué querés incluir en el PDF?", false); return; }
+                reply = history[^1].Reply;
+            }
+            else
+            {
+                var links = new List<Uri>();
+                reply = await engine.ReplyAsync(history, prompt, source.Token, file, web,
+                    new Progress<string>(status => { if (sending == source) StateLabel.Text = status; }),
+                    links, export == null ? ((IProgress<string>)updates).Report : null, conversation);
+                source.Token.ThrowIfCancellationRequested();
+                history.Add((prompt, reply));
+                lastSources = links;
+                if (export == null || AjaxPdfRequest.IsNotice(reply))
+                {
+                    Bubble(reply, false, links);
+                    Remember(shown, prompt, reply);
+                    motion.Speak(reply.Length);
+                    return;
+                }
+            }
+            StateLabel.Text = "Preparando PDF…";
+            try
+            {
+                var sources = lastSources;
+                var pdf = await Task.Run(() => AjaxPdfExport.Create(reply, sources, source.Token), source.Token);
+                source.Token.ThrowIfCancellationRequested();
+                PdfCard(pdf);
+                Remember(shown, prompt, reply, pdf, export?.Previous == true);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Bubble("No pude crear el PDF. Podés pedir una versión más corta.", false);
+                if (export?.Previous != true) Bubble(reply, false, lastSources);
+                if (export?.Previous != true) Remember(shown, prompt, reply);
+            }
             motion.Speak(reply.Length);
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { Bubble("Respuesta cancelada.", false); }
