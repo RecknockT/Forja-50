@@ -89,7 +89,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_NOTES: |
-            Forja 50 · 0.5.56-dev · Windows 11 x64 · 32 GB de RAM
+            Forja 50 · 0.5.57-dev · Windows 11 x64 · 32 GB de RAM
 
             - Ajax crea PDF en el mini chat. Pedile un informe en PDF o escribí «Pasámelo en PDF» después de una respuesta. Podés abrirlo, guardarlo o compartirlo copiando o arrastrando el archivo.
             - El icono junto al reloj permite volver a Forja, controlar los motores compatibles, abrir Ajax, mostrar el avatar y buscar actualizaciones. Minimizar a la bandeja es independiente de cerrar con la X.

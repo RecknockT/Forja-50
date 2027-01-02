@@ -39,7 +39,7 @@ public partial class MainWindow
             System.Windows.Automation.AutomationProperties.SetName(minimize, "Minimizar a la bandeja");
             minimize.Click += (_, _) => MinimizeToTray();
             DockPanel.SetDock(minimize, Dock.Right);
-            DeskBar.Children.Insert(DeskBar.Children.IndexOf(MinimizeButton) + 1, minimize);
+            DeskBar.Children.Insert(DeskBar.Children.IndexOf(MinimizeButton), minimize);
         }
         catch (Exception error) { LogError(error); }
     }
